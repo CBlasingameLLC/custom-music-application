@@ -7,6 +7,7 @@ import { bumpLibrary, desktop, go, library, loadAbout, loadSettings, notifyError
 import { STREAM_QUALITIES } from '../items.js';
 import { ACCENTS, accentHex, readableOn } from '../appearance.js';
 import { checkForNewEpisodes } from '../podcasts.js';
+import { lockScreenReport } from '../player.js';
 import { installAdvice, openedAsApp, signInAdvice } from '../install.js';
 import { savedKey, signOutHere } from '../remember.js';
 
@@ -428,7 +429,7 @@ const CLOSE_CHOICES = [
 const failed = (part) => part && part.error;
 
 /** The report as rows: { ok: true | false | null, label, detail }. null means "just so you know". */
-function diagnosticRows(report, keys, update, shell) {
+function diagnosticRows(report, keys, update, shell, lock) {
   const rows = [];
   const { database: db, library, drives, devices, phones, discs, services, jobs } = report;
   if (failed(db)) rows.push({ ok: false, label: 'Library database', detail: db.error });
@@ -474,6 +475,16 @@ function diagnosticRows(report, keys, update, shell) {
     const lost = Object.entries(keys).filter(([, held]) => !held).map(([key]) => KEY_NAMES[key] || key);
     rows.push({ ok: lost.length === 0, label: 'Keyboard media keys', detail: lost.length === 0 ? 'Play/Pause, Next, Previous and Stop are claimed by this app.' : `Another program is holding: ${lost.join(', ')}. Close other media players or restart the computer.` });
   }
+  if (lock && !desktop) {
+    const kinds = { track: 'a song', episode: 'an episode', station: 'a radio station', nothing: 'nothing playing yet' };
+    rows.push({
+      ok: null,
+      label: 'Lock screen and headphone buttons',
+      detail: lock.actions.length
+        ? `last given for ${kinds[lock.kind] || lock.kind}: ${lock.actions.join(', ')}. A phone shows one pair of buttons, skipping by seconds (an episode) or the song before and after (a song), never both.`
+        : 'This browser has no media controls to give them to.',
+    });
+  }
   if (!failed(jobs) && jobs.recent_failures.length) for (const j of jobs.recent_failures) rows.push({ ok: false, label: 'A task failed', detail: `${j.title}: ${j.error}` });
   return rows;
 }
@@ -500,13 +511,13 @@ function DiagnosticsCard() {
     setBusy(true);
     try {
       const [report, keys, shell] = await Promise.all([api('/system/diagnostics'), desktop?.mediaKeys ? desktop.mediaKeys() : null, desktop?.desktopInfo ? desktop.desktopInfo() : null]);
-      setResult({ report, keys, shell });
+      setResult({ report, keys, shell, lock: lockScreenReport() });
     } catch (error) {
       notifyError(error);
     }
     setBusy(false);
   }
-  const rows = result ? diagnosticRows(result.report, result.keys, desktop?.update ? update : null, result.shell) : [];
+  const rows = result ? diagnosticRows(result.report, result.keys, desktop?.update ? update : null, result.shell, result.lock) : [];
   return html`<${Card} icon="wrench" title="Diagnostics" hint="Checks the library, folders, drives, accounts and keyboard keys, and writes a report you can copy when something does not work. It never includes passwords, tokens or keys.">
     <div class="row-actions">
       <${Button} icon="search" disabled=${busy} onClick=${run}>${busy ? 'Checking…' : result ? 'Check again' : 'Run diagnostics'}<//>

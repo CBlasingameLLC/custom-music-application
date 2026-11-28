@@ -129,6 +129,37 @@ def test_the_lock_screen_is_told_the_song_and_its_picture_and_gets_the_buttons_f
         assert handlers["seekbackward"] is None and handlers["seekforward"] is None  # (a song gets previous and next, not the skip by seconds)
 
 
+def test_the_lock_screen_is_given_its_buttons_again_each_time_playing_starts(browser, live):
+    """What the system holds is only what it was last told: a phone that was told early, or while another kind was on, shows the wrong pair of buttons. So the page tells it
+    again whenever playing starts, and the pair for a song is the song before and after, with no skipping by seconds."""
+    with opened(browser, live, init_script=WATCH_MEDIA_SESSION, device=PHONE) as page:
+        add_library(page, live)
+        play_songs(page)
+        page.evaluate(
+            "(() => { for (const a of ['play', 'pause', 'stop', 'seekto', 'previoustrack', 'nexttrack']) navigator.mediaSession.setActionHandler(a, null); })()"
+        )  # (the system forgot them)
+        assert page.evaluate("window.__handlers.previoustrack") is None
+        page.evaluate(f"{PLAYER}.then((m) => m.pause())")
+        wait_until(page, f"{PLAYER}.then((m) => !m.player.get().playing)")
+        page.evaluate(f"{PLAYER}.then((m) => m.toggle())")
+        wait_until(page, f"{PLAYER}.then((m) => m.player.get().playing)")
+        handlers = page.evaluate("window.__handlers")
+        assert [handlers[a] for a in ("play", "pause", "stop", "seekto", "previoustrack", "nexttrack")] == ["function"] * 6
+        assert handlers["seekbackward"] is None and handlers["seekforward"] is None
+
+
+def test_diagnostics_say_what_the_lock_screen_was_given(browser, live):
+    """So that a phone that shows the wrong pair of buttons can say what the page told it (the page cannot read what the phone shows)."""
+    with opened(browser, live, device=PHONE) as page:
+        add_library(page, live)
+        play_songs(page)
+        page.evaluate("location.hash = '#/settings'")
+        page.get_by_role("button", name="Run diagnostics").click()
+        row = page.locator(".diag", has_text="Lock screen and headphone buttons")
+        expect(row).to_contain_text("last given for a song: play, pause, stop, seekto, previoustrack, nexttrack.")
+        expect(row).not_to_contain_text("seekforward")
+
+
 def test_the_picture_of_a_song_is_let_go_of_when_the_next_song_comes_on(page, live):
     page.add_init_script("window.__revoked = []; const revoke = URL.revokeObjectURL.bind(URL); URL.revokeObjectURL = (url) => { window.__revoked.push(url); revoke(url); };")
     page.reload()

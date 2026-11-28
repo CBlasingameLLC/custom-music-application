@@ -821,6 +821,7 @@ for (const deck of decks) {
         api('/now-playing', { method: 'POST', body: { track_id: listen.id } }).catch(() => {});
       }
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+      registerLockScreen(current());
       armTick();
     }),
   );
@@ -938,16 +939,47 @@ async function fetchArtwork(item) {
   }
 }
 
-/** Skipping by seconds is for an episode; a phone's lock screen has room for one pair of buttons, skipping by seconds or the song before and after, so a song only registers the second. */
-function setSeekHandlers(item) {
-  for (const [action, seconds] of [['seekbackward', -SKIP_BACK], ['seekforward', SKIP_FORWARD]]) {
+// What the lock screen, headphones, a car and the media keys may ask of the player. A phone's lock screen has room for one pair of buttons, skipping by seconds or the song
+// before and after, and it shows the seconds if the page has asked for them: so a song asks only for the songs, and an episode asks for the seconds (and the next and previous
+// of its headphones are the same seconds: no one means to skip a whole episode with a squeeze). The table is given again at every item and at every start of playing, because what
+// the system holds is only what it was last told, and a phone that was told early, or while another kind was on, shows the wrong pair.
+const LOCK_SCREEN_ACTIONS = ['play', 'pause', 'stop', 'seekto', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'];
+let lockScreen = { kind: 'nothing', actions: [] };
+
+function lockScreenHandlers(item) {
+  const episode = isEpisode(item);
+  const skip = (sign, usual) => (details) => seekBy(sign * (details?.seekOffset > 0 ? details.seekOffset : usual));
+  const back = skip(-1, SKIP_BACK);
+  const forward = skip(1, SKIP_FORWARD);
+  return {
+    play: () => { if (!player.get().playing) toggle(); }, // (a Play from the lock screen while this thinks it is playing is not a Pause)
+    pause: () => pause(),
+    stop: () => pause(),
+    seekto: (details) => seek(details.seekTime),
+    previoustrack: episode ? back : () => previous(),
+    nexttrack: episode ? forward : () => next(),
+    seekbackward: episode ? back : null,
+    seekforward: episode ? forward : null,
+  };
+}
+
+function registerLockScreen(item) {
+  if (!('mediaSession' in navigator)) return;
+  const handlers = lockScreenHandlers(item);
+  const given = [];
+  for (const action of LOCK_SCREEN_ACTIONS) {
     try {
-      navigator.mediaSession.setActionHandler(action, isEpisode(item) ? () => seekBy(seconds) : null);
+      navigator.mediaSession.setActionHandler(action, handlers[action]);
+      if (handlers[action]) given.push(action);
     } catch {
       /* not every action exists everywhere */
     }
   }
+  lockScreen = { kind: item ? kindOf(item) : 'nothing', actions: given };
 }
+
+/** What the system's controls were last given, for Diagnostics: the kind of what is playing and the actions. */
+export const lockScreenReport = () => lockScreen;
 
 function updateMediaSession(item, liveTitle = '') {
   if (!item || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
@@ -959,7 +991,7 @@ function updateMediaSession(item, liveTitle = '') {
     album: isTrack(item) ? item.album : '',
     artwork: artwork.key === key && artwork.url ? [{ src: artwork.url, sizes: '512x512', type: artwork.type }] : [],
   });
-  setSeekHandlers(item);
+  registerLockScreen(item);
   if (artwork.key === key) return; // (asked for already: it is on its way, or it has none)
   if (artwork.url) URL.revokeObjectURL(artwork.url);
   artwork = { key, url: null, type: '' };
@@ -975,20 +1007,4 @@ function updateMediaSession(item, liveTitle = '') {
   });
 }
 
-if ('mediaSession' in navigator) {
-  const handlers = {
-    play: () => { if (!player.get().playing) toggle(); }, // (a Play from the lock screen while this thinks it is playing is not a Pause)
-    pause: () => pause(),
-    previoustrack: () => previous(),
-    nexttrack: () => next(),
-    seekto: (d) => seek(d.seekTime),
-    stop: () => pause(),
-  };
-  for (const [action, handler] of Object.entries(handlers)) {
-    try {
-      navigator.mediaSession.setActionHandler(action, handler);
-    } catch {
-      /* not every action exists everywhere */
-    }
-  }
-}
+registerLockScreen(null);

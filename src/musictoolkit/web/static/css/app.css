@@ -183,7 +183,10 @@ code, pre, .path { font-family: "Cascadia Mono", Consolas, ui-monospace, monospa
 
 /* ------------------------------------------------------------ top bar */
 
-.topbar { height: var(--topbar-h); flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px 0 20px; }
+/* The top bar is solid (the colour of the page, also behind the status bar of a phone), and has an edge only once something has been scrolled under it: at the top of a page there is
+   nothing to separate it from, and nothing at all is blurred. */
+.topbar { height: var(--topbar-h); flex: none; display: flex; align-items: center; gap: 12px; padding: 0 24px 0 20px; position: relative; z-index: 4; background: var(--bg); box-shadow: 0 1px 0 transparent; transition: box-shadow 0.2s; }
+.main-col[data-scrolled] .topbar { box-shadow: 0 1px 0 var(--border), 0 8px 16px -12px rgba(0, 0, 0, 0.55); }
 .nav-arrows { display: flex; gap: 4px; }
 .search-box {
   display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px; border-radius: 999px;
@@ -498,11 +501,18 @@ p a:not([class]), li a:not([class]), dd a:not([class]), .subtle a:not([class]), 
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
 .tab .count { margin-left: 6px; padding: 0 7px; border-radius: 999px; background: var(--accent-soft); font-size: 11.5px; color: var(--accent); }
 .tab-body { flex: 1; min-height: 0; overflow-y: auto; }
-.lyrics.synced { height: min(60vh, 520px); overflow-y: auto; padding: 24vh 4px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
-.lyrics.synced p { font-size: 24px; line-height: 1.3; font-weight: 700; color: var(--text-faint); cursor: pointer; transition: color 0.25s, transform 0.25s; transform-origin: left center; }
+.lyrics-wrap { position: relative; }
+/* The box is the one that scrolls, and it is positioned, so that a line's offsetTop is its place in the box. The two ends are room, so that the first and the last line can be
+   brought to where the sung line is kept; the box does not hand its scrolling on to the page when it comes to an end. */
+.lyrics.synced { position: relative; height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; padding: 0 4px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
+.lyrics.synced::-webkit-scrollbar { display: none; }
+.lyrics.synced::before, .lyrics.synced::after { content: ''; flex: 0 0 42%; }
+.lyrics.synced p { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 700; color: var(--text-faint); cursor: pointer; transition: color 0.3s; }
 .lyrics.synced p.past { color: var(--text-dim); }
-.lyrics.synced p.active { color: var(--text); transform: scale(1.04); }
+.lyrics.synced p.active { color: var(--text); }
 .lyrics.synced p:hover { color: var(--text-dim); }
+.lyrics.synced p.active:hover { color: var(--text); }
+.lyrics-follow { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2, var(--surface)); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); cursor: pointer; }
 .lyrics-credit { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12.5px; }
 .lyrics-credit a { text-decoration: underline; }
 .lyrics.plain pre { white-space: pre-wrap; font: 16px/1.7 var(--font); color: var(--text-dim); margin: 0; }
@@ -1210,13 +1220,34 @@ body.dropping::after {
 .np-controls .seek { max-width: none; }
 .controls.big { justify-content: space-between; gap: 0; }
 .controls.big .play-btn { width: 64px; height: 64px; }
+/* Now Playing on a phone: a row of pages that snap, one screen each (views/nowplaying.js). The page of the app does not scroll here; each page scrolls by itself where it has to. */
+[data-layout="phone"] .view[data-route="/now"] { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 [data-layout="phone"] .nowplaying { grid-template-columns: minmax(0, 1fr); gap: 12px; height: auto; padding: 6px 0 0; }
+[data-layout="phone"] .nowplaying.np-phone { flex: 1; min-height: 0; padding: 0; gap: 0; display: flex; flex-direction: column; }
+[data-layout="phone"] .np-phone > .tabs { flex: none; margin: 0; padding: 0 8px; justify-content: space-between; }
+[data-layout="phone"] .np-phone > .tabs .tab { flex: 1 1 0; justify-content: center; padding: 0 6px; }
+[data-layout="phone"] .np-pager { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+[data-layout="phone"] .np-pager::-webkit-scrollbar { display: none; }
+[data-layout="phone"] .np-page { flex: 0 0 100%; min-width: 0; box-sizing: border-box; scroll-snap-align: start; scroll-snap-stop: always; overflow-y: auto; overscroll-behavior-y: contain; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+[data-layout="phone"] .np-page-player { justify-content: space-evenly; }
+[data-layout="phone"] .np-page-lyrics, [data-layout="phone"] .np-page-about { overflow: hidden; }
+[data-layout="phone"] .np-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+[data-layout="phone"] .np-body .notes { overflow-y: auto; }
+[data-layout="phone"] .np-body .lyrics.plain { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+[data-layout="phone"] .np-head { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; }
+[data-layout="phone"] .np-head-art { width: 48px; flex: none; }
+[data-layout="phone"] .np-head-text { min-width: 0; display: flex; flex-direction: column; }
+[data-layout="phone"] .np-head-text .t1 { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-layout="phone"] .np-head-text .t2 { color: var(--text-dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-layout="phone"] .np-controls.compact { flex: none; }
 [data-layout="phone"] .np-left { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 14px; }
-[data-layout="phone"] .np-art { width: min(80vw, 44vh, 44dvh, 360px); align-self: center; }
+[data-layout="phone"] .np-art { width: min(82vw, 38dvh, 360px); align-self: center; }
 [data-layout="phone"] .np-meta h1 { font-size: 22px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-layout="phone"] .np-right { min-height: 50vh; }
-[data-layout="phone"] .lyrics.synced { height: 50vh; height: 50dvh; padding: 18vh 0; }
-[data-layout="phone"] .lyrics.synced p { font-size: 20px; }
+[data-layout="phone"] .np-body .lyrics-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+[data-layout="phone"] .lyrics.synced { height: 50vh; height: 50dvh; padding: 0; }
+[data-layout="phone"] .np-body .lyrics.synced { flex: 1; height: auto; min-height: 0; }
+[data-layout="phone"] .lyrics.synced p { font-size: 22px; }
 [data-layout="phone"] .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 [data-layout="phone"] .tabs .tab { flex: none; height: 44px; }
 
@@ -1235,7 +1266,9 @@ body.dropping::after {
 [data-layout="phone"] .popover { position: fixed; left: 12px; right: 12px; top: auto; bottom: calc(var(--player-h) + 8px); max-height: 60vh; max-height: 60dvh; }
 [data-layout="phone"] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; }
 [data-layout="phone"] .card { padding: 6px; }
-[data-layout="phone"] .shelf-row > .card { flex: 0 0 148px; }
+[data-layout="phone"] .shelf-row { scroll-snap-type: x mandatory; margin: 0 -16px; padding: 4px 16px 10px; scroll-padding-inline: 16px; overscroll-behavior-x: contain; scrollbar-width: none; }
+[data-layout="phone"] .shelf-row::-webkit-scrollbar { display: none; }
+[data-layout="phone"] .shelf-row > .card { flex: 0 0 148px; scroll-snap-align: start; }
 [data-layout="phone"] .shelf-head .icon-btn { display: none; } /* the arrows that scroll a shelf: a finger does it */
 [data-layout="phone"] .hero { flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 12px 0 14px; }
 [data-layout="phone"] .hero-art, [data-layout="phone"] .hero-art.mosaic { width: min(60vw, 240px); }
@@ -1253,6 +1286,8 @@ body.dropping::after {
 }
 
 /* what is said in passing: across the width, over the small player */
+/* the small player is moved aside like a card (views/shell.js): sideways drags are the page's own, up and down are left to the browser */
+[data-layout="phone"] .mini-main { touch-action: pan-y; will-change: transform; }
 [data-layout="phone"] .toasts { left: 12px; right: 12px; transform: none; align-items: stretch; }
 [data-layout="phone"] .toasts > div { align-items: stretch; }
 [data-layout="phone"] .toast { max-width: none; }

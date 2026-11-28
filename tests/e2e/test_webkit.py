@@ -1,8 +1,8 @@
 """The app in Safari's own engine (Playwright's WebKit build), as on an iPhone. Chromium stands in for Safari everywhere else in these tests; this
 is the one place that asks the engine itself: that the app starts and every screen fits, that signing in works, that the worker installs and says
 when the server cannot be reached, that a device whose cookie went is signed in again by the key the app kept, that a link from another site opens the app signed in,
-that a song converted on the way is answered to the questions Safari asks first (the first bytes, a seek, the whole), and, because the protection of a Tailscale
-sign-in rests on it, that Safari says where each request came from.
+that a song converted on the way is answered to the questions Safari asks first (the first bytes, a seek, the whole), that timed lyrics keep the sung line where it is
+looked for, and, because the protection of a Tailscale sign-in rests on it, that Safari says where each request came from.
 
 It skips where WebKit is not installed (`playwright install webkit`, and on Linux `playwright install-deps webkit`), unless MTK_REQUIRE_WEBKIT is set."""
 
@@ -276,5 +276,65 @@ def test_safaris_engine_is_answered_with_the_real_length_when_it_asks_for_the_fi
     live_answer = _asked(page, second)  # (a player that asks for the whole song at once: no length is known yet, and none is promised)
     assert (live_answer["status"], live_answer["type"], live_answer["ranges"], live_answer["length"], live_answer["range"]) == (200, "audio/mpeg", "none", None, None), live_answer
     assert live_answer["body"] == _made(cache, {made}).read_bytes()
+    context.close()
+    assert not problems, problems
+
+
+def test_timed_lyrics_keep_the_sung_line_where_it_is_looked_for_in_safaris_engine(webkit, live, iphone):
+    """How the lyrics box is laid out and scrolled is the engine's own (the offset of a line, the room at the two ends, a scroll that is smooth). Playwright's WebKit cannot play
+    sound, so the music is moved by telling the player where it is; the lyrics only read that."""
+    from tests.e2e.test_lyrics_follow import LINES, WHERE, opened_at
+
+    glacier = next(live.library.rglob("01 - Glacier.mp3"))
+    glacier.with_suffix(".lrc").write_text("\n".join(f"[00:{i * 0.25:05.2f}]Line {i} of a long song, so long that it is two lines on a phone" for i in range(LINES)), encoding="utf-8")
+    context, page, problems = _device(webkit, iphone)
+    page.goto(live.url)
+    page.wait_for_selector(".tabbar")
+    add_library(page, live)
+    track = next(item for item in api(page, "/tracks?limit=50&sort=title")["items"] if item["title"] == "Glacier")
+    page.evaluate(
+        "([track, where]) => import('/static/js/player.js').then((m) => m.player.set({ items: [track], order: [0], pos: 0, position: where, duration: 12, playing: false }))",
+        [track, 9.05],
+    )
+    page.evaluate("location.hash = '#/now'")
+    page.wait_for_selector(".lyrics.synced p")
+    at = opened_at(page, 36)  # (opened at the line that is sung, in one jump)
+    assert at["page"] == 0, at
+    for line in (3, 20, 39):
+        page.evaluate("(where) => import('/static/js/player.js').then((m) => m.player.set({ position: where }))", line * 0.25 + 0.05)
+        for _ in range(60):  # (a smooth scroll takes a moment)
+            page.wait_for_timeout(100)
+            at = page.evaluate(WHERE)
+            if at and at["index"] == line and 0.3 < at["where"] < 0.5:
+                break
+        assert at["index"] == line and 0.3 < at["where"] < 0.5 and at["page"] == 0, (line, at)
+    context.close()
+    assert not problems, problems
+
+
+def test_now_playing_on_a_phone_is_a_row_of_pages_that_snap_in_safaris_engine(webkit, live, iphone):
+    """The row of pages, the snapping and the tabs that take a finger from one page to the next are the engine's own to lay out and scroll. The player is told what it is playing (the
+    engine cannot play sound); the pages only read that."""
+    from tests.e2e.test_now_playing_pages import PAGES, WHERE
+
+    context, page, problems = _device(webkit, iphone)
+    page.goto(live.url)
+    page.wait_for_selector(".tabbar")
+    add_library(page, live)
+    track = next(item for item in api(page, "/tracks?limit=50&sort=title")["items"] if item["title"] == "Glacier")
+    page.evaluate("(track) => import('/static/js/player.js').then((m) => m.player.set({ items: [track], order: [0], pos: 0, position: 1, duration: 12, playing: false }))", track)
+    page.evaluate("location.hash = '#/now'")
+    page.wait_for_selector(".np-pager")
+    at = page.evaluate(WHERE)
+    assert at["pages"] == 4 and at["at"] == 0 and at["inert"] == [False, True, True, True] and at["view"][0] == 0 and at["view"][1] == at["view"][2], at
+    assert [tab.inner_text().strip() for tab in page.locator(".np-phone [role=tab]").all()] == list(PAGES)
+    for index, name in ((1, "Lyrics"), (2, "Up next"), (3, "Sound"), (0, "Player")):
+        page.get_by_role("tab", name=name).click()
+        for _ in range(40):  # (a smooth scroll takes a moment)
+            page.wait_for_timeout(100)
+            at = page.evaluate(WHERE)
+            if at["at"] == index and at["tab"] == index:
+                break
+        assert at["at"] == index and at["tab"] == index and at["inert"].count(False) == 1 and not at["inert"][index], (name, at)
     context.close()
     assert not problems, problems

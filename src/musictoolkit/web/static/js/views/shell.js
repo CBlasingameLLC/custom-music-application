@@ -1,8 +1,8 @@
 // The frame around every view: sidebar, top bar, task tray, and the bottom player bar.
-import { api, fmt, html, useEffect, useLayoutEffect, useRef, useState, useStore } from '../lib.js';
+import { api, fmt, html, useEffect, useLayoutEffect, useRef, useState, useStore, useSwipe } from '../lib.js';
 import { Icon } from '../icons.js';
 import { Cover, IconButton } from '../components.js';
-import { current, next, PLAIN, player, setSpeed, setVolume, toggle, toggleMute } from '../player.js';
+import { current, next, PLAIN, player, previous, setSpeed, setVolume, toggle, toggleMute } from '../player.js';
 import { describe, isEpisode, isStation, isTrack, nextSpeed, pageOf, speedLabel } from '../items.js';
 import { QueueList } from './nowplaying.js';
 import { Heart, Seek, Transport } from './transport.js';
@@ -241,11 +241,12 @@ export function MiniPlayer() {
   const liveTitle = useStore(player, (s) => s.liveTitle);
   const playing = useStore(player, (s) => s.playing);
   const loading = useStore(player, (s) => s.loading);
+  const swipe = useSwipe({ onLeft: next, onRight: previous }); // (the small player is moved aside like a card: to the left for the next song, to the right for the one before)
   if (!track) return null;
   const shown = describe(track, liveTitle);
   const song = isTrack(track);
   return html`<section class="miniplayer" aria-label="Player">
-    <a class="mini-main" href=${href('/now')} aria-label=${`Now Playing: ${shown.title}, ${shown.subtitle}`}>
+    <a class="mini-main" href=${href('/now')} aria-label=${`Now Playing: ${shown.title}, ${shown.subtitle}`} ...${swipe}>
       <span class="mini-art"><${Cover} item=${track} name=${shown.name} size=48 /></span>
       <span class="mini-text"><span class="t1">${shown.title}</span><span class="t2">${song ? track.artist : shown.subtitle}</span></span>
     </a>

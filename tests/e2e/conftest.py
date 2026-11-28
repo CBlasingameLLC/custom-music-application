@@ -169,6 +169,27 @@ def wait_until(page, expression: str, timeout: float = 10.0):
     raise AssertionError(f"timed out after {timeout}s waiting for {expression!r} (last value {last!r})")
 
 
+def touch_swipe(page, box: dict, distance: int, fast: bool = False, up: int = 0, hold: int = 0) -> None:
+    """A finger drawn across the middle of `box` (a locator's bounding box), `distance` pixels sideways (negative: to the left) and `up` pixels upwards, as the browser takes a real one:
+    touch events, and so its own scrolling and snapping. `fast` is a brisk swipe; `hold` is how many milliseconds the finger rests at the end before it lifts (a drag that is let go of, with no speed left).
+    Each event carries the time it is meant to have happened at, so how fast the finger seems to move is the same on a busy machine as on a quiet one."""
+    x0, y0 = box["x"] + box["width"] / 2 - distance / 2, box["y"] + box["height"] / 2 - up / 2
+    cdp = page.context.new_cdp_session(page)
+    steps, pause = (8, 25) if fast else (14, 16)  # (brisk is a few hundred pixels in about a fifth of a second; slower, a drag. The browser's own rules for how far a fling goes are not ours to test)
+    began = time.time()
+
+    def send(kind: str, points: list[dict], at: int) -> None:
+        cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points, "timestamp": began + at / 1000})
+
+    send("touchStart", [{"x": x0, "y": y0}], 0)
+    for i in range(1, steps + 1):
+        send("touchMove", [{"x": x0 + distance * i / steps, "y": y0 + up * i / steps}], i * pause)
+        page.wait_for_timeout(pause)
+    if hold:
+        page.wait_for_timeout(hold)
+    send("touchEnd", [], steps * pause + max(hold, pause))
+
+
 def api(page, path: str, method: str = "GET", body=None):
     """Call the app's own API from inside the signed-in page."""
     return page.evaluate(
