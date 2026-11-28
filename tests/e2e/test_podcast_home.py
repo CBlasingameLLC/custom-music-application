@@ -3,6 +3,7 @@ was started can be resumed from its page, and one that is heard from its beginni
 
 from __future__ import annotations
 
+import pytest
 from playwright.sync_api import expect
 
 from tests.e2e.conftest import add_library, api, wait_until
@@ -118,3 +119,20 @@ def test_a_show_can_be_heard_from_its_first_episode_and_the_choice_is_kept(page,
     page.wait_for_selector(".episode")
     expect(page.get_by_role("button", name="Oldest first")).to_have_attribute("aria-pressed", "true")
     assert titles()[0].startswith("Episode 1")
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_new_podcast_screens_pass_the_accessibility_checks_in_both_themes(page, live, show, theme):
+    a11y = pytest.importorskip("tests.e2e.test_accessibility")
+    add_library(page, live)
+    podcast = follow_show(page, show)
+    listen_to(page, "Episode 5", 4)
+    page.emulate_media(reduced_motion="reduce", color_scheme=theme)
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
+    for where, ready in (("#/", ".shelf .episode-card"), ("#/podcasts", ".shelf .episode-card"), (f"#/podcast/{podcast}", ".resume-line")):
+        page.evaluate(f"location.hash = '{where}'")
+        if where == "#/podcasts":
+            page.get_by_role("tab", name="Subscriptions").click()
+        page.wait_for_selector(ready)
+        a11y.settled(page)
+        assert a11y.violations(page) == [], where
