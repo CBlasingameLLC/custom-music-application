@@ -4,6 +4,7 @@ import { Icon } from '../icons.js';
 import { AlbumCard, ArtistCard, Button, Cover, Empty, InfiniteSentinel, PageHeader, PlaylistCard, Shelf, Spinner, TrackCard } from '../components.js';
 import { addMusicFolder } from '../dialogs.js';
 import { MixCard, playMix } from './mixes.js';
+import { ContinueShelf } from './podcasts.js';
 import { emptyFilters, FilterBar, filtersToRules } from '../filters.js';
 import { addToQueue, playQueue } from '../player.js';
 import { openTagEditor } from '../tagtools.js';
@@ -63,6 +64,7 @@ export function HomeView() {
   const rev = useLibraryRev();
   const { data, loading, error } = useAsync(() => api('/home'), [rev]);
   const { data: mixes } = useAsync(() => api('/mixes', { params: { tz: viewerOffset() } }).catch(() => ({ items: [] })), [rev]);
+  const { data: going } = useAsync(() => api('/podcasts/continue').catch(() => ({ items: [] })), [rev]);
   if (loading && !data) return html`<${Spinner} />`;
   if (error) return html`<${Empty} icon="alert" title="Couldn't load your library" level=${1}>${error.message}<//>`;
   if (!data.totals.tracks) return html`<${EmptyLibrary} level=${1} />`;
@@ -72,6 +74,7 @@ export function HomeView() {
     <${PageHeader} title=${greeting()} subtitle="${fmt.plural(data.totals.tracks, 'song')} · ${fmt.plural(data.totals.plays, 'play')} logged" >
       <${Button} icon="shuffle" onClick=${() => playMatching({ sort: 'artist' }, 0, { shuffle: true, source: 'Library' })}>Shuffle everything<//>
     <//>
+    <${ContinueShelf} items=${going?.items} />
     ${data.recent.length > 0 && html`<${Shelf} title="Jump back in" to="/recent">
       ${data.recent.map((t) => html`<${TrackCard} key=${t.id} track=${t} onPlay=${playTrackFrom(data.recent, 'Recently played')} />`)}<//>`}
     ${mixes?.items.length > 0 && html`<${Shelf} title="Made for you" subtitle="new every day" to="/mixes">
