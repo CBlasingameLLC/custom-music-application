@@ -163,6 +163,15 @@ function App() {
   const dialogOpen = useStore(modals, (s) => s.stack.length > 0);
   useShortcuts();
   useEffect(() => view.current?.scrollTo(0, 0), [path]);
+  const column = useRef();
+  useEffect(() => { // the top bar has an edge once the page has been scrolled under it
+    const el = view.current;
+    if (!el) return undefined;
+    const mark = () => column.current?.toggleAttribute('data-scrolled', el.scrollTop > 2);
+    el.addEventListener('scroll', mark, { passive: true });
+    mark();
+    return () => el.removeEventListener('scroll', mark);
+  }, [path]);
   const pageName = useRouteAnnouncer(view, path);
   useEffect(() => {
     const shown = item ? describe(item, liveTitle) : null;
@@ -183,7 +192,7 @@ function App() {
     <div class="app" inert=${dialogOpen}>
       <button type="button" class="skip-link" onClick=${() => view.current?.focus()}>Skip to content</button>
       ${!phone && html`<${Sidebar} />`}
-      <div class="main-col">
+      <div class="main-col" ref=${column}>
         <${TopBar} />
         <main class="view" id="main" ref=${view} tabIndex="-1" data-route=${path}><${View} /><${MenuHost} /></main>
       </div>

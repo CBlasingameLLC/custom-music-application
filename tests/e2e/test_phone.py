@@ -183,7 +183,7 @@ def test_a_tap_on_a_row_plays_it_and_the_small_player_opens_the_big_one(browser,
     mini.locator(".mini-main").tap()
     page.wait_for_selector('#main[data-route="/now"]')
     expect(mini).to_have_count(0)  # (Now Playing is the player: the small one is not drawn over it)
-    now = page.locator(".nowplaying")
+    now = page.locator(".np-page:not([inert])")  # (the page of the player that is showing: the other pages hold their own controls, and are inert until they are)
     expect(now.get_by_role("button", name="Pause")).to_be_visible()  # (it is playing)
     for name in ("Previous", "Next"):
         assert now.get_by_role("button", name=name).bounding_box()["width"] >= 44
@@ -247,7 +247,7 @@ def test_the_seek_bar_takes_a_finger(browser, live):
     page.locator(".trow:not(.skeleton)").first.tap()
     wait_until(page, f"{PLAYER}.then((m) => m.player.get().playing)")
     go(page, "/now")
-    seek = page.get_by_label("Seek")
+    seek = page.locator(".np-page:not([inert])").get_by_label("Seek")
     box = seek.bounding_box()
     assert box["height"] >= 28  # (a track thin as a line is not something to hit)
     page.touchscreen.tap(box["x"] + box["width"] * 0.75, box["y"] + box["height"] / 2)
@@ -390,6 +390,7 @@ def test_the_screens_of_a_phone_pass_axe_in_both_themes(browser, live):
     from tests.e2e.test_accessibility import CLEAR, violations  # (skips this test too when axe is not installed)
 
     pages, page = open_phone(browser, live)
+    page.emulate_media(reduced_motion="reduce")  # (nothing is mid-fade while axe reads the colours, as in the sweep of the computer's screens: the "Library updated" toast of the scan arrives up to four seconds late, when the page next asks about its jobs, and for the 0.18 s it takes to rise its text is too faint to pass)
     add_library(page, live)
     page.evaluate(f"{PLAYER}.then(async (m) => {{ const {{ items }} = await fetch('/api/tracks?limit=5').then((r) => r.json()); await m.playQueue(items, 0); m.pause(); }})")
     found = []

@@ -1,5 +1,5 @@
 // Now Playing: big cover, synced lyrics, the queue, and the sound controls.
-import { api, fmt, Fragment, html, prefersReducedMotion, scrollBehavior, useAsync, useEffect, useLayoutEffect, useMemo, useRef, useState, useStore } from '../lib.js';
+import { api, fmt, Fragment, html, prefersReducedMotion, revealWithin, scrollBehavior, useAsync, useEffect, useLayoutEffect, useMemo, useRef, useState, useStore } from '../lib.js';
 import { Icon } from '../icons.js';
 import { Button, Cover, Empty, IconButton, TabPanel, Tabs } from '../components.js';
 import { confirmDialog, promptText } from '../dialogs.js';
@@ -17,7 +17,7 @@ export function QueueList() {
   const currentRow = useRef();
   const rowsBox = useRef();
   const keyboardAt = useRef(null); // where in the queue a song was just moved to with the keyboard: its button gets the keyboard back
-  useEffect(() => currentRow.current?.scrollIntoView({ block: 'nearest' }), [pos, items.length]);
+  useEffect(() => revealWithin(currentRow.current?.closest('.np-page, .tab-body'), currentRow.current), [pos, items.length]);
   useLayoutEffect(() => { // the rows are redrawn when the order changes, and the one that had the keyboard is a new element: find the song again
     if (keyboardAt.current === null) return;
     rowsBox.current?.querySelectorAll('.qrow')[keyboardAt.current]?.querySelector('.qplay')?.focus();
@@ -103,23 +103,68 @@ function LyricsCredit() {
   return html`<p class="lyrics-credit subtle"><${Icon} name="info" size=${13} /> Lyrics from <a href="https://lrclib.net" target="_blank" rel="noopener noreferrer">LRCLIB</a>. They are kept inside the app, not in your music folder.</p>`;
 }
 
+/** Where in the box the sung line is kept: a little above the middle, where the eyes look for it. */
+const SUNG_AT = 0.4;
+/** How long after the last touch the lyrics take up the music again. */
+const FOLLOW_AGAIN_AFTER = 4000;
+
+/**
+ * Timed lyrics. The line that is sung is kept at one place in the box as the music goes on; the box scrolls, never the page. A person who touches or scrolls the lyrics is not
+ * fought: they stay where they were put, with a button to go back to the line that is sung, and they follow the music again by themselves a few seconds after the last touch.
+ * It is drawn again only when the line changes (not at every tick of the music).
+ */
+function SyncedLyrics({ lines }) {
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const active = useStore(player, (s) => activeLine(linesRef.current, s.position));
+  const box = useRef();
+  const [following, setFollowing] = useState(true);
+  const ours = useRef(0); // until when a scroll of the box is the page's own (a smooth scroll takes a while to end)
+  const again = useRef(0);
+  const opened = useRef(true);
+
+  function goTo(index, now) {
+    const el = box.current;
+    const line = el?.children[index];
+    if (!el || !line) return;
+    const top = Math.max(0, line.offsetTop - el.clientHeight * SUNG_AT + line.offsetHeight / 2);
+    const far = Math.abs(top - el.scrollTop) > el.clientHeight * 2; // (a long way, or the first sight of the lyrics: no journey to watch)
+    ours.current = Date.now() + 900;
+    el.scrollTo({ top, behavior: now || far ? 'auto' : scrollBehavior() });
+  }
+
+  useEffect(() => {
+    if (!following || active < 0) return;
+    goTo(active, opened.current);
+    opened.current = false;
+  }, [active, following]);
+
+  useEffect(() => () => clearTimeout(again.current), []);
+
+  /** The person is at the lyrics: they are left alone until a few seconds after the last thing they did. */
+  function touched() {
+    setFollowing(false);
+    clearTimeout(again.current);
+    again.current = setTimeout(() => setFollowing(true), FOLLOW_AGAIN_AFTER);
+  }
+
+  return html`<div class="lyrics-wrap">
+    <div class="lyrics synced" ref=${box} tabIndex="0" role="region" aria-label="Lyrics"
+      onTouchStart=${touched} onTouchMove=${touched} onWheel=${touched} onKeyDown=${touched}
+      onScroll=${() => { if (Date.now() > ours.current) touched(); }}>
+      ${lines.map((line, i) => html`<p class="${i === active ? 'active' : i < active ? 'past' : ''}" onClick=${() => { seek(line.t); clearTimeout(again.current); setFollowing(true); }}>${line.text || '♪'}</p>`)}
+    </div>
+    ${!following && html`<button type="button" class="lyrics-follow" onClick=${() => { clearTimeout(again.current); setFollowing(true); }}><${Icon} name="mic" size=${14} /> Back to the current line</button>`}
+  </div>`;
+}
+
 /** The lyrics tab. The file's own lyrics come first; failing those, lrclib.net if the person allows it (or presses Look up). */
 function Lyrics({ track }) {
   const { data: loaded, loading } = useAsync(() => api(`/tracks/${track.id}/lyrics`), [track.id]);
   const [looked, setLooked] = useState(null); // the answer to pressing Look up, for this song
   const [looking, setLooking] = useState(false);
-  const position = useStore(player, (s) => s.position);
-  const box = useRef();
-  const userScrolledAt = useRef(0);
   const data = looked?.id === track.id ? looked.answer : loaded;
   const synced = data?.synced;
-  const active = synced ? activeLine(synced, position) : -1;
-
-  useEffect(() => {
-    if (active < 0 || !box.current || Date.now() - userScrolledAt.current < 4000) return;
-    const line = box.current.children[active];
-    if (line) box.current.scrollTo({ top: line.offsetTop - box.current.clientHeight / 2 + line.clientHeight / 2, behavior: scrollBehavior() });
-  }, [active]);
 
   async function lookUp() {
     setLooking(true);
@@ -134,13 +179,7 @@ function Lyrics({ track }) {
 
   if (loading && !data) return html`<p class="subtle pad">Looking for lyrics…</p>`;
   const credit = data?.source === 'lrclib' ? html`<${LyricsCredit} />` : null;
-  if (synced) {
-    return html`<${Fragment}>
-      <div class="lyrics synced" ref=${box} tabIndex="0" role="region" aria-label="Lyrics" onWheel=${() => (userScrolledAt.current = Date.now())} onKeyDown=${() => (userScrolledAt.current = Date.now())}>
-        ${synced.map((line, i) => html`<p class="${i === active ? 'active' : i < active ? 'past' : ''}" onClick=${() => seek(line.t)}>${line.text || '♪'}</p>`)}
-      </div>${credit}
-    <//>`;
-  }
+  if (synced) return html`<${Fragment}><${SyncedLyrics} key=${track.id} lines=${synced} />${credit}<//>`;
   if (data?.plain) return html`<${Fragment}><div class="lyrics plain" tabIndex="0" role="region" aria-label="Lyrics"><pre>${data.plain}</pre></div>${credit}<//>`;
   if (data?.instrumental) {
     return html`<${Empty} icon="music" title="Instrumental"><p>LRCLIB lists this song as an instrumental, so there are no lyrics to show.</p><${LyricsCredit} /><//>`;
@@ -295,10 +334,121 @@ function EpisodeNotes({ episode }) {
   </div>`;
 }
 
-/** On a phone this page is the whole player: the seek bar and the buttons are here, because the small player is not (see main.js). */
+/** On a phone the player's own page has the seek bar and the buttons, because the small player is not shown there (see main.js). */
 function PhoneControls({ track }) {
   const s = useStore(player);
   return html`<div class="np-controls"><${Seek} track=${track} /><${Transport} s=${s} track=${track} big /></div>`;
+}
+
+/** The same seek bar and buttons, smaller, under the lyrics and the notes: the music stays in the hand while they are read. */
+function CompactControls({ track }) {
+  const s = useStore(player);
+  return html`<div class="np-controls compact"><${Seek} track=${track} /><${Transport} s=${s} track=${track} /></div>`;
+}
+
+/** The words about what is playing: the same on the page of a computer and on the player's page of a phone. */
+function NowPlayingMeta({ track, shown, liveTitle, phone }) {
+  return html`<div class="np-meta">
+    <div class="np-title-row"><h1>${shown.title}</h1>${phone && html`<${Heart} item=${track} />`}</div>
+    ${isTrack(track)
+      ? html`<p><a href=${href(`/artist/${enc(track.album_artist || track.artist)}`)}>${track.artist}</a> · <a href=${href(`/album/${track.album_key}`)}>${track.album}</a></p>`
+      : isStation(track)
+        ? html`<p><span class="live-badge">LIVE</span> <a href=${href('/radio')}>${liveTitle ? track.name : 'Live radio'}</a>${liveTitle || !track.country ? null : ` · ${track.country}`}</p>`
+        : html`<p><a href=${href(`/podcast/${track.podcast_id}`)}>${track.podcast_title}</a>${track.published_at ? ` · ${fmt.date(track.published_at)}` : ''}</p>`}
+  </div>`;
+}
+
+/** A small picture and the name of what is playing, at the top of the pages that are not the player's. */
+function NowPlayingHead({ track, shown }) {
+  return html`<div class="np-head">
+    <span class="np-head-art"><${Cover} item=${track} name=${shown.name} size=96 /></span>
+    <span class="np-head-text"><span class="t1">${shown.title}</span><span class="t2">${shown.subtitle}</span></span>
+  </div>`;
+}
+
+const PAGE_PLAYER = { id: 'player', label: 'Player', icon: 'music' };
+
+function PhonePage({ id, track, shown, liveTitle }) {
+  if (id === 'player') {
+    return html`<${Fragment}>
+      ${isTrack(track)
+        ? html`<${Cover} albumKey=${track.album_key} name=${track.album} size=480 class="np-art" />`
+        : html`<${Cover} item=${track} name=${shown.name} size=480 class="np-art" />`}
+      <${NowPlayingMeta} track=${track} shown=${shown} liveTitle=${liveTitle} phone />
+      <${PhoneControls} track=${track} />
+    <//>`;
+  }
+  if (id === 'lyrics') return html`<${Fragment}><${NowPlayingHead} track=${track} shown=${shown} /><div class="np-body"><${Lyrics} track=${track} /></div><${CompactControls} track=${track} /><//>`;
+  if (id === 'about') return html`<${Fragment}><${NowPlayingHead} track=${track} shown=${shown} /><div class="np-body"><${EpisodeNotes} episode=${track} /></div><${CompactControls} track=${track} /><//>`;
+  if (id === 'queue') return html`<${QueueList} />`;
+  return html`<${SoundPanel} />`;
+}
+
+/**
+ * Now Playing on a phone is not one long page to scroll but a row of pages that snap, one screen each: the player (the cover and the controls), the lyrics (or the notes of an
+ * episode), what is next, and the sound. A swipe, or a tap on a tab, goes from one to the next and stops on it; each page scrolls up and down by itself where it has to, and the
+ * page of the app never moves.
+ */
+function PhoneNowPlaying({ track, shown, liveTitle, tabs }) {
+  const pages = [PAGE_PLAYER, ...tabs];
+  const pager = useRef();
+  const [wanted, setWanted] = useState('player');
+  const [seen, setSeen] = useState(() => new Set(['player']));
+  const heading = useRef(''); // the page that a tap is taking the pager to, until it has got there
+  const timer = useRef(0);
+  const frame = useRef(0);
+  const selected = pages.some((p) => p.id === wanted) ? wanted : 'player';
+  const at = pages.findIndex((p) => p.id === selected);
+  const where = useRef(at);
+  const ids = useRef([]);
+  where.current = at;
+  ids.current = pages.map((p) => p.id);
+
+  function goTo(id) {
+    const el = pager.current;
+    const i = ids.current.indexOf(id);
+    if (!el || i < 0) return;
+    heading.current = id;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => { heading.current = ''; }, 1000);
+    setWanted(id);
+    el.scrollTo({ left: i * el.clientWidth, behavior: scrollBehavior() });
+  }
+
+  function onScroll() {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const el = pager.current;
+      const id = el?.clientWidth ? ids.current[Math.round(el.scrollLeft / el.clientWidth)] : '';
+      if (!id) return;
+      if (heading.current) {
+        if (id !== heading.current) return; // (on the way there: the tab of the page that was asked for stays lit)
+        heading.current = '';
+      }
+      setWanted(id);
+    });
+  }
+
+  useEffect(() => setSeen((s) => (s.has(selected) ? s : new Set(s).add(selected))), [selected]);
+  useEffect(() => { // a page that has gone (a station has no lyrics) or a phone that was turned: the row keeps to the page that is selected
+    const el = pager.current;
+    if (!el) return undefined;
+    const keep = () => el.scrollTo({ left: where.current * el.clientWidth, behavior: 'auto' });
+    keep();
+    const watch = new ResizeObserver(keep);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [pages.length]);
+  useEffect(() => () => { clearTimeout(timer.current); cancelAnimationFrame(frame.current); }, []);
+
+  return html`<div class="nowplaying np-phone">
+    <${Tabs} id="np" label="Now playing" tabs=${pages} value=${selected} onChange=${goTo} />
+    <div class="np-pager" id="np-panel" role="tabpanel" aria-labelledby=${`np-tab-${selected}`} ref=${pager} onScroll=${onScroll}>
+      ${pages.map((p) => html`<div class="np-page np-page-${p.id}" key=${p.id} inert=${p.id !== selected}>
+        ${(p.id === 'player' || p.id === 'lyrics' || seen.has(p.id)) && html`<${PhonePage} id=${p.id} track=${track} shown=${shown} liveTitle=${liveTitle} />`}
+      </div>`)}
+    </div>
+  </div>`;
 }
 
 export function NowPlayingView() {
@@ -310,22 +460,15 @@ export function NowPlayingView() {
     return html`<${Empty} icon="music" title="Nothing is playing" level=${1}>Pick a song, a radio station or a podcast episode to start. Lyrics, the queue and the equalizer live here.<//>`;
   }
   const tabs = isTrack(track) ? [TAB_LYRICS, TAB_QUEUE, TAB_SOUND] : isEpisode(track) ? [TAB_ABOUT, TAB_QUEUE, TAB_SOUND] : [TAB_QUEUE, TAB_SOUND];
-  const selected = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
   const shown = describe(track, liveTitle);
+  if (phone) return html`<${PhoneNowPlaying} track=${track} shown=${shown} liveTitle=${liveTitle} tabs=${tabs} />`;
+  const selected = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
   return html`<div class="nowplaying">
     <div class="np-left">
       ${isTrack(track)
         ? html`<${Cover} albumKey=${track.album_key} name=${track.album} size=480 class="np-art" />`
         : html`<${Cover} item=${track} name=${shown.name} size=480 class="np-art" />`}
-      <div class="np-meta">
-        <div class="np-title-row"><h1>${shown.title}</h1>${phone && html`<${Heart} item=${track} />`}</div>
-        ${isTrack(track)
-          ? html`<p><a href=${href(`/artist/${enc(track.album_artist || track.artist)}`)}>${track.artist}</a> · <a href=${href(`/album/${track.album_key}`)}>${track.album}</a></p>`
-          : isStation(track)
-            ? html`<p><span class="live-badge">LIVE</span> <a href=${href('/radio')}>${liveTitle ? track.name : 'Live radio'}</a>${liveTitle || !track.country ? null : ` · ${track.country}`}</p>`
-            : html`<p><a href=${href(`/podcast/${track.podcast_id}`)}>${track.podcast_title}</a>${track.published_at ? ` · ${fmt.date(track.published_at)}` : ''}</p>`}
-      </div>
-      ${phone && html`<${PhoneControls} track=${track} />`}
+      <${NowPlayingMeta} track=${track} shown=${shown} liveTitle=${liveTitle} phone=${false} />
       <${Visualizer} />
     </div>
     <div class="np-right">

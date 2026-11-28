@@ -590,6 +590,30 @@ def test_the_lock_screen_has_skip_buttons_for_an_episode_and_the_song_before_and
     assert page.evaluate(skips) == [None, None]  # (back to a song: the skip buttons are taken away again)
 
 
+def test_the_headphones_previous_and_next_skip_by_seconds_in_an_episode_and_do_not_leave_it(page, live, show):
+    """Squeezing a headphone for the next track in a podcast is the skip forward, and for the previous one the skip back: nobody means to leave the episode by it."""
+    page.add_init_script(WATCH_MEDIA_SESSION)
+    page.reload()
+    page.wait_for_selector(".sidebar")
+    add_library(page, live)
+    podcast_id = follow_show(page, show)
+    page.evaluate(f"location.hash = '#/podcast/{podcast_id}'")
+    page.get_by_role("button", name="Play Episode 6").click()
+    expect(bar(page).locator(".pb-text .t1")).to_have_text("Episode 6")
+    wait_until(page, f"{PLAYER}.then((m) => m.player.get().playing)")
+
+    page.evaluate(f"{PLAYER}.then((m) => m.seek(9))")
+    page.evaluate("window.__press.previoustrack({ action: 'previoustrack' })")
+    wait_until(page, f"{PLAYER}.then((m) => m.deckState().decks.some((d) => d.src && d.time < 1))")  # (15 seconds back from 9: the start)
+    assert page.evaluate(f"{PLAYER}.then((m) => m.current(m.player.get()).title)") == "Episode 6" and state(page)["playing"] is True
+
+    ends = f"{PLAYER}.then((m) => m.deckState().hardEnds)"
+    before = page.evaluate(ends)
+    page.evaluate(f"{PLAYER}.then((m) => m.seek(5))")
+    page.evaluate("window.__press.nexttrack({ action: 'nexttrack' })")
+    wait_until(page, f"{PLAYER}.then((m) => m.deckState().hardEnds === {before + 1})")  # (30 seconds on from 5, in an episode of 12: it is heard to the end)
+
+
 def test_a_podcast_can_be_unfollowed(page, show):
     podcast_id = follow_show(page, show)
     page.evaluate(f"location.hash = '#/podcast/{podcast_id}'")
