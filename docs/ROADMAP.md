@@ -15,7 +15,7 @@ What is built, what comes next, and what is known and not known about it. Writte
 
 1. **Endless.** An auto-DJ queue tops itself up (`POST /api/dj/next`) when three songs are left; the seed is the last few songs played plus a taste profile from the history.
 2. **Reasons.** Each song carries a `why` ("played together with X 14 times", "you played it 41 times last year and not since March", "same era and genre as X") that Now Playing shows. This is also what the voice of the later stages reads from, so it has to be true by construction: every reason is a query over the history, not text made up.
-3. **Skips teach.** Plays made here record how long they lasted; a song skipped inside ten seconds counts against that song and, a little, against its artist for the sitting.
+3. **Skips teach.** A play made here is written down (with how long it lasted) only once it has counted as a play, so a song that was skipped is not written down at all. Record those too, in a table of their own (the song, when, how long it was heard); a song left inside ten seconds then counts against that song and, a little, against its artist for the sitting.
 4. **A slider**, Familiar / Mixed / New to you, sets the share of songs played often, songs not played for 180 days or more (the rediscoveries), and songs never played.
 5. **Time of day.** Songs are weighted by the hours they were played at (the stats code already buckets plays by hour).
 
