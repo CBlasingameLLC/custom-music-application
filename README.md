@@ -25,7 +25,7 @@ background, and installs it when you close the app (or right away from
 Settings, Updates, "Restart and install"). Switch it off in the same card.
 Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
-## What it does (v0.16.0)
+## What it does (v0.17.0)
 
 | Area | Features |
 |---|---|
@@ -36,10 +36,10 @@ Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 | **Library** | Star ratings, favorites, song details, cover art (embedded or `cover.jpg`/`folder.jpg`), lyrics (embedded, a `.lrc` file beside the song, or, if you turn it on, lrclib.net; synced highlighting), folders added from Settings |
 | **Stats** | Your listening in numbers: hours listened, plays, artists, songs, longest streak, and your most played artist, song, busiest day and hour. Charts of plays by month, by hour and by weekday, a grid of every day for up to a year, and top artists, songs, albums and genres, for the last 30 days, the last 12 months, any year, or all time. Every chart has a table version, and every mark answers the pointer and the arrow keys. The first look at years of history takes a few seconds (300,000 plays: about four); the answer is then kept until the history changes |
 | **Mixes** | A "Made for you" shelf on Home, new every day: On repeat, Rediscover, On this day, New in your library, Never played, Your favorites, decades and genres, as many as have enough songs. Open one to play it, shuffle it or save it as a playlist. **Start radio** (a song's menu, or the player bar) queues songs that go with it |
-| **History** | Every listen is logged locally, with top-artist stats. **Import your Spotify history** (the extended streaming history ZIP) to start with years of data, and optionally send it to ListenBrainz |
-| **Discover** | **New releases** by artists you play (the release radar: albums, EPs and singles from the last two months or announced for the next six weeks, from ListenBrainz or MusicBrainz), and new-music suggestions from ListenBrainz / Last.fm, minus what you own. A wishlist, plus links to listen or buy. It never downloads music |
+| **History** | Every listen is logged locally, with top-artist stats. **Import your Spotify history** (the extended streaming history ZIP) to start with years of data, and the **account data** ZIP for the albums you saved, the songs you liked and the artists you follow; optionally send the plays to ListenBrainz |
+| **Discover** | **What to get** works out, from what you play, the albums that would bring the most of your listening into your library: each album's gain is the plays of the songs you do not have yet, taken one album after another with what the ones before it brought in already counted, so you see how much of what you play you would have after the top 10, 25 or 100 albums. Songs you liked and albums you saved count for more, you can set an album aside (*I have this*, *Not interested*), and the list can be copied as text or saved as a spreadsheet (names and counts, nothing about you). **New releases** by artists you play (the release radar: albums, EPs and singles from the last two months or announced for the next six weeks, from ListenBrainz or MusicBrainz), and new-music suggestions from ListenBrainz / Last.fm, minus what you own. A wishlist, plus links to listen or buy. It never downloads music |
 | **Radio** | Live internet radio through the app: your favorite stations, recently played ones, **Browse** the free Radio Browser directory (search by name, kind of music or country; sort by listeners, votes, name or sound quality) and **Add by address** (a stream, or the playlist file a station publishes). The song a station says is on shows in the player bar, the window title, the tray and the media-key overlay. A stream that drops is joined again; a station that cannot be played says why. Nothing is recorded or downloaded. See below |
-| **Podcasts** | Find shows in Apple's free podcast directory or follow any RSS feed. New episodes are looked for by themselves about every six hours (switch it off in Settings) or with a button, and **New episodes** lists what you have not heard. Episodes start a few seconds before where you stopped, skip back 15 s and forward 30 s, play at 0.75 to 2 times speed, and count as heard near the end. See below |
+| **Podcasts** | Find shows in Apple's free podcast directory or follow any RSS feed. New episodes are looked for by themselves about every six hours (switch it off in Settings) or with a button, and **New episodes** lists what you have not heard. **Continue listening** (the top of Podcasts, and Home) offers the episode you were in the middle of, with what is left, and the next new episode of each show you keep up with; a show's page says **Resume** and can list its episodes oldest first. Episodes start a few seconds before where you stopped, skip back 15 s and forward 30 s, play at 0.75 to 2 times speed, and count as heard near the end. See below |
 | **Devices** | Copy music to a Walkman, phone, SD card or USB stick, whether it shows up as a drive or not (phones and players in MTP mode, experimental): choose what goes on it, preview, copy only what changed. See below |
 | **Discs** | **Rip an audio CD** into the library as FLAC (exactly what is on the disc) or MP3 (320, 256, 192 or 128 kbps): the album is found on MusicBrainz from the disc itself, every song is read twice and compared, and it lands in your library with names, tags, cover and a history you can undo. **Burn** songs onto a music CD (with no gap between the songs if you like, and M4A, AAC and WMA songs too), a data disc (CD, DVD or Blu-ray) or into an ISO file, and erase a rewritable disc. Both are experimental until they have met your drive. See below |
 | **Convert** | Make copies of songs in another format, for a car, a phone or a player that wants one: **MP3** (320, 256, 192 or 128 kbps), **Ogg Vorbis**, **Opus**, **FLAC** or **WAV**. Choose the music as for a device (the whole library, favorites, a playlist, a genre, a rating, recently added), preview what happens to every song, and the copies go to a folder of your own, never into the library. Tags and cover come along, a song that is already in the format is copied as it is, and a whole batch can be undone. See below |
@@ -278,7 +278,10 @@ has kept itself (a station you added, a show you followed), never an address the
   an episode you have started stays in *New episodes* too. Feeds are asked with the ETag and Last-Modified of the last answer, so an unchanged feed costs
   almost nothing. Seeking works even with hosts that ignore range requests. An episode is *heard* when it is within 30 seconds of the end (a tenth of
   its length for a short one); *Mark as heard* and *Mark all as heard* do it by hand. The place in an episode is kept every ten seconds, when you pause
-  or move on, and when you close the window.
+  or move on, and when you close the window. *Continue listening* offers first the episodes you started and have not finished, the one you listened to last
+  first, and then the newest new episode of each show that has none started (a show you are in the middle of is not offered a second episode beside it).
+  A show's page says *Resume*, and which episode, when one was started, and *Oldest first* lists the episodes from the first one, for a show that is heard from its
+  beginning; the choice is kept.
 - **Safety.** An address that came from a directory, a feed or a pasted link is connected to only if it leads to the public internet: addresses on this
   computer or your home network, and redirects that end up there, are refused, and each connection goes to the address that was checked (so a name
   that changes its answer cannot slip past). A station on your own network is therefore not possible. Feeds are read with a hardened XML reader (no
@@ -302,10 +305,38 @@ one press at a time with the switch off:
 ### Spotify history and ListenBrainz
 
 Listening history, then Import Spotify history walks through it: request the *Extended streaming history* from
-Spotify, choose the ZIP, see what is in it (plays, years, most played artists), add it. Importing twice adds
-nothing twice and every import can be undone. Sending it to your ListenBrainz account is optional and resumable.
-Plays you make in the app are sent to ListenBrainz in the background (Settings, Accounts) when you have saved a
-token: they are kept and retried if you are offline, and a rejected token is reported instead of retried forever.
+Spotify (every play of the account, with how long it was played) and, if you want What to get to count what you saved,
+the *Account data* too, which holds `YourLibrary.json`. Choose each ZIP, see what is in it (plays, years, most played
+artists; albums saved, songs liked, artists followed), add it. Importing twice adds nothing twice and every import of plays
+can be undone; what you saved is a picture of one day, so a newer one replaces the older. Of each play the app keeps its time,
+how long it lasted, the names of the song, artist and album and the song's Spotify ID; not the account name, the addresses,
+the devices or the rest of the account's files. Sending the plays to
+your ListenBrainz account is optional and resumable. Plays you make in the app are sent to ListenBrainz in the
+background (Settings, Accounts) when you have saved a token: they are kept and retried if you are offline, and a rejected
+token is reported instead of retried forever.
+
+### What to get next (Discover, What to get)
+
+The list answers "which albums should I add so that the songs I actually play are here?". It reads the listening history
+(imported from Spotify, and what you play in the app) and compares it with the library:
+
+- A play counts when it lasted 30 seconds or more (the length Spotify counts a stream from), or when its length is not known;
+  skipped songs do not count. Songs, albums and artists are compared by name without case, accents or punctuation, and with
+  *(Remastered 2009)*, *(Deluxe)* and *(feat. ...)* left off, because Spotify's names and the files' tags differ in exactly
+  those ways. A song is yours if the library has a song of that name by that artist on any album.
+- An album brings in all of its songs at once, so the list takes the album that would add the most plays that are not in
+  the library, then the one that would add the most of what is then left, and so on. A song that is on a studio album and on
+  a compilation is counted once. Each line says what the album would add as a share of everything you play, and the top of the
+  tab shows how much of what you play you would have after the top 10, 25, 50, 100, 250 and 500.
+- **Broad** (the default) takes an artist's second album at half its worth and the third at a quarter, so fifty albums reach
+  many artists; **Most played** takes them as they are. The period can be all time, the last three years or the last year.
+- A liked song counts as three more plays and a saved album as eight (choosing says more than playing). Both come from the
+  account data. They are the only part of the account data that is used.
+- *I have this* and *Not interested* leave an album out of the list from then on (Set aside, at the bottom, brings it back).
+- **Copy the list** puts the list in the clipboard as text, and **Spreadsheet** saves it as CSV: names and counts only, with no
+  account, address or time of day, so it can be pasted into a message to someone who is helping choose.
+
+Nothing is downloaded: each album has links to MusicBrainz, Bandcamp and YouTube, to listen first and buy what you love.
 
 ### Keyboard
 

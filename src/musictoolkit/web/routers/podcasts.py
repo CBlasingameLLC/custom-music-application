@@ -91,6 +91,13 @@ def new_episodes(limit: int = 50, offset: int = 0, ctx: AppContext = Depends(get
         return store.new_episodes(conn, limit=max(1, min(limit, 200)), offset=max(0, offset))
 
 
+@router.get("/continue")
+def continue_listening(limit: int = store.CONTINUE_AT_MOST, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """What to go on with: the episodes started and not finished (the one listened to last first), then the next new episode of each show that has none started."""
+    with ctx.db() as conn:
+        return store.continue_listening(conn, limit=max(1, min(limit, 50)))
+
+
 # ---------------------------------------------------------------- episodes
 
 @router.get("/episodes/{episode_id}")
@@ -199,12 +206,17 @@ def stream_episode(episode_id: int, request: Request, ctx: AppContext = Depends(
 # ---------------------------------------------------------------- one podcast
 
 @router.get("/{podcast_id}")
-def get_podcast(podcast_id: int, limit: int = 50, offset: int = 0, unplayed: bool = False, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+def get_podcast(
+    podcast_id: int, limit: int = 50, offset: int = 0, unplayed: bool = False, order: str = "newest", ctx: AppContext = Depends(get_ctx),
+) -> dict[str, Any]:
+    """A show and its episodes: the newest first, or with `order=oldest` the oldest first (for a show that is heard from its beginning)."""
     with ctx.db() as conn:
         podcast = store.get_podcast(conn, podcast_id)
         if podcast is None:
             raise HTTPException(status_code=404, detail="podcast not found")
-        episodes = store.list_episodes(conn, podcast_id, unplayed_only=unplayed, limit=max(1, min(limit, 200)), offset=max(0, offset))
+        episodes = store.list_episodes(
+            conn, podcast_id, unplayed_only=unplayed, limit=max(1, min(limit, 200)), offset=max(0, offset), oldest_first=order == "oldest",
+        )
     return {**podcast, **episodes}
 
 

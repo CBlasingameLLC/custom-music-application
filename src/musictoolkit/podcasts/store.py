@@ -20,6 +20,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _stamp() -> str:
+    """The moment, to the thousandth of a second: two episodes listened to in turn are told apart by it (the strings sort as the moments do)."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
 def podcast_json(row: sqlite3.Row, *, unplayed: int = 0, episodes: int = 0, latest: str | None = None, fresh: int = 0) -> dict[str, Any]:
     return {
         "id": row["id"],
@@ -137,12 +142,14 @@ def unsubscribe(conn: sqlite3.Connection, podcast_id: int) -> bool:
     return cursor.rowcount > 0
 
 
-def list_episodes(conn: sqlite3.Connection, podcast_id: int, *, unplayed_only: bool = False, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+def list_episodes(
+    conn: sqlite3.Connection, podcast_id: int, *, unplayed_only: bool = False, limit: int = 50, offset: int = 0, oldest_first: bool = False,
+) -> dict[str, Any]:
+    """The episodes of a show, the newest first, or (`oldest_first`) the way a show that is heard from its beginning is: the one an episode ends on is followed by the next one out."""
     where = "podcast_id = ?" + (" AND played = 0" if unplayed_only else "")
     total = conn.execute(f"SELECT COUNT(*) FROM podcast_episodes WHERE {where}", (podcast_id,)).fetchone()[0]
-    rows = conn.execute(
-        f"SELECT * FROM podcast_episodes WHERE {where} ORDER BY published_at IS NULL, published_at DESC, id DESC LIMIT ? OFFSET ?", (podcast_id, limit, offset)
-    ).fetchall()
+    order = "published_at IS NULL, published_at ASC, id ASC" if oldest_first else "published_at IS NULL, published_at DESC, id DESC"
+    rows = conn.execute(f"SELECT * FROM podcast_episodes WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?", (podcast_id, limit, offset)).fetchall()
     podcast = conn.execute("SELECT title, art_url FROM podcasts WHERE id = ?", (podcast_id,)).fetchone()
     title, has_art = (podcast["title"], bool(podcast["art_url"])) if podcast else (None, False)
     return {"items": [episode_json(r, title, has_art) for r in rows], "total": total}
@@ -157,6 +164,44 @@ def new_episodes(conn: sqlite3.Connection, *, limit: int = 50, offset: int = 0) 
         (limit, offset),
     ).fetchall()
     return {"items": [episode_json(r, r["podcast_title"], bool(r["podcast_art"])) for r in rows], "total": total}
+
+
+CONTINUE_AT_MOST = 12
+
+
+def _going_on(row: sqlite3.Row, why: str) -> dict[str, Any]:
+    episode = episode_json(row, row["podcast_title"], bool(row["podcast_art"]))
+    length, position = row["duration_seconds"], row["position_seconds"]
+    episode["why"] = why
+    episode["left"] = max(0.0, length - position) if length else None
+    return episode
+
+
+def continue_listening(conn: sqlite3.Connection, *, limit: int = CONTINUE_AT_MOST) -> dict[str, Any]:
+    """What to go on with, for the home page: the episodes that were started and not finished, the one listened to last first, and after them, of each show that has none of those,
+    its newest new episode (the next to hear of a show that is being kept up with). `why` says which it is ("started" or "next"), and `left` how many seconds of it are left (None when
+    its length is not known)."""
+    base = "SELECT e.*, p.title AS podcast_title, p.art_url AS podcast_art FROM podcast_episodes e JOIN podcasts p ON p.id = e.podcast_id"
+    started = conn.execute(
+        f"{base} WHERE e.played = 0 AND e.position_seconds > 0"
+        " ORDER BY e.listened_at IS NULL, e.listened_at DESC, e.published_at IS NULL, e.published_at DESC, e.id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    items = [_going_on(row, "started") for row in started]
+    shows = {row["podcast_id"] for row in started}
+    if len(items) < limit:
+        newest = conn.execute(
+            f"{base} WHERE e.played = 0 AND e.position_seconds <= 0 AND e.is_new = 1 AND e.id = ("
+            " SELECT n.id FROM podcast_episodes n WHERE n.podcast_id = e.podcast_id AND n.played = 0 AND n.is_new = 1"
+            " ORDER BY n.published_at IS NULL, n.published_at DESC, n.id DESC LIMIT 1)"
+            " ORDER BY e.published_at IS NULL, e.published_at DESC, e.id DESC"
+        ).fetchall()
+        for row in newest:
+            if len(items) >= limit:
+                break
+            if row["podcast_id"] not in shows:
+                items.append(_going_on(row, "next"))
+    return {"items": items}
 
 
 def get_episode(conn: sqlite3.Connection, episode_id: int) -> dict[str, Any] | None:
@@ -182,7 +227,7 @@ def set_progress(conn: sqlite3.Connection, episode_id: int, position: float, dur
     if length and (position >= length - min(PLAYED_WHEN_LEFT, length * 0.1) or position >= length * PLAYED_FRACTION):
         conn.execute("UPDATE podcast_episodes SET position_seconds = 0, played = 1, played_at = COALESCE(played_at, ?) WHERE id = ?", (_now(), episode_id))
     else:
-        conn.execute("UPDATE podcast_episodes SET position_seconds = ? WHERE id = ?", (position, episode_id))
+        conn.execute("UPDATE podcast_episodes SET position_seconds = ?, listened_at = ? WHERE id = ?", (position, _stamp(), episode_id))
     if duration and duration > 0 and not row["duration_seconds"]:
         conn.execute("UPDATE podcast_episodes SET duration_seconds = ? WHERE id = ?", (float(duration), episode_id))
     conn.commit()

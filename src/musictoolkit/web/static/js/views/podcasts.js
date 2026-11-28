@@ -2,7 +2,7 @@
 // Episodes play through the app, remember where you stopped, and never enter the music history or statistics.
 import { api, fmt, html, useAsync, useCallback, useDebounced, useEffect, useState, useStore } from '../lib.js';
 import { Icon } from '../icons.js';
-import { Button, Cover, Empty, JobBanner, PageHeader, Spinner, TabPanel, Tabs } from '../components.js';
+import { Button, Cover, Empty, EpisodeCard, JobBanner, PageHeader, Shelf, Spinner, TabPanel, Tabs } from '../components.js';
 import { confirmDialog } from '../dialogs.js';
 import { isEpisode } from '../items.js';
 import { current, player, toggle } from '../player.js';
@@ -85,6 +85,15 @@ function EpisodeList({ episodes, showShow, onChanged, source }) {
   return html`<div class="episodes">${episodes.map((e, i) => html`<${EpisodeRow} key=${e.id} episode=${e} queue=${episodes} index=${i} showShow=${showShow} onChanged=${onChanged} source=${source} />`)}</div>`;
 }
 
+// ------------------------------------------------------------ what to go on with
+
+/** The episodes to go on with: the ones started and not finished, the one listened to last first, then the next new episode of each show that has none started. */
+export function ContinueShelf({ items }) {
+  if (!items?.length) return null;
+  return html`<${Shelf} title="Continue listening" to="/podcasts">
+    ${items.map((episode, i) => html`<${EpisodeCard} key=${episode.id} episode=${episode} onPlay=${() => playEpisodes(items, i, 'Continue listening')} />`)}<//>`;
+}
+
 // ------------------------------------------------------------ the shows followed
 
 function PodcastCard({ podcast }) {
@@ -99,7 +108,7 @@ function PodcastCard({ podcast }) {
   </a>`;
 }
 
-function Subscriptions({ data, error, setTab }) {
+function Subscriptions({ data, error, setTab, going }) {
   if (error) return html`<${Empty} icon="alert" title="Your podcasts could not be read">${error.message}<//>`;
   if (!data) return html`<${Spinner} />`;
   if (!data.items.length) {
@@ -108,7 +117,7 @@ function Subscriptions({ data, error, setTab }) {
       <${Button} kind="primary" icon="search" onClick=${() => setTab('find')}>Find podcasts<//>
     <//>`;
   }
-  return html`<div class="grid">${data.items.map((p) => html`<${PodcastCard} key=${p.id} podcast=${p} />`)}</div>`;
+  return html`<${ContinueShelf} items=${going?.items} /><div class="grid">${data.items.map((p) => html`<${PodcastCard} key=${p.id} podcast=${p} />`)}</div>`;
 }
 
 // ------------------------------------------------------------ new episodes
@@ -242,6 +251,7 @@ export function PodcastsView() {
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   useCheckFinished(reload);
   const { data, error } = useAsync(() => api('/podcasts'), [version]);
+  const { data: going } = useAsync(() => api('/podcasts/continue').catch(() => ({ items: [] })), [version, tab]); // (asked again at every change of tab: what was listened to meanwhile)
   const newCount = data ? data.items.reduce((sum, p) => sum + p.new, 0) : undefined;
 
   return html`
@@ -252,7 +262,7 @@ export function PodcastsView() {
     <${Tabs} id="pod" label="Podcasts" value=${tab} onChange=${setTab}
       tabs=${TABS.map((t) => ({ ...t, count: t.id === 'subscriptions' ? data?.items.length || undefined : t.id === 'new' ? newCount || undefined : undefined }))} />
     <${TabPanel} id="pod" value=${tab}>
-      ${tab === 'subscriptions' && html`<${Subscriptions} data=${data} error=${error} setTab=${setTab} />`}
+      ${tab === 'subscriptions' && html`<${Subscriptions} data=${data} error=${error} setTab=${setTab} going=${going} />`}
       ${tab === 'new' && html`<${NewEpisodes} version=${version} onChanged=${reload} />`}
       ${tab === 'find' && html`<${FindPodcasts} onFollowed=${() => { reload(); }} />`}
     <//>
@@ -265,12 +275,22 @@ export function PodcastView({ id }) {
   const [version, setVersion] = useState(0);
   const [unheard, setUnheard] = useState(false);
   const [limit, setLimit] = useState(50);
+  const orderKey = `mtk.podcast.order.${id}`; // a show heard from its beginning is kept oldest first, on this device
+  const [order, setOrder] = useState(() => {
+    try { return localStorage.getItem(orderKey) === 'oldest' ? 'oldest' : 'newest'; } catch { return 'newest'; }
+  });
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   useCheckFinished(reload);
   const { data: podcast, error } = useAsync(
-    () => api(`/podcasts/${id}`, { params: { limit, unplayed: unheard || undefined } }),
-    [id, version, limit, unheard],
+    () => api(`/podcasts/${id}`, { params: { limit, unplayed: unheard || undefined, order: order === 'oldest' ? 'oldest' : undefined } }),
+    [id, version, limit, unheard, order],
   );
+  const { data: going } = useAsync(() => api('/podcasts/continue').catch(() => ({ items: [] })), [id, version]);
+  function chooseOrder(next) {
+    setOrder(next);
+    setLimit(50);
+    try { localStorage.setItem(orderKey, next); } catch { /* the choice is kept for this visit only */ }
+  }
 
   if (error) {
     return html`<${Empty} icon="mic" title=${error.status === 404 ? "You don't follow that podcast" : 'The podcast could not be read'} level=${1}>
@@ -279,7 +299,12 @@ export function PodcastView({ id }) {
   if (!podcast) return html`<${Spinner} />`;
 
   const episodes = podcast.items;
+  const resume = going?.items.find((e) => e.podcast_id === podcast.id && e.why === 'started'); // an episode of this show that was started and not finished
   const play = () => {
+    if (resume) {
+      const at = episodes.findIndex((e) => e.id === resume.id);
+      return playEpisodes(at >= 0 ? episodes : [resume, ...episodes], Math.max(at, 0), podcast.title);
+    }
     const first = episodes.findIndex((e) => !e.played);
     return playEpisodes(episodes, first < 0 ? 0 : first, podcast.title);
   };
@@ -311,9 +336,10 @@ export function PodcastView({ id }) {
         <span class="eyebrow">Podcast</span>
         <h1>${podcast.title}</h1>
         ${podcast.author ? html`<p>${podcast.author}</p>` : null}
+        ${resume && html`<p class="resume-line">${resume.title}${resume.left != null ? ` · ${fmt.length(resume.left)} left` : ''}</p>`}
         <p class="subtle">${fmt.plural(podcast.episodes, 'episode')}${podcast.unplayed ? ` · ${podcast.unplayed} not heard` : ''}${podcast.last_checked_at ? ` · checked ${fmt.ago(Date.parse(podcast.last_checked_at) / 1000)}` : ''}</p>
         <div class="hero-actions">
-          <${Button} kind="primary" icon="play" onClick=${play} disabled=${!episodes.length}>Play<//>
+          <${Button} kind="primary" icon="play" onClick=${play} disabled=${!episodes.length}>${resume ? 'Resume' : 'Play'}<//>
           <${Button} icon="refresh" onClick=${() => checkForNewEpisodes(podcast.id)}>Check now<//>
           <${Button} icon="check" onClick=${markAllHeard} disabled=${!podcast.unplayed}>Mark all as heard<//>
           <${Button} kind="danger-ghost" icon="trash" onClick=${unfollow}>Unfollow<//>
@@ -328,6 +354,10 @@ export function PodcastView({ id }) {
       <div class="chip-row" role="group" aria-label="Which episodes">
         <button type="button" class="chip ${unheard ? '' : 'on'}" aria-pressed=${!unheard} onClick=${() => { setUnheard(false); setLimit(50); }}>All</button>
         <button type="button" class="chip ${unheard ? 'on' : ''}" aria-pressed=${unheard} onClick=${() => { setUnheard(true); setLimit(50); }}>Not heard</button>
+      </div>
+      <div class="chip-row" role="group" aria-label="Order">
+        <button type="button" class="chip ${order === 'newest' ? 'on' : ''}" aria-pressed=${order === 'newest'} onClick=${() => chooseOrder('newest')}>Newest first</button>
+        <button type="button" class="chip ${order === 'oldest' ? 'on' : ''}" aria-pressed=${order === 'oldest'} onClick=${() => chooseOrder('oldest')}>Oldest first</button>
       </div>
     </div>
     ${episodes.length
