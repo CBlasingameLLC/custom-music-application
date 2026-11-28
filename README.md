@@ -305,8 +305,9 @@ Listening history, then Import Spotify history walks through it: request the *Ex
 Spotify (every play of the account, with how long it was played) and, if you want What to get to count what you saved,
 the *Account data* too, which holds `YourLibrary.json`. Choose each ZIP, see what is in it (plays, years, most played
 artists; albums saved, songs liked, artists followed), add it. Importing twice adds nothing twice and every import of plays
-can be undone; what you saved is a picture of one day, so a newer one replaces the older. Only the names, the times and
-how long each play lasted are kept: not the addresses, the devices or the rest of the account's files. Sending the plays to
+can be undone; what you saved is a picture of one day, so a newer one replaces the older. Of each play the app keeps its time,
+how long it lasted, the names of the song, artist and album and the song's Spotify ID; not the account name, the addresses,
+the devices or the rest of the account's files. Sending the plays to
 your ListenBrainz account is optional and resumable. Plays you make in the app are sent to ListenBrainz in the
 background (Settings, Accounts) when you have saved a token: they are kept and retried if you are offline, and a rejected
 token is reported instead of retried forever.

@@ -147,7 +147,7 @@ export function ImportView() {
         <li>Under “Download your data”, tick <strong>Extended streaming history</strong> (every play you ever made) and, for <a href=${href('/discover')}>What to get</a>, <strong>Account data</strong> too (the albums you saved, the songs you liked, the artists you follow). Request them together and confirm by email.</li>
         <li>Spotify sends a link for each, usually within a few days and at most 30. The link does not last, so download the ZIP files when they arrive, and add each one below.</li>
       </ol>
-      <p class="subtle">Music Toolkit reads only the plays, the names of the songs, artists and albums, and what you saved: nothing else in the files (no addresses, no devices) is kept. Nothing leaves your computer unless you choose to send it to ListenBrainz below.</p>
+      <p class="subtle">Of each play, Music Toolkit keeps when it was, how long it lasted, the names of the song, artist and album, and the song’s Spotify ID; and it keeps what you saved. Nothing else in the files (your account name, addresses, devices) is kept, and nothing leaves your computer unless you choose to send it to ListenBrainz below.</p>
     </section>
 
     <section class="card-panel">
