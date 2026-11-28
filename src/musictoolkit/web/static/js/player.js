@@ -662,6 +662,19 @@ export function toggle() {
   return active.el.paused ? play() : pause();
 }
 
+/** The Play of a lock screen, a pair of headphones or a media key: make sure it is playing, and never pause. `toggle` does one or the other by what the element is doing, and an element
+ * that has been told to play, and is waiting for its sound to arrive (the next episode of a queue has just begun to load), is not paused: so a Play that came in that moment was
+ * taken for a Pause, and the next episode never started. */
+export function resume() {
+  const item = current();
+  if (!item) return;
+  if (isStation(item)) {
+    if (!player.get().playing) loadCurrent(true, { rejoining: true });
+    return;
+  }
+  if (active.el.paused) play();
+}
+
 export function pause() {
   endTransition();
   clearTimeout(rejoinTimer); // paused while a dropped stream was about to be joined again: leave it be
@@ -952,7 +965,7 @@ function lockScreenHandlers(item) {
   const back = skip(-1, SKIP_BACK);
   const forward = skip(1, SKIP_FORWARD);
   return {
-    play: () => { if (!player.get().playing) toggle(); }, // (a Play from the lock screen while this thinks it is playing is not a Pause)
+    play: () => resume(), // (a Play from the lock screen is never a Pause, whatever the element is doing)
     pause: () => pause(),
     stop: () => pause(),
     seekto: (details) => seek(details.seekTime),
