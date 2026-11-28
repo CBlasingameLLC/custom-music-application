@@ -1,16 +1,15 @@
 # Roadmap
 
-What is built, what comes next, and what is known and not known about it. Written 2026-11-28, after 0.18.0.
+What is built, what comes next, and what is known and not known about it. Written 2026-11-28, after 0.17.0.
 
 ## Built in this round
 
 | Release | What | Where to look |
 |---|---|---|
 | 0.16.0 | The phone's lock screen is given the buttons of what is playing; lyrics that follow the music and hold still; Now Playing as four pages that snap; a solid top bar; swipe on the mini-player and on shelves | `player.js` (`registerLockScreen`), `views/nowplaying.js`, Settings > Diagnostics |
-| 0.17.0 | **Continue listening** on Home and on the Podcasts page; **Resume** on a show's page; a show can be heard oldest first | `podcasts/store.py` (`continue_listening`), `views/podcasts.js` |
-| 0.18.0 | **What to get** (Discover): the albums that would bring the most of what is played into the library, from the history and from Spotify's account data | `recommend/planner.py`, `views/plan.js` |
+| 0.17.0 | **Continue listening** on Home and on the Podcasts page, **Resume** on a show's page, a show can be heard oldest first; and **What to get** (Discover): the albums that would bring the most of what is played into the library, from the history and from Spotify's account data | `podcasts/store.py` (`continue_listening`), `views/podcasts.js`; `recommend/planner.py`, `views/plan.js` |
 
-## Next: 0.19, Auto-DJ without any AI
+## Next: 0.18, Auto-DJ without any AI
 
 `mixes.radio` already picks songs that were played in the same sittings as a seed, of the same genre, era and artist, with a limit per artist. The DJ is that, made endless and explained:
 
@@ -22,7 +21,7 @@ What is built, what comes next, and what is known and not known about it. Writte
 
 Acceptance: with a fixed seed the queue is the same; never the same artist twice in a row; no more than a third of 30 songs from one artist; the share of familiar, rediscovered and new songs within ten points of the slider over 50 songs; no song twice inside 60. No new dependency and no model.
 
-## Next: 0.20, Jam (passengers control the music in the car)
+## Next: 0.19, Jam (passengers control the music in the car)
 
 **What Spotify's Jam does:** the host starts a session, others join with a code or by scanning one, everyone adds songs, the host keeps control and can remove people. The music plays on the host's device.
 
@@ -48,11 +47,11 @@ Acceptance: with a fixed seed the queue is the same; never the same artist twice
 - The gateway is the only part of the app that the internet can reach. Keep it small enough to read in one sitting, check the `Host` header against the funnel name, cap request sizes, and test the paths and methods it must refuse. A later step could make it a separate process that has no write access to the library database.
 - Funnel is **beta** (Tailscale says so), needs Tailscale 1.38.3 or later, HTTPS and MagicDNS on in the tailnet, and a `funnel` node attribute in the policy; it can listen only on ports 443, 8443 and 10000, over TLS; one port cannot be both Serve and Funnel.
 
-Effort: about the size of 0.15 (a store, a second app, a host panel, a guest page, a QR code made on the server with a small library such as `segno`, and tests of everything the gateway must refuse).
+Effort: about the size of 0.15, the streaming quality release (a store, a second app, a host panel, a guest page, a QR code made on the server with a small library such as `segno`, and tests of everything the gateway must refuse).
 
-## Next: 0.21, the voice and a small model (optional, and only if 0.19 is used)
+## Next: 0.20, the voice and a small model (optional, and only if 0.18 is used)
 
-**The model is never the DJ's memory.** Every fact in what the DJ says comes from the history (the `why` of 0.19). A model, if there is one, only puts those facts into a sentence, and its answer is checked: it may use no number and no name that was not in what it was given, or the template's text is spoken instead.
+**The model is never the DJ's memory.** Every fact in what the DJ says comes from the history (the `why` of 0.18). A model, if there is one, only puts those facts into a sentence, and its answer is checked: it may use no number and no name that was not in what it was given, or the template's text is spoken instead.
 
 **Speech.** Piper (offline, ONNX voices) makes the clip; ffmpeg (already used for streaming quality) makes it small; it joins the queue as an item of its own kind between two songs, so it plays through the same audio element as everything else and the lock screen works. A clip is made while the song before it plays (three or four minutes of room), kept by a hash of its text and voice, and deleted after it plays. Not measured: one guide reports a real-time factor near 0.19 on a Pi 5, which has not been checked here. Benchmark the voice that will be used before building on it.
 
