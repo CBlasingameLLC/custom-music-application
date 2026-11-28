@@ -86,22 +86,22 @@ def _without(text: str, noise: re.Pattern) -> str:
     return head if dash and head.strip() and noise.search(tail) else text
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 18)
 def artist_key(name: Any) -> str:
     return fold(_LEADING_THE.sub("", str(name or "")))
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 18)
 def title_key(title: Any) -> str:
     return fold(_without(title, _SONG_NOISE)) or fold(title)
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 18)
 def album_key(album: Any) -> str:
     return fold(_without(album, _ALBUM_NOISE)) or fold(album)
 
 
-@lru_cache(maxsize=1 << 16)
+@lru_cache(maxsize=1 << 18)
 def _artist_keys(name: str) -> tuple[str, ...]:
     """The artist a song is filed under in the library, and the one before "feat." or a comma: files say "A feat. B" where the history says "A"."""
     keys = {artist_key(name), artist_key(_FEATURING.split(name, 1)[0])}
@@ -160,43 +160,80 @@ ORDER BY plays DESC, artist, title
 """
 
 
+# What was read from the database is kept, with a mark of what it was read from, until that changes: a long history takes a second or more to group (a few seconds on a small
+# computer), and the order and the period are chosen again and again on one screen. The marks are cheap sums over the tables, which change whenever a row is added, removed or retagged.
+_REMEMBERED: dict[tuple, tuple[tuple, Any]] = {}
+MAX_REMEMBERED = 6
+HISTORY_MARK = "SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(played_at_epoch), 0), COALESCE(SUM(COALESCE(ms_played, -1)), 0), COALESCE(SUM(track_id IS NULL), 0) FROM play_history"
+LIBRARY_MARK = (
+    "SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(is_missing), 0), COALESCE(SUM(file_mtime), 0), "
+    "COALESCE(SUM(LENGTH(COALESCE(title, '')) + 3 * LENGTH(COALESCE(artist, '')) + 7 * LENGTH(COALESCE(album, '')) + 11 * LENGTH(COALESCE(album_artist, ''))), 0) FROM tracks"
+)
+
+
+def _remembered(conn: sqlite3.Connection, what: tuple, mark_sql: str, read: Any) -> Any:
+    """`read()`'s answer for this database, kept until the mark of the table it reads changes."""
+    file = conn.execute("PRAGMA database_list").fetchone()[2]
+    if not file:  # (a database that is not a file has no name to tell it from another by)
+        return read()
+    mark = tuple(conn.execute(mark_sql).fetchone())
+    key = (file, *what)
+    held = _REMEMBERED.get(key)
+    if held and held[0] == mark:
+        return held[1]
+    value = read()
+    while len(_REMEMBERED) >= MAX_REMEMBERED:
+        _REMEMBERED.pop(next(iter(_REMEMBERED)))
+    _REMEMBERED[key] = (mark, value)
+    return value
+
+
 def read_history(conn: sqlite3.Connection, start: int) -> tuple[dict[tuple[str, str], Song], dict[tuple[str, str], Album], int]:
     """The songs played since `start` and the albums they are on, and how many plays had no artist or no song to say."""
+    rows = _remembered(conn, ("history", start // 86400), HISTORY_MARK, lambda: [tuple(row) for row in conn.execute(HEARD, {"start": start, "min_ms": MIN_LISTEN_MS})])
     songs: dict[tuple[str, str], Song] = {}
     albums: dict[tuple[str, str], Album] = {}
     unnamed = 0
-    for row in conn.execute(HEARD, {"start": start, "min_ms": MIN_LISTEN_MS}):
-        who, what = artist_key(row["artist"]), title_key(row["title"])
+    for artist, album_name, title, plays, ms, first, last in rows:
+        who, what = artist_key(artist), title_key(title)
         if not who or who in NOT_AN_ARTIST or not what:
-            unnamed += row["plays"]
+            unnamed += plays
             continue
         key = (who, what)
-        song = songs.setdefault(key, Song(clip(row["artist"]), clip(row["title"])))
-        song.plays += row["plays"]
-        which = album_key(row["album"])
+        song = songs.get(key)
+        if song is None:
+            song = songs[key] = Song(clip(artist), clip(title))
+        song.plays += plays
+        which = album_key(album_name)
         if which:
-            album = albums.setdefault((who, which), Album(who, which, clip(row["artist"]), clip(row["album"])))
+            album = albums.get((who, which))
+            if album is None:
+                album = albums[(who, which)] = Album(who, which, clip(artist), clip(album_name))
             album.songs.add(key)
-            album.plays += row["plays"]
-            album.ms += row["ms"] or 0
-            album.first = row["first"] if album.first is None else min(album.first, row["first"])
-            album.last = row["last"] if album.last is None else max(album.last, row["last"])
+            album.plays += plays
+            album.ms += ms or 0
+            album.first = first if album.first is None else min(album.first, first)
+            album.last = last if album.last is None else max(album.last, last)
     return songs, albums, unnamed
 
 
 def read_library(conn: sqlite3.Connection) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """(artist, song) and (artist, album) for everything in the library, with every name an artist is filed under."""
-    songs: set[tuple[str, str]] = set()
-    albums: set[tuple[str, str]] = set()
-    for row in conn.execute("SELECT artist, album_artist, album, title FROM tracks WHERE is_missing = 0"):
-        what, which = title_key(row["title"]), album_key(row["album"])
-        for name in (row["artist"], row["album_artist"]):
-            for who in _artist_keys(str(name or "")):
-                if what:
-                    songs.add((who, what))
-                if which:
-                    albums.add((who, which))
-    return songs, albums
+
+    def read() -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+        songs: set[tuple[str, str]] = set()
+        albums: set[tuple[str, str]] = set()
+        for artist, album_artist, album, title in conn.execute("SELECT artist, album_artist, album, title FROM tracks WHERE is_missing = 0").fetchall():
+            what, which = title_key(title), album_key(album)
+            for name in (artist, album_artist):
+                for who in _artist_keys(str(name or "")):
+                    if what:
+                        songs.add((who, what))
+                    if which:
+                        albums.add((who, which))
+        return songs, albums
+
+    return _remembered(conn, ("library",), LIBRARY_MARK, read)
 
 
 def merge_saved(conn: sqlite3.Connection, songs: dict, albums: dict) -> set[str]:

@@ -350,3 +350,69 @@ def test_a_long_history_is_worked_out_in_seconds_not_minutes(conn) -> None:
     assert [point["albums"] for point in answer["summary"]["curve"]][:3] == [10, 25, 50]
     assert answer["summary"]["curve"] == sorted(answer["summary"]["curve"], key=lambda point: point["coverage"]), "more albums never reach less"
     assert took < 15, f"{took:.1f} s for 20,000 songs"
+
+
+# ------------------------------------------------------------------------------------------- what is kept between two looks
+
+
+def reads(conn, call) -> tuple[object, int]:
+    """What `call` answers, and how many times it read the history and the library from the database to do it."""
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    try:
+        answer = call()
+    finally:
+        conn.set_trace_callback(None)
+    return answer, sum(1 for text in statements if "GROUP BY LOWER(IFNULL(artist" in text or "FROM tracks WHERE is_missing = 0" in text)
+
+
+def test_what_was_read_is_kept_for_the_next_look_and_read_again_when_the_history_or_the_library_changes(conn) -> None:
+    fill(conn)
+    first, first_reads = reads(conn, lambda: planner.plan(conn, mode="plays", now=NOW))
+    again, again_reads = reads(conn, lambda: planner.plan(conn, mode="broad", now=NOW))  # (another order, the same history: nothing to read again)
+    assert (first_reads, again_reads) == (2, 0)
+    assert [i["album"] for i in first["items"]] == ["One", "Two", "Three"] and [i["album"] for i in again["items"]] == ["One", "Two", "Three"]
+
+    play(conn, "Zeta", "Last", "z", n=500)  # (a play is added: the history is read again, and the library, which did not change, is not)
+    changed, changed_reads = reads(conn, lambda: planner.plan(conn, mode="plays", now=NOW))
+    assert changed_reads == 1 and changed["items"][0]["album"] == "Last"
+
+    own(conn, "Zeta", "Last", "z")  # (a song is added to the library)
+    owned, owned_reads = reads(conn, lambda: planner.plan(conn, mode="plays", now=NOW))
+    assert owned_reads == 1 and "Last" not in [i["album"] for i in owned["items"]]
+
+    conn.execute("UPDATE tracks SET title = 'something else'")  # (retagged: the song is no longer the one that was played)
+    conn.commit()
+    retagged, retagged_reads = reads(conn, lambda: planner.plan(conn, mode="plays", now=NOW))
+    assert retagged_reads == 1 and retagged["items"][0]["album"] == "Last"
+
+    conn.execute("UPDATE tracks SET is_missing = 1")  # (the files are gone)
+    conn.commit()
+    assert planner.plan(conn, mode="plays", now=NOW)["summary"]["songs_owned"] == 0
+    conn.execute("DELETE FROM play_history WHERE raw_artist_name = 'Zeta'")  # (the plays are removed again)
+    conn.commit()
+    gone, gone_reads = reads(conn, lambda: planner.plan(conn, mode="plays", now=NOW))
+    assert gone_reads == 1 and "Last" not in [i["album"] for i in gone["items"]]
+
+
+def test_each_period_is_kept_apart_and_what_is_kept_has_a_limit(conn) -> None:
+    play(conn, "Alpha", "Old", "o", n=40, at=LONG_AGO)
+    play(conn, "Beta", "New", "n", n=20, at=RECENT)
+    for _ in range(2):  # (asked in turn, twice: each gets its own answer)
+        assert listed(planner.plan(conn, mode="plays", now=NOW)) == [("Alpha", "Old"), ("Beta", "New")]
+        assert listed(planner.plan(conn, mode="plays", years=1, now=NOW)) == [("Beta", "New")]
+    for years in range(1, 12):
+        planner.plan(conn, mode="plays", years=years, now=NOW)
+    assert len(planner._REMEMBERED) <= planner.MAX_REMEMBERED
+
+
+def test_two_libraries_are_never_taken_for_one(tmp_path: Path) -> None:
+    one, two = connect(tmp_path / "one.db"), connect(tmp_path / "two.db")
+    try:
+        play(one, "Alpha", "One", "a", n=9)
+        play(two, "Beta", "Two", "b", n=9)
+        assert listed(planner.plan(one, now=NOW)) == [("Alpha", "One")] and listed(planner.plan(two, now=NOW)) == [("Beta", "Two")]
+        assert listed(planner.plan(one, now=NOW)) == [("Alpha", "One")]
+    finally:
+        one.close()
+        two.close()
