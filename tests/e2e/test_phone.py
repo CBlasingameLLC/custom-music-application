@@ -390,6 +390,7 @@ def test_the_screens_of_a_phone_pass_axe_in_both_themes(browser, live):
     from tests.e2e.test_accessibility import CLEAR, violations  # (skips this test too when axe is not installed)
 
     pages, page = open_phone(browser, live)
+    page.emulate_media(reduced_motion="reduce")  # (nothing is mid-fade while axe reads the colours, as in the sweep of the computer's screens: the "Library updated" toast of the scan arrives up to four seconds late, when the page next asks about its jobs, and for the 0.18 s it takes to rise its text is too faint to pass)
     add_library(page, live)
     page.evaluate(f"{PLAYER}.then(async (m) => {{ const {{ items }} = await fetch('/api/tracks?limit=5').then((r) => r.json()); await m.playQueue(items, 0); m.pause(); }})")
     found = []
