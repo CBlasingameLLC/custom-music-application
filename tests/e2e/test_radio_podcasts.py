@@ -590,6 +590,37 @@ def test_the_lock_screen_has_skip_buttons_for_an_episode_and_the_song_before_and
     assert page.evaluate(skips) == [None, None]  # (back to a song: the skip buttons are taken away again)
 
 
+def test_a_play_from_the_lock_screen_while_the_next_episode_is_still_arriving_does_not_pause_it(page, live, show):
+    """The queue of a show goes on to the next episode when one ends. A Play pressed on the lock screen in the moment that episode has been asked for and its sound has not come
+    was taken for a Pause (an element that has been told to play is not "paused", so Play-or-Pause paused it) and the episode never started. It failed one run in a few on a
+    slow machine; here the sound of Episode 5 is held back until the Play has been pressed, so that the moment is there every time."""
+    import threading
+
+    show.gate = threading.Event()
+    next(e for e in show.episodes if e["title"] == "Episode 5")["path"] = "/slow/ep5.mp3"
+    page.add_init_script(WATCH_MEDIA_SESSION)
+    page.reload()
+    page.wait_for_selector(".sidebar")
+    add_library(page, live)
+    podcast_id = follow_show(page, show)
+    page.evaluate(f"location.hash = '#/podcast/{podcast_id}'")
+    page.get_by_role("button", name="Play Episode 6").click()
+    expect(bar(page).locator(".pb-text .t1")).to_have_text("Episode 6")
+    wait_until(page, f"{PLAYER}.then((m) => m.player.get().playing && m.deckState().decks.some((d) => d.time > 0.2))", 15)
+    before = page.evaluate(f"{PLAYER}.then((m) => m.deckState().hardEnds)")
+    page.evaluate(f"{PLAYER}.then((m) => m.seek(5))")
+    try:
+        page.evaluate("window.__press.seekforward()")  # (past the end: Episode 6 ends and the queue goes on to Episode 5, whose sound is held back)
+        wait_until(page, f"{PLAYER}.then((m) => m.deckState().hardEnds === {before + 1})")
+        expect(bar(page).locator(".pb-text .t1")).to_have_text("Episode 5")
+        assert state(page)["playing"] is False, "it has been asked for, and not heard"
+        page.evaluate("window.__press.play()")
+    finally:
+        show.gate.set()  # (the sound arrives)
+    wait_until(page, f"{PLAYER}.then((m) => m.player.get().playing)", 15)
+    expect(bar(page).locator(".pb-text .t1")).to_have_text("Episode 5")
+
+
 def test_the_headphones_previous_and_next_skip_by_seconds_in_an_episode_and_do_not_leave_it(page, live, show):
     """Squeezing a headphone for the next track in a podcast is the skip forward, and for the previous one the skip back: nobody means to leave the episode by it."""
     page.add_init_script(WATCH_MEDIA_SESSION)
