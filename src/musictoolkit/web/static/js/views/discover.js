@@ -3,9 +3,11 @@ import { api, fmt, html, useAsync, useCallback, useEffect, useState, useStore } 
 import { Icon } from '../icons.js';
 import { Button, Empty, PageHeader, Spinner, TabPanel, Tabs } from '../components.js';
 import { go, href, library, notifyError, route, toast, trackJob } from '../state.js';
+import { PlanTab } from './plan.js';
 import { ReleasesTab } from './releases.js';
 
 const TABS = [
+  ['plan', 'What to get'],
   ['releases', 'New releases'],
   ['new', 'New for you'],
   ['accepted', 'Wishlist'],
@@ -16,10 +18,10 @@ const TABS = [
 export function DiscoverView() {
   const rev = useStore(library, (s) => s.rev);
   const { query } = useStore(route);
-  const [tab, setTab] = useState(TABS.some(([id]) => id === query.tab) ? query.tab : 'new');
+  const [tab, setTab] = useState(TABS.some(([id]) => id === query.tab) ? query.tab : 'plan');
   const [version, setVersion] = useState(0);
   const [newReleases, setNewReleases] = useState(0);
-  const { data, loading } = useAsync(() => (tab === 'releases' ? Promise.resolve(null) : api('/recommendations', { params: { status: tab, limit: 200 } })), [tab, rev, version]);
+  const { data, loading } = useAsync(() => (tab === 'releases' || tab === 'plan' ? Promise.resolve(null) : api('/recommendations', { params: { status: tab, limit: 200 } })), [tab, rev, version]);
 
   async function fetchMore() {
     try {
@@ -34,12 +36,12 @@ export function DiscoverView() {
 
   const counts = data?.counts || {};
   return html`
-    <${PageHeader} title="Discover" subtitle="New music picked from your listening, minus everything you already own.">
-      ${tab !== 'releases' && html`<${Button} kind="primary" icon="compass" onClick=${fetchMore}>Get recommendations<//>`}
+    <${PageHeader} title="Discover" subtitle=${tab === 'plan' ? 'The albums that would bring the most of what you play into your library.' : 'New music picked from your listening, minus everything you already own.'}>
+      ${tab !== 'releases' && tab !== 'plan' && html`<${Button} kind="primary" icon="compass" onClick=${fetchMore}>Get recommendations<//>`}
     <//>
     <${Tabs} id="disc" label="Discover" tabs=${TABS.map(([id, label]) => ({ id, label, count: (id === 'releases' ? newReleases : counts[id]) || undefined }))} value=${tab} onChange=${setTab} />
     <${TabPanel} id="disc" value=${tab}>
-    ${tab === 'releases' ? html`<${ReleasesTab} onCounts=${setNewReleases} />` : loading && !data ? html`<${Spinner} />` : data.items.length === 0
+    ${tab === 'plan' ? html`<${PlanTab} />` : tab === 'releases' ? html`<${ReleasesTab} onCounts=${setNewReleases} />` : loading && !data ? html`<${Spinner} />` : data.items.length === 0
       ? html`<${Empty} icon="compass" title=${tab === 'new' ? 'No suggestions yet' : 'Nothing here yet'}>
           <p>${tab === 'new' ? html`Press <strong>Get recommendations</strong>. It needs your ListenBrainz username (an imported listening history makes it far better). Add it in <a href=${href('/settings')}>Settings</a>.` : 'Suggestions you sort will show up here.'}</p>
         <//>`
@@ -58,7 +60,7 @@ export function DiscoverView() {
           </div>
         </article>`)}</div>`}
     <//>
-    <p class="hint-card subtle"><${Icon} name="info" size=${14} /> ${tab === 'releases'
+    <p class="hint-card subtle"><${Icon} name="info" size=${14} /> ${tab === 'releases' || tab === 'plan'
       ? 'Music Toolkit never downloads music. The links open MusicBrainz, Bandcamp or YouTube in your browser so you can listen first and buy what you love.'
       : 'Music Toolkit never downloads music. “Want it” keeps a wishlist; the links open Bandcamp, YouTube or MusicBrainz in your browser so you can listen first and buy what you love.'}</p>`;
 }

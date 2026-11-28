@@ -63,6 +63,7 @@ from musictoolkit.web.routers import (
     missing,
     mixes,
     organize,
+    plan,
     playback,
     playlists,
     podcasts,
@@ -99,7 +100,7 @@ CONTENT_SECURITY_POLICY = (
 
 ROUTERS = (
     system, library, playback, playlists, settings, manage, discover, history, devices, tags, enrich, organize, duplicates, missing,
-    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert,
+    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan,
 )
 
 # GET routes that answer a HEAD request as well, so a monitor or a player can ask for headers only. Not these two: each opens a

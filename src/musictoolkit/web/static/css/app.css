@@ -567,6 +567,36 @@ pre.line { margin: 8px 0; padding: 8px 10px; background: var(--bg); border-radiu
 .release .badge { margin: 0 8px 0 0; }
 .release-art { width: 88px; flex: none; }
 .release-art .cover { border-radius: 8px; }
+
+/* What to get next */
+.plan-section { margin: 0 0 18px; }
+.plan-curve { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.plan-curve-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) 48px; align-items: center; gap: 12px; }
+.plan-curve-label { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.plan-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 0 14px; }
+.plan-controls .chip-row { margin: 0 8px 0 0; }
+.plan-label { font-size: 12.5px; }
+.plan-list { display: flex; flex-direction: column; gap: 10px; }
+.plan-item { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 14px 18px; border-radius: var(--radius); background: var(--bg-elev); border: 1px solid var(--border); }
+.plan-rank { font-size: 18px; font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; text-align: right; padding-top: 1px; }
+.plan-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.plan-main h2 { font-size: 15px; overflow-wrap: anywhere; }
+.plan-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.plan-badges:empty { display: none; }
+.plan-badges .badge { margin: 0; }
+.plan-facts, .plan-missing { margin: 0; font-size: 13px; }
+.plan-actions { flex-direction: column; align-items: stretch; }
+.plan-how { margin: 18px 0 0; font-size: 13px; color: var(--text-dim); }
+.plan-how summary { cursor: pointer; }
+.plan-how li { margin: 6px 0; }
+[data-layout="phone"] .plan-item { grid-template-columns: 28px minmax(0, 1fr); padding: 12px 14px; gap: 10px; }
+[data-layout="phone"] .plan-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-layout="phone"] .plan-stats .stat:nth-child(2) { display: none; } /* (the songs count is in "How this is worked out": two tiles fit a phone's first screen, three do not) */
+[data-layout="phone"] .plan-label { display: none; }
+.plan-curve-details summary { cursor: pointer; padding: 10px 0; color: var(--text-dim); font-size: 13.5px; }
+.plan-curve-details[open] summary { color: var(--text); }
+[data-layout="phone"] .plan-actions { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
+[data-layout="phone"] .plan-curve-row { grid-template-columns: 64px minmax(0, 1fr) 44px; gap: 10px; }
 .badge.soon { background: rgba(243, 185, 77, 0.18); color: var(--warn); }
 .radar-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; flex-wrap: wrap; }
 .radar-foot { margin-top: 18px; font-size: 13px; }
