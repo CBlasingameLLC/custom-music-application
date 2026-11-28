@@ -153,3 +153,34 @@ def test_on_a_phone_each_album_fits_the_screen_with_its_buttons(phone, live):
         expect(button).to_be_visible()
         box = button.bounding_box()
         assert box["x"] >= 0 and box["x"] + box["width"] <= phone.viewport_size["width"], name
+
+
+# ------------------------------------------------------------------------------------------- accessibility (the tour of every screen has no list in it: its history has nothing that is not in the library and named by album)
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_list_and_what_goes_with_it_pass_the_accessibility_checks_in_both_themes(page, live, tmp_path, theme):
+    a11y = pytest.importorskip("tests.e2e.test_accessibility")
+    history(live, ("Alpha", "One", "a1", 50), ("Alpha", "One", "a2", 30), ("Beta", "Two", "b1", 40), ("Gamma", "Three (Deluxe)", "g1", 12))
+    page.emulate_media(reduced_motion="reduce", color_scheme=theme)
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
+    open_tab(page)
+    list_is(page, ["Alpha - One", "Beta - Two", "Gamma - Three (Deluxe)"])
+    a11y.settled(page)
+    assert a11y.violations(page) == [], "the list"
+
+    page.locator(".plan-item", has_text="Beta - Two").get_by_role("button", name="Not interested").click()
+    page.get_by_role("button", name="Set aside (1)").click()
+    expect(page.locator(".batch-row")).to_have_count(1)
+    page.locator(".plan-how summary").click()
+    a11y.settled(page)
+    assert a11y.violations(page) == [], "the set-aside list and the explanation, open"
+
+    path = tmp_path / "account.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("Spotify Account Data/YourLibrary.json", json.dumps(LIBRARY))
+    open_import(page)
+    choose_zip(page, path)
+    expect(page.locator(".stat", has_text="you saved")).to_be_visible()
+    a11y.settled(page)
+    assert a11y.violations(page) == [], "the import, with what an account data export holds"

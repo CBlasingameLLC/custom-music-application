@@ -151,7 +151,7 @@ export function PlanTab() {
     </div>
     ${summary.curve.length > 0 && (phone
       ? html`<details class="plan-section plan-curve-details"><summary>${headline(summary)}</summary><${Curve} summary=${summary} /></details>`
-      : html`<section class="plan-section"><h3 class="section-title small">How much of what you play you would have</h3><${Curve} summary=${summary} /></section>`)}
+      : html`<section class="plan-section"><h2 class="section-title small">How much of what you play you would have</h2><${Curve} summary=${summary} /></section>`)}
     <div class="plan-controls">
       <span class="plan-label subtle" aria-hidden="true">Order</span><${Chips} label="Order" options=${ORDERS} value=${mode} onChange=${setMode} />
       <span class="plan-label subtle" aria-hidden="true">Period</span><${Chips} label="Period" options=${PERIODS} value=${period} onChange=${setPeriod} />
