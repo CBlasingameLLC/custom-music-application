@@ -1,6 +1,6 @@
 # Roadmap
 
-What is built, what comes next, and what is known and not known about it. Written 2026-11-28, after 0.17.0.
+What is built, what comes next, and what is known and not known about it. Written 2026-11-28, after 0.18.0.
 
 ## Built in this round
 
@@ -8,18 +8,7 @@ What is built, what comes next, and what is known and not known about it. Writte
 |---|---|---|
 | 0.16.0 | The phone's lock screen is given the buttons of what is playing; lyrics that follow the music and hold still; Now Playing as four pages that snap; a solid top bar; swipe on the mini-player and on shelves | `player.js` (`registerLockScreen`), `views/nowplaying.js`, Settings > Diagnostics |
 | 0.17.0 | **Continue listening** on Home and on the Podcasts page, **Resume** on a show's page, a show can be heard oldest first; and **What to get** (Discover): the albums that would bring the most of what is played into the library, from the history and from Spotify's account data | `podcasts/store.py` (`continue_listening`), `views/podcasts.js`; `recommend/planner.py`, `views/plan.js` |
-
-## Next: 0.18, Auto-DJ without any AI
-
-`mixes.radio` already picks songs that were played in the same sittings as a seed, of the same genre, era and artist, with a limit per artist. The DJ is that, made endless and explained:
-
-1. **Endless.** An auto-DJ queue tops itself up (`POST /api/dj/next`) when three songs are left; the seed is the last few songs played plus a taste profile from the history.
-2. **Reasons.** Each song carries a `why` ("played together with X 14 times", "you played it 41 times last year and not since March", "same era and genre as X") that Now Playing shows. This is also what the voice of the later stages reads from, so it has to be true by construction: every reason is a query over the history, not text made up.
-3. **Skips teach.** A play made here is written down (with how long it lasted) only once it has counted as a play, so a song that was skipped is not written down at all. Record those too, in a table of their own (the song, when, how long it was heard); a song left inside ten seconds then counts against that song and, a little, against its artist for the sitting.
-4. **A slider**, Familiar / Mixed / New to you, sets the share of songs played often, songs not played for 180 days or more (the rediscoveries), and songs never played.
-5. **Time of day.** Songs are weighted by the hours they were played at (the stats code already buckets plays by hour).
-
-Acceptance: with a fixed seed the queue is the same; never the same artist twice in a row; no more than a third of 30 songs from one artist; the share of familiar, rediscovered and new songs within ten points of the slider over 50 songs; no song twice inside 60. No new dependency and no model.
+| 0.18.0 | **DJ**: an endless queue from your listening (started on Home, or the DJ switch above any queue) with a reason for every song, a Familiar / Mixed / New to you slider, the time of day, and skips that teach it. No model | `recommend/dj.py`, `dj.js`, `views/dj.js`, Settings > DJ |
 
 ## Next: 0.19, Jam (passengers control the music in the car)
 

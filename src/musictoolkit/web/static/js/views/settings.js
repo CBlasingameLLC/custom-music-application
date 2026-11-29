@@ -105,6 +105,44 @@ function ListenCard({ settings }) {
   <//>`;
 }
 
+/** What the DJ draws on and how it chooses, in the words the code uses (the numbers are the ones it runs with). */
+function DjCard() {
+  const [tick, setTick] = useState(0);
+  const { data } = useAsync(() => api('/dj/status'), [tick]);
+  async function forget() {
+    if (!(await confirmDialog({ title: 'Forget the skips', message: 'The DJ will forget which songs you skipped. What you played is not touched.', confirm: 'Forget', danger: true }))) return;
+    try {
+      const done = await api('/dj/skips', { method: 'DELETE' });
+      toast(`Forgot ${fmt.plural(done.removed, 'skip')}`, 'success');
+      setTick((n) => n + 1);
+    } catch (error) { notifyError(error); }
+  }
+  const rows = data && [
+    ['Songs it can choose from', fmt.number(data.songs)],
+    ['Played lately', `${fmt.number(data.kinds.familiar)} (in the last 180 days)`],
+    ['To rediscover', `${fmt.number(data.kinds.rediscover)} (played, but not for 180 days or more)`],
+    ['Never played', fmt.number(data.kinds.new)],
+    ['Skips noted', `${fmt.number(data.skips)} (${fmt.number(data.skips_30d)} in the last 30 days)`],
+  ];
+  return html`<${Card} icon="sparkles" title="DJ" hint="An endless queue chosen from your listening history, with the reason for each song. It works inside the app, where your library is, from what you have played: no account, no model, nothing sent anywhere. Start it from Home.">
+    ${rows && html`<ul class="diag-list" aria-label="What the DJ has to draw on">${rows.map(([label, detail]) => html`<li class="diag" key=${label}><${Icon} name="info" size=${15} /><strong>${label}</strong><span>${detail}</span></li>`)}</ul>`}
+    <details class="how">
+      <summary>How the DJ chooses</summary>
+      <ul>
+        <li><strong>What goes with what is playing.</strong> The last three songs steer the next ones: songs you played within 20 minutes of them, songs of the same genre and the same years, and what you play a lot (the song, and the artist).</li>
+        <li><strong>Familiar, Mixed, New to you.</strong> Songs are of three kinds: played lately, not played for 180 days or more (to rediscover) and never played. The slider is the share of each: 75, 20 and 5 percent at Familiar; 50, 25 and 25 at Mixed; 15, 25 and 60 at New to you. Moving it changes what is waiting in the queue.</li>
+        <li><strong>Time of day.</strong> A song you mostly play around this hour of the day weighs more.</li>
+        <li><strong>Skips.</strong> A song you leave inside ten seconds is not offered for three days and weighs less for weeks after; its artist weighs a little less for the next three hours. A song you leave between ten and thirty seconds counts half.</li>
+        <li><strong>Never</strong> the same artist twice in a row, no more than a third of any thirty songs from one artist, and no song twice inside sixty (a library too small for that repeats sooner).</li>
+      </ul>
+      <p class="subtle">How much each of these weighs is a judgment, not a measurement. Each reason shown under a song is a number counted from your history.</p>
+    </details>
+    <div class="row-actions">
+      <${Button} icon="trash" disabled=${!data?.skips} onClick=${forget}>Forget the skips<//>
+    </div>
+  <//>`;
+}
+
 /** Tries the saved key or token against its service. `before` saves anything typed but not yet saved. */
 function TestButton({ service, before }) {
   const [result, setResult] = useState(null); // null | 'working' | { ok, message }
@@ -614,6 +652,7 @@ export function SettingsView() {
       <${AccountsCard} settings=${settings} />
       <${OnlineCard} settings=${settings} />
       <${ListenCard} settings=${settings} />
+      <${DjCard} />
       <${LayoutsCard} settings=${settings} />
       <${DiscsCard} settings=${settings} />
       <${UpdatesCard} settings=${settings} />
