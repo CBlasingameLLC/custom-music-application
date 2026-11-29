@@ -551,14 +551,24 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 | A scan reports `1 folder(s) not found` | The same thing; the scan skips a folder that is not there or is empty while the library has songs in it |
 | `/healthz` says `"backups":"overdue"` and `degraded` | A folder has had no new copy of the database for three times `backup_hours`. `journalctl -u musictoolkit \| grep "Copy of the database"` says why for each folder, and Settings, *Data*, marks it. `the folder is not there (is the drive connected?)`: the drive is not mounted, or the name in `backup_folders` is wrong, or the folder was never made (see *Back up the database*). `Permission denied`: `mtk` cannot write there (group `music`, mode `2775`). `No space left on device`: the disk is full |
 | `Cannot start the server: [database] backup_keep must be a whole number, 1 or more.` (or `backup_hours`, `backup_folders`) | The setting is of the wrong kind; the message says which and how it should be written. The server does not start rather than go without the copies you asked for |
+| An update says `cd: custom-music-application: No such file or directory` and then `ERROR: Directory '.' is not installable` | The commands ran in a folder that has no clone of the program (it was cloned somewhere else, or deleted: it is only needed to update). Nothing was changed, and the service was started again (the old version is running). Use the block under *Update*: it clones the release into `~/custom-music-application` when it is not there, and stops before the service is stopped if a step fails |
 
 ## Update
 
+The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
+for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.0`).
+
 ```bash
-cd custom-music-application && git fetch --tags && git checkout vX.Y.Z      # the version you want
-sudo systemctl stop musictoolkit
-sudo /opt/musictoolkit/venv/bin/pip install --upgrade .
-sudo systemctl start musictoolkit
+sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \
+  && { cd ~/custom-music-application 2>/dev/null || { cd ~ && git clone --depth 1 --branch vX.Y.Z https://github.com/CBlasingameLLC/custom-music-application.git && cd custom-music-application; }; } \
+  && git fetch --tags && git checkout vX.Y.Z \
+  && sudo systemctl stop musictoolkit \
+  && sudo /opt/musictoolkit/venv/bin/pip install --upgrade . ; sudo systemctl start musictoolkit
+for i in $(seq 10); do curl -sf http://127.0.0.1:4533/healthz && break; sleep 2; done      # "version" is the one you asked for
 ```
 
-The database is brought up to date by the new version when it starts. Make a copy first (the copy is made whole, and checked): `sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now`.
+The last line waits up to 20 seconds for the service to answer. If it prints nothing, `journalctl -u musictoolkit -n 30 --no-pager` says why.
+
+The folder is only needed to update (the program itself is in `/opt/musictoolkit/venv`). If it is not in your home folder (it was cloned somewhere else, or deleted), the block
+clones the release again into `~/custom-music-application`; keep that folder for the next update.
