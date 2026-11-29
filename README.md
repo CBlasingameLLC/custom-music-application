@@ -25,7 +25,7 @@ background, and installs it when you close the app (or right away from
 Settings, Updates, "Restart and install"). Switch it off in the same card.
 Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
-## What it does (v0.18.0)
+## What it does (v0.19.0)
 
 | Area | Features |
 |---|---|
@@ -37,6 +37,7 @@ Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 | **Stats** | Your listening in numbers: hours listened, plays, artists, songs, longest streak, and your most played artist, song, busiest day and hour. Charts of plays by month, by hour and by weekday, a grid of every day for up to a year, and top artists, songs, albums and genres, for the last 30 days, the last 12 months, any year, or all time. Every chart has a table version, and every mark answers the pointer and the arrow keys. The first look at years of history takes a few seconds (300,000 plays: about four); the answer is then kept until the history changes |
 | **Mixes** | A "Made for you" shelf on Home, new every day: On repeat, Rediscover, On this day, New in your library, Never played, Your favorites, decades and genres, as many as have enough songs. Open one to play it, shuffle it or save it as a playlist. **Start radio** (a song's menu, or the player bar) queues songs that go with it |
 | **DJ** | An endless queue from what you play, started from Home (or switched on above any queue). Each song says why it is there ("You played it within 20 minutes of “Song” 14 times", "You played it 41 times in 2024 and not since March", "Added 3 days ago and not played yet"). A slider, Familiar, Mixed or New to you, sets how many songs are ones you play a lot, ones you have not played for 180 days or more, and ones you have never played; a song you skip is passed over; the same artist never comes twice in a row. It uses no account and no model, only your history. See below |
+| **Jam** | Passengers add songs to the music from their own phones. On a server (Raspberry Pi), tap *Jam* on Home: a code, a picture to scan and a link appear. A guest opens the page with no app, no account and no Tailscale, looks a song up by title, artist or album, asks for it, and votes to skip. The songs go into the queue of the phone that plays, after the song that is playing and under the guest's name; you can say yes first, take a guest out, and end it. Tailscale Funnel publishes one small page of its own, only while a Jam runs, and the app turns it on and off by itself (one line to run once, at home). See below |
 | **History** | Every listen is logged locally, with top-artist stats. **Import your Spotify history** (the extended streaming history ZIP) to start with years of data, and the **account data** ZIP for the albums you saved, the songs you liked and the artists you follow; optionally send the plays to ListenBrainz |
 | **Discover** | **What to get** works out, from what you play, the albums that would bring the most of your listening into your library: each album's gain is the plays of the songs you do not have yet, taken one album after another with what the ones before it brought in already counted, so you see how much of what you play you would have after the top 10, 25 or 100 albums. Songs you liked and albums you saved count for more, you can set an album aside (*I have this*, *Not interested*), and the list can be copied as text or saved as a spreadsheet (names and counts, nothing about you). **New releases** by artists you play (the release radar: albums, EPs and singles from the last two months or announced for the next six weeks, from ListenBrainz or MusicBrainz), and new-music suggestions from ListenBrainz / Last.fm, minus what you own. A wishlist, plus links to listen or buy. It never downloads music |
 | **Radio** | Live internet radio through the app: your favorite stations, recently played ones, **Browse** the free Radio Browser directory (search by name, kind of music or country; sort by listeners, votes, name or sound quality) and **Add by address** (a stream, or the playlist file a station publishes). The song a station says is on shows in the player bar, the window title, the tray and the media-key overlay. A stream that drops is joined again; a station that cannot be played says why. Nothing is recorded or downloaded. See below |
@@ -350,6 +351,25 @@ Start it from Home, or switch **DJ** on above the queue (Now Playing, Up next) t
 - **Never** the same artist twice in a row, no more than a third of any thirty songs from one artist, and no song twice inside sixty. A library too small for that repeats sooner.
 
 It reads the history in the app's own database, so it works the same on a server, and nothing is sent anywhere. How much each of these weighs is judgment, not measurement; the numbers are in `musictoolkit/recommend/dj.py`.
+
+### The Jam (Home, Jam; on a server)
+
+A Jam is for a car or a room: everyone adds songs from their own phone, and the music plays on yours. It is offered where the app runs as a server (`mtk serve`, on a Raspberry Pi) and
+nowhere else, because the page that guests open has to be published by Tailscale Funnel.
+
+- **Start it on the road, with no terminal.** *Home, Jam, Start a Jam.* The app brings the guests' page up, has Tailscale Funnel publish it, and shows a code, a picture to scan with
+  a phone's camera, and a link to copy or share. *End the Jam* takes it off the internet again; so does the server stopping, and so do twelve hours.
+- **One line, once, at home.** The user the server runs as has to be allowed to change Funnel (`sudo tailscale set --operator=mtk`), and Funnel has to be approved for the server
+  in a browser (a link the app shows). *Settings, Jam, Try it now* does a whole round and says what is missing. Every refusal says what to do about it, with the command to copy.
+- **What a guest can do:** see what is playing and what is next, look a song up (titles, artists and albums, twenty results), ask for one (three waiting at once), vote to skip, leave.
+  A guest gets no audio, no covers and no files. A skip needs most of the guests who are there; you can always skip.
+- **What you can do:** add their songs straight away, or say yes to each; take a guest out; end it. The guests' songs go in after the song that is playing and after their earlier
+  songs, so they come in the order they were asked for; the queue says who asked (*Added by Mia*), and they wait for their turn when you play something else.
+- **What is on the internet:** one small web app of its own (`musictoolkit/jam/gateway.py`), with no cookie and no way into the app or the library, answering only to the server's
+  name, with limits on how often a guest may ask and on wrong codes. The code is eight letters and digits. The app itself stays inside your tailnet.
+
+The setup, the settings (`[jam]`), what goes wrong and what each message means are in [`packaging/linux/README.md`](packaging/linux/README.md#a-jam-passengers-add-songs-from-their-own-phones-0190).
+It has been run against a stand-in for the `tailscale` command and in Chromium, not on a real tailnet or an iPhone.
 
 ### Keyboard
 

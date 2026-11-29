@@ -8,6 +8,7 @@ import { describe, isEpisode, isStation, isTrack, itemKey } from '../items.js';
 import { enc, go, href, layout, loadPlaylists, notifyError, toast } from '../state.js';
 import { Heart, Seek, Transport } from './transport.js';
 import { DjSwitch, WhyLine } from './dj.js';
+import { JamBy, JamChip } from './jam.js';
 
 // ------------------------------------------------------------ queue
 
@@ -69,7 +70,7 @@ export function QueueList() {
         <${Cover} item=${track} name=${shown.name} size=40 />
         <span class="qplay-overlay">${isCurrent && playing ? html`<span class="eq-bars"><i></i><i></i><i></i></span>` : html`<${Icon} name="play" size=${15} />`}</span>
       </button>
-      <div class="qtext"><span class="t1">${shown.title}</span><span class="t2">${shown.subtitle}</span>${track.dj?.why && orderIndex >= pos && html`<span class="t3">${track.dj.why}</span>`}</div>
+      <div class="qtext"><span class="t1">${shown.title}</span><span class="t2">${shown.subtitle}</span>${track.dj?.why && orderIndex >= pos && html`<span class="t3">${track.dj.why}</span>`}${track.jam?.by && orderIndex >= pos && html`<span class="t3 t-jam">Added by ${track.jam.by}</span>`}</div>
       <span class="qtime">${shown.live ? 'LIVE' : track.duration ? fmt.time(track.duration) : ''}</span>
       <button class="icon-btn" aria-label="Remove from queue" onClick=${() => removeFromQueue(orderIndex)}><${Icon} name="x" size=${15} /></button>
     </div>`;
@@ -80,6 +81,7 @@ export function QueueList() {
     <div class="queue-head">
       <span class="subtle">${source ? `Playing from ${source}` : 'Queue'} · ${fmt.plural(order.length, noun)}${upcoming > 0 ? `, ${upcoming} up next` : null}</span>
       <${DjSwitch} />
+      <${JamChip} />
       <span class="spacer"></span>
       ${songs.length > 0 && html`<button class="chip-btn" onClick=${saveAsPlaylist}><${Icon} name="plus" size=${14} /> Save as playlist</button>`}
       <button class="chip-btn" onClick=${async () => (order.length < 5 || (await confirmDialog({ title: 'Clear the queue', message: `Remove all ${fmt.plural(order.length, noun)} from the queue?`, confirm: 'Clear', danger: true }))) && clearQueue()}><${Icon} name="trash" size=${14} /> Clear</button>
@@ -358,6 +360,7 @@ function NowPlayingMeta({ track, shown, liveTitle, phone }) {
         ? html`<p><span class="live-badge">LIVE</span> <a href=${href('/radio')}>${liveTitle ? track.name : 'Live radio'}</a>${liveTitle || !track.country ? null : ` · ${track.country}`}</p>`
         : html`<p><a href=${href(`/podcast/${track.podcast_id}`)}>${track.podcast_title}</a>${track.published_at ? ` · ${fmt.date(track.published_at)}` : ''}</p>`}
     <${WhyLine} track=${track} />
+    <${JamBy} track=${track} />
   </div>`;
 }
 

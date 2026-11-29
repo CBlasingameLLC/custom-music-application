@@ -32,6 +32,7 @@ must not be able to drive it):
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Iterable
 from contextlib import asynccontextmanager
@@ -49,6 +50,10 @@ from musictoolkit.convert import store as convert_store
 from musictoolkit.db.connection import connect
 from musictoolkit.discs import store as disc_store
 from musictoolkit.ingest.scanner import unavailable_reason
+from musictoolkit.jam.funnel import Tailscale
+from musictoolkit.jam.manager import JamManager
+from musictoolkit.jam.settings import settings_of as jam_settings_of
+from musictoolkit.jam.store import JamStore
 from musictoolkit.web.context import AppContext
 from musictoolkit.web.routers import (
     convert,
@@ -59,6 +64,7 @@ from musictoolkit.web.routers import (
     duplicates,
     enrich,
     history,
+    jam,
     library,
     manage,
     missing,
@@ -101,7 +107,7 @@ CONTENT_SECURITY_POLICY = (
 
 ROUTERS = (
     system, library, playback, playlists, settings, manage, discover, history, devices, tags, enrich, organize, duplicates, missing,
-    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj,
+    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam,
 )
 
 # GET routes that answer a HEAD request as well, so a monitor or a player can ask for headers only. Not these two: each opens a
@@ -147,11 +153,13 @@ def create_app(
     login_days: int = 0,
     rescan_hours: float = 0,
     tailscale_logins: Iterable[str] = (),
+    with_jam: bool = False,
 ) -> FastAPI:
     """`allowed_hosts`: the names besides the loopback ones that this app answers to (a server's). `login_days`: how long the cookie
     that the token buys lasts (0: until the browser window is closed). `rescan_hours`: look for new songs by itself this often (0: never).
     `tailscale_logins`: the Tailscale accounts that are signed in without the token, on Tailscale's word (a server that listens on
-    this computer only, behind `tailscale serve`: `mtk serve` checks that before it passes the list on)."""
+    this computer only, behind `tailscale serve`: `mtk serve` checks that before it passes the list on). `with_jam`: this is a server that can run a Jam
+    (`mtk serve` says so; the desktop app does not: it has no Tailscale to publish a page with)."""
     answers_to = LOOPBACK_HOSTS | set(clean_names(allowed_hosts))
     logins = frozenset(tailnet.clean_logins(tailscale_logins))
     ctx = AppContext(
@@ -173,6 +181,13 @@ def create_app(
     ctx.rescan = RescanSchedule(ctx, rescan_hours)
     ctx.backups = BackupSchedule(ctx)
     ctx.transcoder = _transcoder(ctx)
+    if with_jam:
+        found = jam_settings_of(config.jam)
+        if found.enabled:
+            ctx.jam = JamManager(
+                store=JamStore(hours=found.hours, max_guests=found.max_guests, max_waiting=found.max_waiting), tailscale=Tailscale([found.tailscale]), db=ctx.db,
+                port=found.port, funnel_port=found.funnel_port, marker=ctx.data_dir / "jam-funnel.on",
+            )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -183,6 +198,8 @@ def create_app(
         ctx.podcasts.start()
         ctx.rescan.start()
         ctx.backups.start()
+        if ctx.jam is not None:  # (a Jam that the last run left published, if it stopped before it ended: turned off, without holding up the start)
+            threading.Thread(target=ctx.jam.reconcile, name="jam-reconcile", daemon=True).start()
         try:
             ctx.transcoder.prune()  # (half-made songs that a crash left, and a cache that is over its size)
         except OSError as error:
@@ -190,6 +207,8 @@ def create_app(
         try:
             yield
         finally:
+            if ctx.jam is not None:
+                ctx.jam.shutdown()
             ctx.transcoder.close()
             ctx.backups.stop()
             ctx.rescan.stop()

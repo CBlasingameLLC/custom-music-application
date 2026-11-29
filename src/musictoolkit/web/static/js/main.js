@@ -8,6 +8,7 @@ import { describe, isStation, isTrack } from './items.js';
 import { setStationFavorite } from './radio.js';
 import { installOpenFiles } from './openfiles.js';
 import './dj.js';
+import { loadJam } from './jam.js';
 import { keepSignedIn } from './remember.js';
 import { MiniPlayer, MoreSheet, PlayerBar, QueueDrawer, Sidebar, TabBar, TopBar } from './views/shell.js';
 import { AlbumsView, AlbumView, ArtistsView, ArtistView, HomeView, SearchView, SongsView } from './views/library.js';
@@ -27,6 +28,7 @@ import { DuplicatesView } from './views/duplicates.js';
 import { MissingView } from './views/missing.js';
 import { RadioView } from './views/radio.js';
 import { PodcastsView, PodcastView } from './views/podcasts.js';
+import { JamView } from './views/jam.js';
 
 function View() {
   const { parts, query } = useStore(route);
@@ -50,6 +52,7 @@ function View() {
     case 'radio': return html`<${RadioView} />`;
     case 'podcasts': return html`<${PodcastsView} />`;
     case 'podcast': return html`<${PodcastView} key=${second} id=${second} />`;
+    case 'jam': return html`<${JamView} />`;
     case 'mixes': return html`<${MixesView} />`;
     case 'mix': return html`<${MixView} key=${second} id=${second} />`;
     case 'stats': return html`<${StatsView} key=${query.range || ''} />`;
@@ -213,6 +216,7 @@ root.replaceChildren();
 render(html`<${App} />`, root);
 startJobPolling();
 loadAbout().catch(() => {});
+loadJam(); // (whether this server can run a Jam, and whether one is running: it carries on if the page was opened again in the middle of one)
 loadSettings().catch(() => {});
 loadFacets().catch(() => {});
 loadPlaylists().catch(() => {});

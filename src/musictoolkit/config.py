@@ -112,6 +112,19 @@ class ServerConfig:
 
 
 @dataclass
+class JamConfig:
+    """Jam: passengers add songs to the music from their own phones (see musictoolkit/jam). Only `mtk serve` offers it, and only on a computer that has Tailscale; the desktop app never reads this."""
+
+    enabled: bool = True  # false: no Jam can be started from this server
+    port: int = 8765  # the guests' page listens here, on this computer only, while a Jam runs; Tailscale Funnel publishes it
+    funnel_port: int = 8443  # the port it is published on (Funnel can listen on 443, 8443 and 10000; 443 is where `tailscale serve` has the app itself)
+    tailscale: str = "tailscale"  # the tailscale command: its name, or its path
+    hours: float = 12  # how long a Jam lasts when nobody ends it
+    max_guests: int = 12  # how many guests a Jam holds
+    max_waiting: int = 3  # how many songs each guest may have waiting at once
+
+
+@dataclass
 class Config:
     library: LibraryConfig = field(default_factory=LibraryConfig)
     musicbrainz: MusicBrainzConfig = field(default_factory=MusicBrainzConfig)
@@ -123,6 +136,7 @@ class Config:
     app: AppConfig = field(default_factory=AppConfig)
     disc: DiscConfig = field(default_factory=DiscConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
+    jam: JamConfig = field(default_factory=JamConfig)
 
 
 def resolve_config_path(explicit: str | Path | None) -> Path:
@@ -215,6 +229,7 @@ def load_config(path: Path | str | None = None) -> Config:
         app=_section(AppConfig, raw.get("app", {})),
         disc=_section(DiscConfig, raw.get("disc", {})),
         server=_section(ServerConfig, raw.get("server", {})),
+        jam=_section(JamConfig, raw.get("jam", {})),
     )
 
 

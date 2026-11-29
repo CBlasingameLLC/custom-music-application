@@ -1,6 +1,6 @@
 # Roadmap
 
-What is built, what comes next, and what is known and not known about it. Written 2026-11-28, after 0.18.0.
+What is built, what comes next, and what is known and not known about it. Written 2026-11-29, after 0.19.0.
 
 ## Built in this round
 
@@ -9,34 +9,22 @@ What is built, what comes next, and what is known and not known about it. Writte
 | 0.16.0 | The phone's lock screen is given the buttons of what is playing; lyrics that follow the music and hold still; Now Playing as four pages that snap; a solid top bar; swipe on the mini-player and on shelves | `player.js` (`registerLockScreen`), `views/nowplaying.js`, Settings > Diagnostics |
 | 0.17.0 | **Continue listening** on Home and on the Podcasts page, **Resume** on a show's page, a show can be heard oldest first; and **What to get** (Discover): the albums that would bring the most of what is played into the library, from the history and from Spotify's account data | `podcasts/store.py` (`continue_listening`), `views/podcasts.js`; `recommend/planner.py`, `views/plan.js` |
 | 0.18.0 | **DJ**: an endless queue from your listening (started on Home, or the DJ switch above any queue) with a reason for every song, a Familiar / Mixed / New to you slider, the time of day, and skips that teach it. No model | `recommend/dj.py`, `dj.js`, `views/dj.js`, Settings > DJ |
+| 0.19.0 | **Jam**: passengers add songs to the music from their own phones. The app starts it (a code, a picture to scan, a link), publishes one small page of its own with Tailscale Funnel only while it runs, and takes it down again; the guests' songs go into the queue of the phone that plays. No terminal on the road | `jam/` (`store.py`, `gateway.py`, `funnel.py`, `manager.py`), `web/routers/jam.py`, `jam.js`, `views/jam.js`, `static/jam/`, Settings > Jam |
 
-## Next: 0.19, Jam (passengers control the music in the car)
+## Built: 0.19, Jam (passengers add songs from their own phones)
 
 **What Spotify's Jam does:** the host starts a session, others join with a code or by scanning one, everyone adds songs, the host keeps control and can remove people. The music plays on the host's device.
 
-**What is different here:** the music is on the Pi, which answers only inside the tailnet. A passenger's phone is not in the tailnet. Three ways to let it in, and the one to build:
+**What is different here:** the music is on the Pi, which answers only inside the tailnet, and a passenger's phone is not in the tailnet. Putting every passenger in the tailnet works but is not "scan and go", and a cloud relay adds an account and a third party that sees the song names. So: **a small guest gateway on one port, published with Tailscale Funnel**, and only while a Jam runs.
 
-| Way | Verdict |
-|---|---|
-| Put every passenger in the tailnet (an invite, or sharing the Pi's node with ACLs that allow one port) | Works, and exposes nothing new, but every passenger installs Tailscale and signs in. Not "scan and go". Keep it as the fallback for a regular passenger. |
-| A cloud relay (a free serverless function that the host and the guests all talk to) | Needs no inbound door, but adds an account, a third party that sees the song names, and something to keep running. Rejected for a local-first app. |
-| **A small guest gateway on one port, published with Tailscale Funnel** | Build this. Details below. |
+**What was built** (the setup is in `packaging/linux/README.md`, "A Jam"):
 
-**The design**
-
-- The host taps *Jam* on Now Playing. The server makes a session (`POST /api/jam`): an 8-character code (about 40 bits), a join link with a QR code, an expiry (12 hours, or when the host ends it), and a queue that lives on the server.
-- The guest page is a small static page served by a **second FastAPI app on its own local port** (for example 8765) that mounts only the Jam routes and accepts no cookie or token of the main app. It can: show what is playing and what is next, search (two characters at least, twenty results, titles and artists only: no audio, no files, no covers), add a song, and vote to skip. `tailscale funnel --bg --https=8443 8765` publishes that port and nothing else (the flags changed in Tailscale 1.52: check them against `tailscale funnel --help` on the Pi); the main app stays on `tailscale serve` (port 443, tailnet only).
-- **Playback stays on the host's phone** (Bluetooth or CarPlay to the car), as it is today. Guests never receive audio, so Funnel's bandwidth limits do not matter.
-- **The queue is on the server**, because the host's page is not reliably awake: while it plays audio, iOS keeps it running, so it polls the session every few seconds and calls the player's existing "add to queue" for what the guests asked for. If a poll is missed the requests wait on the server.
-- Controls on the host: approve or auto-add; at most three waiting songs per guest; a skip vote needs a majority of the guests present, and the host always can; remove a guest; end the Jam (every guest token stops working at once).
-
-**What to get right**
-
-- Funnel's documentation lists what it does not say: it names no bandwidth numbers, and it does not say whether the visitor's address reaches an HTTP backend (the PROXY protocol, which does carry it, is documented for TCP forwarding only). So **do not rate-limit by address**: limit by code and by guest token, with a global ceiling and a switch that turns the gateway off.
-- The gateway is the only part of the app that the internet can reach. Keep it small enough to read in one sitting, check the `Host` header against the funnel name, cap request sizes, and test the paths and methods it must refuse. A later step could make it a separate process that has no write access to the library database.
-- Funnel is **beta** (Tailscale says so), needs Tailscale 1.38.3 or later, HTTPS and MagicDNS on in the tailnet, and a `funnel` node attribute in the policy; it can listen only on ports 443, 8443 and 10000, over TLS; one port cannot be both Serve and Funnel.
-
-Effort: about the size of 0.15, the streaming quality release (a store, a second app, a host panel, a guest page, a QR code made on the server with a small library such as `segno`, and tests of everything the gateway must refuse).
+- **The host taps *Jam* on Home** (a server only). `POST /api/jam` brings up a second FastAPI app on its own local port (`127.0.0.1:8765`) that has only the guests' routes, points Funnel at it (`tailscale funnel --bg --https=8443 http://127.0.0.1:8765`), and only then makes the Jam, so that a Funnel that will not turn on leaves nothing behind. Ending goes the other way: the Jam first (no guest can do anything more), then Funnel off, then the guests' app. The program writes a small file when it turns Funnel on and removes it when it turns it off; a start that finds it turns Funnel off, so a power cut cannot leave a Jam published.
+- **No terminal on the road.** Every way Funnel can refuse is said in words with what to do about it (the one line to run once, `sudo tailscale set --operator=<user>`, the approval link, HTTPS certificates, a busy port), and *Settings, Jam, Try it now* runs a whole round (on, then off) before anybody is waiting.
+- **The code** is eight letters and digits without look-alikes (about 40 bits), with a picture made on the server (`segno`: nothing is sent anywhere to make it) and a link.
+- **Guests** hold a token in a header (no cookie, nothing of the main app): at most three songs waiting each; a skip needs most of the guests who asked in the last half minute and the host can always skip; the host can ask first, take a guest out, and end it. Titles of an episode or a station are never sent to the guests.
+- **Playback stays on the host's phone.** It tells the server what is playing and what is next every three seconds and is told, in the same answer, what the guests asked for. Those songs go into its queue after the song that is playing and after the guests' songs already waiting, under the guest's name, and wait their turn when something else is played or the DJ changes its mix. A skip the guests voted for is done there and is not written down as the host's own skip.
+- **Limits** are by the guest's token and by a ceiling for all together, with wrong codes counted for everybody (not by address: Funnel's documentation does not say that the visitor's address reaches an HTTP backend); bodies over 2 KB, any method but GET and POST, and any name but the server's are refused.
 
 ## Next: 0.20, the voice and a small model (optional, and only if 0.18 is used)
 
@@ -55,6 +43,9 @@ Effort: about the size of 0.15, the streaming quality release (a store, a second
 - Nothing from 0.16.0 has been run on an iPhone: the lock screen buttons, the feel of the pages and the snapping are tested in Chromium and, for the page's state, in Safari's engine; the Diagnostics row in Settings says what the lock screen was given.
 - The layout of `YourLibrary.json` was written from what Spotify's help page says it holds (saved songs, albums, artists, shows and episodes) and from the usual field names; it has not been read from a real export. The import shows what it found, so a file it cannot read says so.
 - Speeds of models and voices on the Pi are the figures of others, quoted above, until they are measured on this Pi.
+- **Nothing of the Jam was run on a real tailnet.** It was run against a stand-in for the `tailscale` command (`tests/fake_tailscale.py`) that prints what Tailscale's documentation says the command prints, and in Chromium with a second browser as the guest. What `tailscale funnel` prints when it refuses (the approval address, a permission denied, HTTPS not on) is looked for in its words: a change of those words would show the raw message instead of the nicer one, and `status --json` is read for `CapMap` and `CertDomains` only where they are there. The commands, the ports (443, 8443, 10000) and `set --operator` are from Tailscale's documentation. That `funnel ... off` turns off only the 8443 listener and leaves the app's `tailscale serve` on port 443 as it was follows from the documented command (it names the port) and was not tried.
+- **No iPhone was used**, as the host or as a guest (Chromium made to look like one was). Whether an iPhone keeps the host's page running, and talking to the Jam every three seconds, while music plays with the screen locked, and for how long, is not known; a missed poll leaves the guests' songs waiting on the server and the guests are told that the music is not answering.
+- Funnel's own behavior: how long a name takes to be reachable from outside the first time, and its bandwidth limits (the guests' page is a few kilobytes and carries no audio, so they should not matter).
 
 ## Sources
 
