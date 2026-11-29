@@ -50,3 +50,18 @@ tailscale = "tailscale"             # the tailscale command: its name, or its pa
 hours = 12                          # a Jam that nobody ends is taken down after this many hours
 max_guests = 12                     # how many guests one Jam holds
 max_waiting = 3                     # how many songs each guest may have waiting at once
+
+# The DJ's voice: a few words before some of the songs the DJ chooses ("Up next: Glacier, by Aurora Vale. You played it 41 times in 2023."), made on this
+# computer and kept (see "The DJ's voice" in packaging/linux/README.md). Off until `speak_command` says which program makes the sound: it reads the
+# sentence on its standard input and writes a WAV file to {out}. Piper is one (a small, fast voice for a Raspberry Pi 5). Nothing is sent anywhere.
+[voice]
+speak_command = ""                  # for example "/opt/piper/piper --model /opt/piper/en_US-lessac-medium.onnx --output_file {out}"; "" is no voice (a path with spaces goes in quotes)
+# A small model may put the same facts in other words (llama.cpp's `llama-server` with a model of 1.5 billion parameters or less is what a Raspberry Pi 5
+# with 8 GB can run). Whatever it says is checked: anything that is not in the facts (a number, a name, a place) is thrown away, and the DJ's own sentence
+# is said. Leave the address empty for no model.
+model_url = ""                      # for example "http://127.0.0.1:8081/v1/chat/completions"
+model_name = ""                     # the name the model's server expects ("" if it takes any)
+model_timeout = 20                  # seconds the model has to answer before the DJ says its own sentence
+speak_timeout = 60                  # seconds the voice program has to make a clip
+every = 4                           # a word before every this many of the songs the DJ adds (4: the fourth, the eighth ...)
+cache_mb = 64                       # how much room the clips may take, in megabytes (the oldest are thrown away)

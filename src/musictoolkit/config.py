@@ -125,6 +125,19 @@ class JamConfig:
 
 
 @dataclass
+class VoiceConfig:
+    """The DJ's voice (see musictoolkit/voice): off until `speak_command` says how to make a sound from text. Settings, DJ says what is missing."""
+
+    speak_command: str = ""  # a program that reads the sentence on its standard input and writes a WAV file to {out}: Piper, for example. "" is no voice
+    model_url: str = ""  # a small model on this computer or another (llama.cpp's server): its chat address. "" is none: the DJ then says the sentences it makes itself
+    model_name: str = ""  # the name the model's server expects ("" if it takes any)
+    model_timeout: float = 20  # seconds the model has to answer before the DJ says its own sentence
+    speak_timeout: float = 60  # seconds the voice program has to make a clip
+    every: int = 4  # a word before every this many songs
+    cache_mb: int = 64  # how much room the clips may take
+
+
+@dataclass
 class Config:
     library: LibraryConfig = field(default_factory=LibraryConfig)
     musicbrainz: MusicBrainzConfig = field(default_factory=MusicBrainzConfig)
@@ -137,6 +150,7 @@ class Config:
     disc: DiscConfig = field(default_factory=DiscConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
     jam: JamConfig = field(default_factory=JamConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
 
 
 def resolve_config_path(explicit: str | Path | None) -> Path:
@@ -230,6 +244,7 @@ def load_config(path: Path | str | None = None) -> Config:
         disc=_section(DiscConfig, raw.get("disc", {})),
         server=_section(ServerConfig, raw.get("server", {})),
         jam=_section(JamConfig, raw.get("jam", {})),
+        voice=_section(VoiceConfig, raw.get("voice", {})),
     )
 
 

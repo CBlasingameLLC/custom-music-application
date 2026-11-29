@@ -410,6 +410,7 @@ def serve(
         server_ops.backup_settings(cfg.database)
         server_ops.transcode_settings(settings)
         server_ops.jam_settings(cfg.jam, number)
+        server_ops.voice_settings(cfg.voice)
         token, source = server_ops.server_token(_data_dir(), os.environ)
     except server_ops.ServeError as error:
         typer.echo(f"Cannot start the server: {error}", err=True)

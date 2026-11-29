@@ -6,6 +6,7 @@ import { api, createStore, viewerOffset } from './lib.js';
 import { isTrack } from './items.js';
 import { addToQueue, dropUpcoming, onQueueReplaced, onSongSkipped, player, playQueue } from './player.js';
 import { toast } from './state.js';
+import { announce } from './voice.js';
 
 const STORAGE_KEY = 'mtk.dj.v1';
 export const DJ_SOURCE = 'DJ';
@@ -68,8 +69,10 @@ async function topUp() {
   try {
     const { tracks } = await ask(BATCH);
     if (!dj.get().on) return; // (switched off while it was asking)
-    if (tracks.length) addToQueue(tracks);
-    else retryAt = Date.now() + EMPTY_AFTER;
+    if (tracks.length) {
+      addToQueue(tracks);
+      announce(tracks); // (the voice, if there is one and it is wanted: a few words before some of them)
+    } else retryAt = Date.now() + EMPTY_AFTER;
     dj.set({ error: '' });
   } catch (error) {
     retryAt = Date.now() + RETRY_AFTER;
@@ -86,7 +89,8 @@ function check() {
   const s = player.get();
   if (s.pos < 0 || !s.order.length) return;
   if (!isTrack(s.items[s.order[s.order.length - 1]])) return; // a queue that ends with an episode or a station is not the DJ's to carry on
-  if (s.order.length - s.pos - 1 <= AHEAD) topUp();
+  const ahead = s.order.slice(s.pos + 1).filter((index) => isTrack(s.items[index])).length; // (the DJ's few words in the queue are not songs)
+  if (ahead <= AHEAD) topUp();
 }
 player.subscribe(check);
 dj.subscribe(check);
@@ -108,6 +112,7 @@ export async function startDj({ from = null } = {}) {
     dj.set({ on: true });
     remember();
     await playQueue(from ? [from, ...tracks] : tracks, 0, { shuffle: false, source: DJ_SOURCE, dj: true });
+    announce(tracks);
     return true;
   } catch (error) {
     dj.set({ error: error.message || String(error) });
