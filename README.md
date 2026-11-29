@@ -25,7 +25,7 @@ background, and installs it when you close the app (or right away from
 Settings, Updates, "Restart and install"). Switch it off in the same card.
 Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
-## What it does (v0.17.0)
+## What it does (v0.18.0)
 
 | Area | Features |
 |---|---|
@@ -36,6 +36,7 @@ Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 | **Library** | Star ratings, favorites, song details, cover art (embedded or `cover.jpg`/`folder.jpg`), lyrics (embedded, a `.lrc` file beside the song, or, if you turn it on, lrclib.net; synced highlighting), folders added from Settings |
 | **Stats** | Your listening in numbers: hours listened, plays, artists, songs, longest streak, and your most played artist, song, busiest day and hour. Charts of plays by month, by hour and by weekday, a grid of every day for up to a year, and top artists, songs, albums and genres, for the last 30 days, the last 12 months, any year, or all time. Every chart has a table version, and every mark answers the pointer and the arrow keys. The first look at years of history takes a few seconds (300,000 plays: about four); the answer is then kept until the history changes |
 | **Mixes** | A "Made for you" shelf on Home, new every day: On repeat, Rediscover, On this day, New in your library, Never played, Your favorites, decades and genres, as many as have enough songs. Open one to play it, shuffle it or save it as a playlist. **Start radio** (a song's menu, or the player bar) queues songs that go with it |
+| **DJ** | An endless queue from what you play, started from Home (or switched on above any queue). Each song says why it is there ("You played it within 20 minutes of “Song” 14 times", "You played it 41 times in 2024 and not since March", "Added 3 days ago and not played yet"). A slider, Familiar, Mixed or New to you, sets how many songs are ones you play a lot, ones you have not played for 180 days or more, and ones you have never played; a song you skip is passed over; the same artist never comes twice in a row. It uses no account and no model, only your history. See below |
 | **History** | Every listen is logged locally, with top-artist stats. **Import your Spotify history** (the extended streaming history ZIP) to start with years of data, and the **account data** ZIP for the albums you saved, the songs you liked and the artists you follow; optionally send the plays to ListenBrainz |
 | **Discover** | **What to get** works out, from what you play, the albums that would bring the most of your listening into your library: each album's gain is the plays of the songs you do not have yet, taken one album after another with what the ones before it brought in already counted, so you see how much of what you play you would have after the top 10, 25 or 100 albums. Songs you liked and albums you saved count for more, you can set an album aside (*I have this*, *Not interested*), and the list can be copied as text or saved as a spreadsheet (names and counts, nothing about you). **New releases** by artists you play (the release radar: albums, EPs and singles from the last two months or announced for the next six weeks, from ListenBrainz or MusicBrainz), and new-music suggestions from ListenBrainz / Last.fm, minus what you own. A wishlist, plus links to listen or buy. It never downloads music |
 | **Radio** | Live internet radio through the app: your favorite stations, recently played ones, **Browse** the free Radio Browser directory (search by name, kind of music or country; sort by listeners, votes, name or sound quality) and **Add by address** (a stream, or the playlist file a station publishes). The song a station says is on shows in the player bar, the window title, the tray and the media-key overlay. A stream that drops is joined again; a station that cannot be played says why. Nothing is recorded or downloaded. See below |
@@ -337,6 +338,18 @@ The list answers "which albums should I add so that the songs I actually play ar
   account, address or time of day, so it can be pasted into a message to someone who is helping choose.
 
 Nothing is downloaded: each album has links to MusicBrainz, Bandcamp and YouTube, to listen first and buy what you love.
+
+### The DJ (Home, DJ)
+
+Start it from Home, or switch **DJ** on above the queue (Now Playing, Up next) to carry on whatever is playing: when three songs are left it adds ten more, chosen from what you play. Each song says why on Now Playing and under it in the queue. Every reason is a number counted from your history, never text made up.
+
+- **What goes with what is playing.** The last three songs of the queue steer the next ones: songs you played within twenty minutes of them in earlier sittings, songs of the same genre and the same years, and what you play a lot (the song, and its artist).
+- **Familiar, Mixed, New to you.** Songs are of three kinds: *played lately*, *to rediscover* (played, but not for 180 days or more) and *never played*. The slider is the share of each: 75, 20 and 5 percent at Familiar, 50, 25 and 25 at Mixed, 15, 25 and 60 at New to you. The shares carry on from one top-up to the next, moving the slider changes what is waiting, and a kind the library has none of gives its share to the others.
+- **Time of day.** A song you mostly play around this hour of the day, by the clock of the device you listen on, weighs more.
+- **Skips.** A song you leave inside ten seconds is not offered for three days and weighs less for weeks after; one you leave between ten and thirty seconds counts half. Its artist weighs a little less for the next three hours. Only the song and when you left it are kept (Settings, DJ, forgets them).
+- **Never** the same artist twice in a row, no more than a third of any thirty songs from one artist, and no song twice inside sixty. A library too small for that repeats sooner.
+
+It reads the history in the app's own database, so it works the same on a server, and nothing is sent anywhere. How much each of these weighs is judgment, not measurement; the numbers are in `musictoolkit/recommend/dj.py`.
 
 ### Keyboard
 

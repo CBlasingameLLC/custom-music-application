@@ -7,6 +7,7 @@ import { setFavorite } from './tracks.js';
 import { describe, isStation, isTrack } from './items.js';
 import { setStationFavorite } from './radio.js';
 import { installOpenFiles } from './openfiles.js';
+import './dj.js';
 import { keepSignedIn } from './remember.js';
 import { MiniPlayer, MoreSheet, PlayerBar, QueueDrawer, Sidebar, TabBar, TopBar } from './views/shell.js';
 import { AlbumsView, AlbumView, ArtistsView, ArtistView, HomeView, SearchView, SongsView } from './views/library.js';

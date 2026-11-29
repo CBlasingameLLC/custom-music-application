@@ -1354,3 +1354,29 @@ body.dropping::after {
   .slider::-webkit-slider-thumb { opacity: 1; }
   .trow .star { opacity: 0.8; }
 }
+
+/* ---------- DJ: the strip on Home, the switch above the queue, and why a song was chosen */
+.dj-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 18px; margin: 4px 0 22px; padding: 14px 16px; border-radius: var(--radius); background: var(--bg-elev); border: 1px solid var(--border); }
+.dj-art { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); }
+.dj-body { flex: 1 1 260px; min-width: 0; }
+.dj-body h2 { font-size: 17px; margin: 0; }
+.dj-body .subtle { margin: 2px 0 8px; font-size: 13px; }
+.dj-body .chip-row, .dj-switch .chip-row { margin: 0; }
+.dj-actions { display: flex; flex: none; gap: 8px; }
+.dj-error { flex-basis: 100%; display: flex; align-items: center; gap: 6px; margin: 0; color: var(--bad); font-size: 13px; }
+.dj-switch { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.dj-switch .dj-error { flex-basis: auto; }
+.dj-switch .chip { padding: 2px 9px; }
+.np-why { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-dim); font-size: 13px; }
+.np-why svg { flex: none; color: var(--accent); }
+.qtext .t3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: 11.5px; }
+.qrow.played .t3 { display: none; }
+.card-panel .how { margin: 14px 0 0; font-size: 13px; color: var(--text-dim); }
+.card-panel .how summary { cursor: pointer; }
+.card-panel .how li { margin: 6px 0; }
+[data-layout="phone"] .dj-strip { padding: 12px 14px; gap: 12px 14px; align-items: flex-start; }
+[data-layout="phone"] .dj-art { width: 44px; height: 44px; border-radius: 12px; }
+[data-layout="phone"] .dj-body { flex-basis: 0; }
+[data-layout="phone"] .dj-actions { flex: 1 1 100%; }
+[data-layout="phone"] .dj-actions .btn { flex: 1; justify-content: center; }
+[data-layout="phone"] .dj-switch { flex-basis: 100%; }

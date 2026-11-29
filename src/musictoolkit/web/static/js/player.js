@@ -92,11 +92,21 @@ let consecutiveErrors = 0;
 let tickTimer = null;
 const counts = { blends: 0, hardEnds: 0 }; // how songs changed over: for the browser tests, and anyone debugging a seam
 const [FADE_OUT, FADE_IN] = equalPowerCurves();
-const listeners = { 'play-logged': new Set() };
+const listeners = { 'play-logged': new Set(), 'song-skipped': new Set(), 'queue-replaced': new Set() };
 
 export const onPlayLogged = (fn) => {
   listeners['play-logged'].add(fn);
   return () => listeners['play-logged'].delete(fn);
+};
+/** Told when the listener moves on from a song before it counted as a play: `{ id, ms }`, the song and how long it was heard. The DJ writes these down. */
+export const onSongSkipped = (fn) => {
+  listeners['song-skipped'].add(fn);
+  return () => listeners['song-skipped'].delete(fn);
+};
+/** Told when a new queue takes the place of the old one (something was played, or the queue was cleared): `{ dj }`, whether the DJ is the one that made it. */
+export const onQueueReplaced = (fn) => {
+  listeners['queue-replaced'].add(fn);
+  return () => listeners['queue-replaced'].delete(fn);
 };
 
 /** What each deck is doing: for the browser tests, and for anyone debugging a seam between two songs. */
@@ -254,6 +264,7 @@ function saveNow() {
       STORAGE_KEY,
       JSON.stringify({
         ids: s.items.map((t) => (isTrack(t) ? t.id : null)), // only songs come back next time: a station is live and an episode remembers its own place
+        djs: s.items.map((t) => (isTrack(t) && t.dj ? t.dj : null)), // (and what the DJ said of each, which the server does not know)
         order: s.order,
         pos: s.pos,
         position: isTrack(current(s)) ? s.position : 0,
@@ -289,7 +300,9 @@ export async function restoreQueue() {
     saved.ids.forEach((id, oldIndex) => {
       if (byId.has(id)) {
         newIndex.set(oldIndex, kept.length);
-        kept.push(byId.get(id));
+        const song = byId.get(id);
+        if (saved.djs?.[oldIndex]) song.dj = saved.djs[oldIndex];
+        kept.push(song);
       }
     });
     const order = (saved.order || []).filter((i) => newIndex.has(i)).map((i) => newIndex.get(i));
@@ -575,11 +588,21 @@ function stopTick() {
 
 const NO_AUDIO = 'it has tags but no audio in it';
 
+const SKIP_WITHIN = 30000; // ms: a song left sooner than this, before it counted as a play, was skipped (the server decides how much that weighs)
+
+/** The listener is moving on from the song that is playing. If it had not counted as a play and had been heard for so short a time, whoever listens is told. */
+function noteSkip() {
+  const item = current();
+  if (!listen || !item || !isTrack(item) || listen.id !== item.id || listen.logged) return;
+  const ms = Math.round(listen.ms);
+  if (ms < SKIP_WITHIN) listeners['song-skipped'].forEach((fn) => fn({ id: item.id, ms }));
+}
+
 /** What of a list there is to play: a file that is only tags stays in the list (dimmed, marked) but is left out of the queue, so that
  *  playing a whole album, or a shuffle of everything, never stops at it. */
 const withSound = (items) => items.filter((item) => !item.no_audio);
 
-export function playQueue(allTracks, startIndex = 0, { shuffle, source = '' } = {}) {
+export function playQueue(allTracks, startIndex = 0, { shuffle, source = '', dj = false } = {}) {
   if (!allTracks.length) return;
   const asked = allTracks[Math.min(Math.max(startIndex, 0), allTracks.length - 1)];
   if (asked.no_audio) {
@@ -592,6 +615,7 @@ export function playQueue(allTracks, startIndex = 0, { shuffle, source = '' } = 
   const order = wantShuffle ? shuffledOrder(tracks.length, first) : tracks.map((_, i) => i);
   consecutiveErrors = 0;
   player.set({ items: tracks, order, pos: wantShuffle ? 0 : first, shuffle: wantShuffle, source, error: null });
+  listeners['queue-replaced'].forEach((fn) => fn({ dj }));
   return loadCurrent(true);
 }
 
@@ -618,6 +642,7 @@ export function removeFromQueue(orderPos) {
   const items = s.items.filter((_, i) => i !== removedIndex);
   const order = s.order.filter((_, p) => p !== orderPos).map((i) => (i > removedIndex ? i - 1 : i));
   if (orderPos === s.pos) {
+    noteSkip();
     const pos = Math.min(s.pos, order.length - 1);
     player.set({ items, order, pos });
     return loadCurrent(s.playing);
@@ -642,13 +667,32 @@ export function jumpTo(orderPos) {
   const s = player.get();
   if (orderPos < 0 || orderPos >= s.order.length) return;
   consecutiveErrors = 0;
+  if (orderPos !== s.pos) noteSkip();
   player.set({ pos: orderPos });
   return loadCurrent(true);
 }
 
 export function clearQueue() {
   player.set({ items: [], order: [], pos: -1, source: '' });
+  listeners['queue-replaced'].forEach((fn) => fn({ dj: false }));
   return loadCurrent(false);
+}
+
+/** Take away what is waiting after the song that is playing (the DJ does this when its mix is changed, so that the change is heard at the next song). */
+export function dropUpcoming() {
+  const s = player.get();
+  if (s.pos < 0 || s.pos >= s.order.length - 1) return;
+  const order = s.order.slice(0, s.pos + 1);
+  const kept = new Map();
+  const items = [];
+  for (const index of order) {
+    if (!kept.has(index)) {
+      kept.set(index, items.length);
+      items.push(s.items[index]);
+    }
+  }
+  player.set({ items, order: order.map((index) => kept.get(index)) });
+  maybePreload();
 }
 
 // -- transport ----------------------------------------------------------
@@ -709,6 +753,7 @@ function advance(fromEnd) {
 
 export function next() {
   consecutiveErrors = 0;
+  noteSkip();
   return advance(false);
 }
 
