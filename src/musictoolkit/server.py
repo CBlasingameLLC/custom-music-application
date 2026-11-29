@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from musictoolkit import backup, transcode
+from musictoolkit.jam.settings import JamSettingsError, Settings as JamSettings, settings_of as jam_settings_of
 from musictoolkit.web.hosts import clean_names
 from musictoolkit.web.tailnet import clean_logins
 
@@ -61,6 +62,17 @@ def transcode_settings(server: object) -> transcode.Settings:
         return transcode.settings_of(server)
     except transcode.TranscodeError as error:
         raise ServeError(str(error)) from None
+
+
+def jam_settings(jam: object, server_port: int) -> JamSettings:
+    """The settings for a Jam, checked: a wrong one is said, and the server does not start with it."""
+    try:
+        found = jam_settings_of(jam)
+    except JamSettingsError as error:
+        raise ServeError(str(error)) from None
+    if found.enabled and found.port == server_port:
+        raise ServeError(f"[jam] port is {found.port}, which is the port of the app itself ([server] port): the guests' page needs a port of its own.")
+    return found
 
 
 def tailscale_logins(bind: str, entries: object) -> list[str]:

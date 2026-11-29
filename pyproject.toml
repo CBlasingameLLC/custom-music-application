@@ -20,6 +20,7 @@ dependencies = [
     "defusedxml",
     "soundfile>=0.13",
     "soxr>=0.5",
+    "segno>=1.6",  # the code a Jam shows, made here so that nothing is sent anywhere to make it
 ]
 
 [project.optional-dependencies]

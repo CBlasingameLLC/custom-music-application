@@ -1380,3 +1380,29 @@ body.dropping::after {
 [data-layout="phone"] .dj-actions { flex: 1 1 100%; }
 [data-layout="phone"] .dj-actions .btn { flex: 1; justify-content: center; }
 [data-layout="phone"] .dj-switch { flex-basis: 100%; }
+
+/* ---------- Jam: passengers add songs from their own phones (the host's page, the strip on Home, the Settings card) */
+.jam-strip .btn { text-decoration: none; }
+.jam-start p, .jam-scan p { margin: 8px 0; }
+.jam-start .chip-row { margin: 12px 0 4px; }
+.jam-running { display: grid; gap: 16px; }
+.jam-code-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 18px 24px; margin: 10px 0 6px; }
+.jam-code-row > div { flex: 1 1 240px; min-width: 0; }
+.jam-qr { flex: none; width: 220px; height: 220px; max-width: 100%; border-radius: 14px; background: #fff; }
+.jam-code { margin: 0 0 6px; font: 700 34px/1.1 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.12em; color: var(--text); }
+.jam-link { width: 100%; box-sizing: border-box; margin: 4px 0 2px; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); color: var(--text); font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.jam-list { list-style: none; margin: 8px 0 12px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.jam-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 10px 14px; }
+.jam-list li + li { border-top: 1px solid var(--border); }
+.jam-list .what { display: flex; flex-direction: column; min-width: 0; }
+.jam-list .what b, .jam-list .what .subtle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jam-list .row-actions { margin: 0; flex: none; }
+.jam-problem { margin: 14px 0 0; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border)); background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.jam-problem p { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 6px; }
+.jam-problem p svg { flex: none; margin-top: 2px; color: var(--warn); }
+.jam-problem .row-actions { margin: 8px 0 0; }
+.qtext .t3.t-jam { color: var(--accent); }
+[data-layout="phone"] .jam-qr { width: 200px; height: 200px; }
+[data-layout="phone"] .jam-code { font-size: 28px; }
+[data-layout="phone"] .jam-list li { flex-wrap: wrap; }
+[data-layout="phone"] .jam-list .row-actions { flex: 1 1 100%; }

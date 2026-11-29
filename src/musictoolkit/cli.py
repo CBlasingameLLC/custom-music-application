@@ -409,6 +409,7 @@ def serve(
         logins = server_ops.tailscale_logins(bind, settings.tailscale_logins)
         server_ops.backup_settings(cfg.database)
         server_ops.transcode_settings(settings)
+        server_ops.jam_settings(cfg.jam, number)
         token, source = server_ops.server_token(_data_dir(), os.environ)
     except server_ops.ServeError as error:
         typer.echo(f"Cannot start the server: {error}", err=True)
@@ -424,6 +425,7 @@ def serve(
         login_days=settings.login_days,
         rescan_hours=settings.rescan_hours,
         tailscale_logins=logins,
+        with_jam=True,
     )
     typer.echo(f"Music Toolkit server listening on {bind}:{number}")
     typer.echo(f"  answers to the names: {', '.join(['127.0.0.1', 'localhost', *names])}")

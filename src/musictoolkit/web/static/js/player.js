@@ -265,6 +265,7 @@ function saveNow() {
       JSON.stringify({
         ids: s.items.map((t) => (isTrack(t) ? t.id : null)), // only songs come back next time: a station is live and an episode remembers its own place
         djs: s.items.map((t) => (isTrack(t) && t.dj ? t.dj : null)), // (and what the DJ said of each, which the server does not know)
+        jams: s.items.map((t) => (isTrack(t) && t.jam ? t.jam : null)), // (and which a guest of a Jam asked for)
         order: s.order,
         pos: s.pos,
         position: isTrack(current(s)) ? s.position : 0,
@@ -302,6 +303,7 @@ export async function restoreQueue() {
         newIndex.set(oldIndex, kept.length);
         const song = byId.get(id);
         if (saved.djs?.[oldIndex]) song.dj = saved.djs[oldIndex];
+        if (saved.jams?.[oldIndex]) song.jam = saved.jams[oldIndex];
         kept.push(song);
       }
     });
@@ -602,6 +604,16 @@ function noteSkip() {
  *  playing a whole album, or a shuffle of everything, never stops at it. */
 const withSound = (items) => items.filter((item) => !item.no_audio);
 
+let isGuestSong = () => false;
+/** While a Jam runs it says which songs in the queue are ones that a guest asked for (`fn(item)`), and they are kept when something else is played or the DJ changes its mix: the guests'
+ *  songs wait for their turn, and only the host takes one out. Called with nothing when the Jam is over. */
+export const keepGuestSongs = (fn) => {
+  isGuestSong = fn || (() => false);
+};
+
+/** The songs of the queue that are waiting after the one playing and that a guest asked for, in the order they wait. */
+const waitingGuestSongs = (s) => s.order.slice(s.pos + 1).filter((index) => isGuestSong(s.items[index])).map((index) => s.items[index]);
+
 export function playQueue(allTracks, startIndex = 0, { shuffle, source = '', dj = false } = {}) {
   if (!allTracks.length) return;
   const asked = allTracks[Math.min(Math.max(startIndex, 0), allTracks.length - 1)];
@@ -612,9 +624,16 @@ export function playQueue(allTracks, startIndex = 0, { shuffle, source = '', dj 
   const tracks = withSound(allTracks);
   const wantShuffle = shuffle ?? player.get().shuffle;
   const first = tracks.indexOf(asked);
-  const order = wantShuffle ? shuffledOrder(tracks.length, first) : tracks.map((_, i) => i);
+  let order = wantShuffle ? shuffledOrder(tracks.length, first) : tracks.map((_, i) => i);
+  const pos = wantShuffle ? 0 : first;
+  const guests = waitingGuestSongs(player.get()); // (what the guests of a Jam asked for comes right after the song that starts)
+  let items = tracks;
+  if (guests.length) {
+    items = [...tracks, ...guests];
+    order = [...order.slice(0, pos + 1), ...guests.map((_, i) => tracks.length + i), ...order.slice(pos + 1)];
+  }
   consecutiveErrors = 0;
-  player.set({ items: tracks, order, pos: wantShuffle ? 0 : first, shuffle: wantShuffle, source, error: null });
+  player.set({ items, order, pos, shuffle: wantShuffle, source, error: null });
   listeners['queue-replaced'].forEach((fn) => fn({ dj }));
   return loadCurrent(true);
 }
@@ -632,6 +651,22 @@ export function addToQueue(all, { next = false } = {}) {
   const order = s.order.slice();
   if (next) order.splice(s.pos + 1, 0, ...added);
   else order.push(...added);
+  player.set({ items: [...s.items, ...tracks], order });
+}
+
+/** Put songs into the queue after the place `orderPos` in the playing order (never before the song that is playing). A Jam puts the guests' songs after the one playing and after the
+ *  guests' songs that are waiting already, so that they come in the order they were asked for. Where nothing is queued, they are the queue (loaded, not started). */
+export function insertAfter(all, orderPos) {
+  const tracks = withSound(all);
+  if (!tracks.length) return;
+  const s = player.get();
+  if (!s.items.length) {
+    player.set({ items: tracks.slice(), order: tracks.map((_, i) => i), pos: 0 });
+    return loadCurrent(false);
+  }
+  const base = s.items.length;
+  const order = s.order.slice();
+  order.splice(Math.min(Math.max(orderPos, s.pos) + 1, order.length), 0, ...tracks.map((_, i) => base + i));
   player.set({ items: [...s.items, ...tracks], order });
 }
 
@@ -678,11 +713,11 @@ export function clearQueue() {
   return loadCurrent(false);
 }
 
-/** Take away what is waiting after the song that is playing (the DJ does this when its mix is changed, so that the change is heard at the next song). */
+/** Take away what is waiting after the song that is playing (the DJ does this when its mix is changed, so that the change is heard at the next song), except what a guest of a Jam asked for. */
 export function dropUpcoming() {
   const s = player.get();
   if (s.pos < 0 || s.pos >= s.order.length - 1) return;
-  const order = s.order.slice(0, s.pos + 1);
+  const order = [...s.order.slice(0, s.pos + 1), ...s.order.slice(s.pos + 1).filter((index) => isGuestSong(s.items[index]))];
   const kept = new Map();
   const items = [];
   for (const index of order) {
@@ -751,9 +786,10 @@ function advance(fromEnd) {
   }
 }
 
-export function next() {
+/** Move on to the next song. `quiet`: it was not the listener's own choice (the guests of a Jam voted for it), so whoever learns from skips is not told. */
+export function next(options) {
   consecutiveErrors = 0;
-  noteSkip();
+  if (options?.quiet !== true) noteSkip();
   return advance(false);
 }
 

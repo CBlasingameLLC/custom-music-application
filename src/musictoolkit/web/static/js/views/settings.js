@@ -10,6 +10,8 @@ import { checkForNewEpisodes } from '../podcasts.js';
 import { lockScreenReport } from '../player.js';
 import { installAdvice, openedAsApp, signInAdvice } from '../install.js';
 import { savedKey, signOutHere } from '../remember.js';
+import { jam } from '../jam.js';
+import { JamSettings } from './jam.js';
 
 function Card({ icon, title, children, hint }) {
   return html`<section class="card-panel">
@@ -140,6 +142,15 @@ function DjCard() {
     <div class="row-actions">
       <${Button} icon="trash" disabled=${!data?.skips} onClick=${forget}>Forget the skips<//>
     </div>
+  <//>`;
+}
+
+/** Whether this server can run a Jam, checked beforehand, and a button that tries one whole before anybody is waiting. Not shown where a Jam cannot be run (the desktop app). */
+function JamCard() {
+  const available = useStore(jam, (s) => s.available === true);
+  if (!available) return null;
+  return html`<${Card} icon="users" title="Jam" hint="Passengers add songs to the music from their own phones: they scan a code, and a small page opens on the internet through Tailscale Funnel for as long as the Jam runs. Nothing else of yours is opened. Check here that this server is ready, so that starting one on the road is one tap.">
+    <${JamSettings} />
   <//>`;
 }
 
@@ -653,6 +664,7 @@ export function SettingsView() {
       <${OnlineCard} settings=${settings} />
       <${ListenCard} settings=${settings} />
       <${DjCard} />
+      <${JamCard} />
       <${LayoutsCard} settings=${settings} />
       <${DiscsCard} settings=${settings} />
       <${UpdatesCard} settings=${settings} />

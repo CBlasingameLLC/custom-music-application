@@ -38,3 +38,15 @@ tailscale_logins = []               # for example ["you@example.com"]
 ffmpeg = ""                         # the path of ffmpeg, or "" to find it on the path
 transcode_cache_mb = 2048           # how much room the converted songs may take, in megabytes
 transcode_jobs = 2                  # how many songs are converted at once
+
+# A Jam: passengers add songs to the music from their own phones (see "A Jam" in packaging/linux/README.md). Started from the app; Tailscale Funnel
+# publishes a small page of its own only while a Jam runs. Needs Tailscale, HTTPS certificates on in the tailnet, and, once,
+#   sudo tailscale set --operator=mtk
+[jam]
+enabled = true                      # false: no Jam can be started from this server
+port = 8765                         # the guests' page listens here, on this computer only (127.0.0.1); it must not be the [server] port
+funnel_port = 8443                  # where it is published: 443, 8443 or 10000 are the only ports Funnel has (443 is the app itself, through `tailscale serve`)
+tailscale = "tailscale"             # the tailscale command: its name, or its path
+hours = 12                          # a Jam that nobody ends is taken down after this many hours
+max_guests = 12                     # how many guests one Jam holds
+max_waiting = 3                     # how many songs each guest may have waiting at once

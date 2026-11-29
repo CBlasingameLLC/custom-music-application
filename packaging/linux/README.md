@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.18.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.19.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -162,7 +162,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.18.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.19.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -222,6 +222,53 @@ What to know:
 - **Use `tailscale serve` as the proxy, and no other** in front of the app on this computer for this. A proxy that passes on every header a client sends (most do) would
   pass on a `Tailscale-User-Login` that the client wrote, and the client would be whoever it said. Tailscale deletes such headers; another proxy has to be told to.
 - The log says how many accounts are signed in this way, never which.
+
+## A Jam: passengers add songs from their own phones (0.19.0)
+
+A Jam lets the people in the car add songs to the music from their own phones. They scan a code with the camera and a small page opens: no app to install, no Tailscale on
+their phones, no account. **The music keeps playing on your phone**; the guests never receive audio, they only add songs and vote.
+
+A guest's phone is not on your tailnet, so the page it opens has to be on the internet. The app does that with **Tailscale Funnel, for one small separate page, and only
+while a Jam runs**. Everything else stays as it was: the app itself is still reachable only inside your tailnet (`tailscale serve`, port 443), and it refuses anything that
+comes through Funnel.
+
+**What is on the internet while a Jam runs:** a second, small web app of its own (`musictoolkit/jam/gateway.py`, about 280 lines) listening on `127.0.0.1:8765`, published by
+Funnel at `https://<your server>.<your tailnet>.ts.net:8443/j/<code>`. It has no cookie and no sign-in of the main app, and no way into it. A guest can see what is playing
+and what is next, search the library by title, artist and album (two letters at least, twenty results; no files, no audio, no covers), ask for a song (three waiting at once),
+vote to skip and leave. It answers only to the server's own name, refuses bodies over 2 KB and every method but GET and POST, and limits how often a guest may ask (by the
+guest's token: Tailscale does not document that the visitor's address reaches the app) and how many wrong codes are tried (30 a minute for everybody together: a code is eight
+letters and digits, about 40 bits).
+
+### Once, at home, with a terminal
+
+1. **Tailscale with HTTPS certificates and MagicDNS** on the server, as above (the same you did for `tailscale serve`). Tailscale 1.38.3 or later.
+2. **Let the app change Funnel**, which only the root user or Tailscale's "operator" may do:
+
+   ```bash
+   sudo tailscale set --operator=mtk
+   ```
+
+   (`mtk` is the user the service runs as in `musictoolkit.service`. Settings, Jam, says the exact line for the user the app runs as, with a button that copies it.)
+3. **In the app (any device), Settings, Jam, press *Try it now*.** It brings the guests' page up, turns Funnel on, and takes both down again, and says what happened. The
+   first time, Tailscale says that Funnel has to be approved for this server (and puts the `funnel` attribute in your policy): the app shows the link it was given; open it in
+   any browser, approve, and press *Try it now* again. When it says *It works*, you are done: nothing about a Jam needs a terminal again.
+
+### On the road
+
+*Home, Jam, Start a Jam* (or *Jam* in the menu). Choose whether the guests' songs are added straight away or wait for your yes. The page shows a code, a picture to scan, and a
+link to copy or share; the guests' songs go into the queue of your phone after the song that is playing (and after the guests' songs that are waiting), under their names.
+*Take out* removes a guest; *End the Jam* lets every guest go and takes the page off the internet. A Jam that nobody ends is taken down after twelve hours, and so is one that is
+running when the server stops (and if the server is stopped hard, the next start finds a small file, `jam-funnel.on`, beside `config.toml` and turns Funnel off).
+
+What to know:
+
+- **Keep the app open on the phone that plays**: it is the one that tells the Jam what is playing, every three seconds, and takes the guests' songs into its queue. The songs wait on
+  the server if it is away for a while. Whether an iPhone keeps the page running while music plays with the screen off was not tried (see "Not verified" in `docs/ROADMAP.md`).
+- **A skip needs most of the guests who are here** (a guest who asked in the last half minute); you can always skip. A skip the guests voted for is not held against the song.
+- **Funnel is in beta** (Tailscale says so) and can listen on 443, 8443 and 10000 only. A name that is published for the first time may take a little while before every phone
+  can find it; that was not measured here.
+- **A Jam is in memory**: it does not survive a restart of the server.
+- Settings are in `[jam]` of `config.toml` (`enabled`, `port`, `funnel_port`, `tailscale`, `hours`, `max_guests`, `max_waiting`); `config.example.toml` explains each.
 
 ## On the phone and on the Mac
 
@@ -363,6 +410,13 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 | "Too many wrong tokens. Try again in N seconds." (`429`) | Eight wrong tokens came in within a minute (a typo, a program with an old token). Wait; devices that are signed in are not affected |
 | A page that says **Can't reach your music server**, with a *Try again* button | The phone or Mac got no answer from the server within eight seconds (the installed app shows this instead of the browser's own error). Tailscale is off on the phone, the phone is on a different account, or the server is off: check each, then press *Try again* |
 | The app on the Home Screen asks for the token | Its cookies are not Safari's: before iOS 17 they are not copied when the app is added, and a cookie that was cleared is gone. Paste the token once; the app then stays signed in for `login_days` |
+| A Jam says **The app is not allowed to change Tailscale's settings** | The user the service runs as is not Tailscale's operator. Run, once, `sudo tailscale set --operator=mtk` (Settings, Jam, shows the line for the right user) |
+| A Jam says **Funnel has not been approved for this server yet**, with a link | Open the link in any browser and approve Funnel for this server (once), then start the Jam again |
+| A Jam says **HTTPS is not turned on for this tailnet** | In Tailscale's admin console, DNS page: turn on MagicDNS and HTTPS certificates |
+| A Jam says **Another program is using port 8765** | Set `port` under `[jam]` in `config.toml` to a free one (not the `[server]` port), restart |
+| The Jam ended, but **Funnel could not be switched off** | Run `sudo tailscale funnel --https=8443 off`, and `tailscale funnel status` to see that nothing is published. If it still shows, `sudo tailscale serve reset` clears everything that is published (then `sudo tailscale serve --bg 4533` for the app again). The guests' page is closed in any case: what is left points at nothing |
+| `Cannot start the server: [jam] port is ..., which is the port of the app itself` | `[jam] port` and `[server] port` are the same number: the guests' page needs a port of its own |
+| A guest says *Can't reach the Jam* | The guest's phone is offline, the Jam has ended, or Funnel is not published (Settings, Jam, shows what the server knows; *Try it now* tries a whole round) |
 | The Dock or Home Screen app asks for the token again after it was quit and opened | Its browser did not keep the cookie, or did not send it (WebKit has open reports of web apps starting without the cookies they were closed with). Since 0.14.1 the app keeps a key in that browser's storage and signs the device in again by itself; the page it shows says *Signing this device in with the key it saved...* for a moment. If it still asks, open *Why does it ask for the token?* on the page and read the line under *For a report*: `cookie=none` means no cookie came with the request, `cookie=refused` that one came and the token was changed since, `preload=yes` that the browser itself made the request for the page. The line is also in the server's log (`journalctl -u musictoolkit \| grep "Sign-in page shown"`), with no token in it |
 | The sign-in page says *The key this device saved is no good any more* | The key ran out (90 days since the app was last opened) or the server's token was changed (that signs every device out). Type the token; the app then keeps a new key |
 | A Subsonic app says *Wrong username or password* | The password is the token (`mtk token`), or the API key box is the token with the user name empty. Not the Tailscale login |

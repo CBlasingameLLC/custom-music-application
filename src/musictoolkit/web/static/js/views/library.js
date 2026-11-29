@@ -6,6 +6,7 @@ import { addMusicFolder } from '../dialogs.js';
 import { MixCard, playMix } from './mixes.js';
 import { ContinueShelf } from './podcasts.js';
 import { DjStrip } from './dj.js';
+import { JamStrip } from './jam.js';
 import { emptyFilters, FilterBar, filtersToRules } from '../filters.js';
 import { addToQueue, playQueue } from '../player.js';
 import { openTagEditor } from '../tagtools.js';
@@ -76,6 +77,7 @@ export function HomeView() {
       <${Button} icon="shuffle" onClick=${() => playMatching({ sort: 'artist' }, 0, { shuffle: true, source: 'Library' })}>Shuffle everything<//>
     <//>
     <${DjStrip} />
+    <${JamStrip} />
     <${ContinueShelf} items=${going?.items} />
     ${data.recent.length > 0 && html`<${Shelf} title="Jump back in" to="/recent">
       ${data.recent.map((t) => html`<${TrackCard} key=${t.id} track=${t} onPlay=${playTrackFrom(data.recent, 'Recently played')} />`)}<//>`}
