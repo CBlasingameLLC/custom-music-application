@@ -15,6 +15,7 @@ from musictoolkit.voice.words import Facts, sentence
 from musictoolkit.web.app import create_app
 from musictoolkit.web.routers.voice import NOT_SET_UP
 from tests.conftest import ids_by_title, scan
+from tests.fake_speak import command_line
 
 FAKE = Path(__file__).parent / "fake_speak.py"
 
@@ -26,7 +27,7 @@ def make_web(tmp_path: Path, music_dir: Path, *, mode: str | None = "ok", token:
     config.logging.dir = str(tmp_path / "logs")
     config.library.roots = [str(music_dir)]
     if mode is not None:
-        config.voice.speak_command = f"{sys.executable} {FAKE} {{out}} {mode}"
+        config.voice.speak_command = command_line(sys.executable, str(FAKE), "{out}", mode)
     app = create_app(db_path=Path(config.database.path), config_path=tmp_path / "config.toml", config=config, token=token)
     return SimpleNamespace(app=app, client=TestClient(app, raise_server_exceptions=False), ctx=app.state.ctx, config=config)
 

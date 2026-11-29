@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+
+WINDOWS = os.name == "nt"
 
 
 class VoiceSettingsError(ValueError):
@@ -29,6 +32,15 @@ class Settings:
 OFF = Settings((), "", "", 20.0, 60.0, 4, 64)
 
 
+def split_command(command: str, windows: bool | None = None) -> tuple[str, ...]:
+    """The words of a command, as the system it is written for takes them. Where a backslash is a part of a path (Windows), it is not an escape: `C:\\Piper\\piper.exe` is that path, and a word with
+    spaces in it goes in double quotes. Raises ValueError for a quote that is not closed."""
+    if not (WINDOWS if windows is None else windows):
+        return tuple(shlex.split(command))
+    words = shlex.split(command, posix=False)  # (the quotes stay on the words: they are taken off below)
+    return tuple(word[1:-1] if len(word) >= 2 and word[0] == word[-1] and word[0] in "\"'" else word for word in words)
+
+
 def _number(value: object, name: str, low: float, high: float, whole: bool) -> float:
     ok = not isinstance(value, bool) and isinstance(value, int if whole else (int, float)) and low <= value <= high
     if not ok:
@@ -43,7 +55,7 @@ def settings_of(voice: object) -> Settings:
     speak: tuple[str, ...] = ()
     if command.strip():
         try:
-            speak = tuple(shlex.split(command))
+            speak = split_command(command)
         except ValueError:
             raise VoiceSettingsError("[voice] speak_command has a quote that is not closed.") from None
         if not any("{out}" in part for part in speak):

@@ -181,6 +181,7 @@ def test_the_program_is_run_at_a_low_priority_with_the_sentence_on_its_input_and
         Path(argv[-1]).write_bytes(b"RIFF\0\0\0\0WAVE" + bytes(2000))
         return SimpleNamespace(returncode=0, stderr=b"")
 
+    monkeypatch.setattr(speaker_module, "WINDOWS", False)
     monkeypatch.setattr(speaker_module.shutil, "which", lambda name: f"/usr/bin/{name}" if name in ("nice", "piper") else None)
     voice = Speaker(settings(speak=("piper", "--model", "/m/en.onnx", "--output_file", "{out}"), speak_timeout=44), tmp_path, run=run)
     made = voice.make_now(GLACIER, 0, "abc")
@@ -188,7 +189,25 @@ def test_the_program_is_run_at_a_low_priority_with_the_sentence_on_its_input_and
     assert seen["argv"] == ["nice", "-n", NICE, "piper", "--model", "/m/en.onnx", "--output_file", part] and NICE == "10"
     assert seen["kwargs"]["input"] == sentence(GLACIER, 0).encode("utf-8")
     assert seen["kwargs"]["timeout"] == 44 and seen["kwargs"]["check"] is False and seen["kwargs"]["capture_output"] is True
+    assert "creationflags" not in seen["kwargs"], "(a Windows thing)"
     assert made["ok"] is True and made["id"] == "abc" and made["bytes"] == 12 + 2000 and (tmp_path / "abc.wav").is_file() and not (tmp_path / "abc.part.wav").exists()
+
+
+def test_on_windows_the_program_has_a_low_priority_and_no_window_and_nice_is_not_used(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict = {}
+
+    def run(argv, **kwargs):
+        seen.update(argv=argv, kwargs=kwargs)
+        Path(argv[-1]).write_bytes(b"RIFF\0\0\0\0WAVE" + bytes(2000))
+        return SimpleNamespace(returncode=0, stderr=b"")
+
+    monkeypatch.setattr(speaker_module, "WINDOWS", True)
+    monkeypatch.setattr(speaker_module, "NO_WINDOW", 0x08000000)
+    monkeypatch.setattr(speaker_module, "BELOW_NORMAL", 0x00004000)
+    monkeypatch.setattr(speaker_module.shutil, "which", lambda name: f"C:/Git/usr/bin/{name}.exe" if name in ("nice", "piper") else None)  # (Git for Windows has put a `nice` on the path)
+    Speaker(settings(speak=("piper", "{out}")), tmp_path, run=run).make_now(GLACIER, 0, "abc")
+    assert seen["argv"] == ["piper", str(tmp_path / "abc.part.wav")], "nice would start the program as a child and leave it running when it is stopped"
+    assert seen["kwargs"]["creationflags"] == 0x08004000
 
 
 def test_without_nice_the_program_is_run_as_it_is(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -199,6 +218,7 @@ def test_without_nice_the_program_is_run_as_it_is(tmp_path: Path, monkeypatch: p
         Path(argv[-1]).write_bytes(b"RIFF\0\0\0\0WAVE" + bytes(2000))
         return SimpleNamespace(returncode=0, stderr=b"")
 
+    monkeypatch.setattr(speaker_module, "WINDOWS", False)
     monkeypatch.setattr(speaker_module.shutil, "which", lambda name: "/usr/bin/piper" if name == "piper" else None)
     Speaker(settings(speak=("piper", "{out}")), tmp_path, run=run).make_now(GLACIER, 0, "abc")
     assert seen["argv"] == ["piper", str(tmp_path / "abc.part.wav")]
@@ -498,7 +518,7 @@ def test_the_folder_is_kept_to_its_size_as_clips_are_made(make, monkeypatch: pyt
     monkeypatch.setenv("FAKE_SPEAK_SECONDS", "6")  # (96 000 bytes each: eleven of them are more than a megabyte)
     voice = make(settings(cache_mb=1))
     clips = [voice.prepare(Facts.of(f"Song {n}", "Artist"), seed=n)["id"] for n in range(14)]
-    until(lambda: all((voice.info(c) or {}).get("state") in ("ready", None) for c in clips) and not voice._jobs and (voice.dir / f"{clips[-1]}.json").is_file())
+    until(lambda: all((voice.info(c) or {}).get("state") in ("ready", None) for c in clips) and not voice._jobs and (voice.dir / f"{clips[-1]}.json").is_file(), 90)  # (fourteen programs, one after the other: a slow machine takes its time)
     wavs = list(voice.dir.glob("*.wav"))
     assert 1 <= len(wavs) < 14 and sum(w.stat().st_size for w in wavs) <= 1024 * 1024
     assert (voice.dir / f"{clips[-1]}.wav").is_file(), "the newest is the one that stays"

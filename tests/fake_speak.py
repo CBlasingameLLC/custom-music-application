@@ -12,10 +12,17 @@ tone lasts FAKE_SPEAK_SECONDS, when that is set, whatever was said):
 
 import math
 import os
+import shlex
 import struct
+import subprocess
 import sys
 import time
 import wave
+
+
+def command_line(*words: str) -> str:
+    """The words as a `speak_command` that this system reads back as the same words: a path with spaces in quotes, and (on Windows) its backslashes as they are."""
+    return subprocess.list2cmdline(list(words)) if os.name == "nt" else shlex.join(words)
 
 
 def main(argv: list[str]) -> int:

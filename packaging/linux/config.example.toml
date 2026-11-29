@@ -55,7 +55,7 @@ max_waiting = 3                     # how many songs each guest may have waiting
 # computer and kept (see "The DJ's voice" in packaging/linux/README.md). Off until `speak_command` says which program makes the sound: it reads the
 # sentence on its standard input and writes a WAV file to {out}. Piper is one (a small, fast voice for a Raspberry Pi 5). Nothing is sent anywhere.
 [voice]
-speak_command = ""                  # for example "/opt/piper/piper --model /opt/piper/en_US-lessac-medium.onnx --output_file {out}"; "" is no voice
+speak_command = ""                  # for example "/opt/piper/piper --model /opt/piper/en_US-lessac-medium.onnx --output_file {out}"; "" is no voice (a path with spaces goes in quotes)
 # A small model may put the same facts in other words (llama.cpp's `llama-server` with a model of 1.5 billion parameters or less is what a Raspberry Pi 5
 # with 8 GB can run). Whatever it says is checked: anything that is not in the facts (a number, a name, a place) is thrown away, and the DJ's own sentence
 # is said. Leave the address empty for no model.

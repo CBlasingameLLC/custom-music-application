@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,8 +14,10 @@ from typer.testing import CliRunner
 from musictoolkit import server as server_ops
 from musictoolkit.cli import app as cli_app
 from musictoolkit.config import Config, VoiceConfig, load_config, save_config
-from musictoolkit.voice.settings import OFF, VoiceSettingsError, settings_of
+from musictoolkit.voice import settings as voice_settings
+from musictoolkit.voice.settings import OFF, VoiceSettingsError, settings_of, split_command
 from tests.conftest import build_web
+from tests.fake_speak import command_line
 
 FAKE = Path(__file__).parent / "fake_speak.py"
 
@@ -72,6 +75,25 @@ def test_no_command_is_no_voice_and_the_numbers_are_the_usual_ones() -> None:
     assert found.enabled is False and found.speak == ()
     assert found == OFF
     assert settings_of(object()) == OFF, "a server with no voice section at all has none"
+
+
+def test_on_a_system_where_a_backslash_is_part_of_a_path_a_command_keeps_its_backslashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    command = r'C:\Program Files\Piper\piper.exe -m "C:\My Voices\en us.onnx" --output_file {out} --length-scale 1.1'
+    assert split_command(command, windows=True) == (r"C:\Program", r"Files\Piper\piper.exe", "-m", r"C:\My Voices\en us.onnx", "--output_file", "{out}", "--length-scale", "1.1")
+    quoted = r'"C:\Program Files\Piper\piper.exe" -m "C:\My Voices\en us.onnx" -f {out}'
+    assert split_command(quoted, windows=True) == (r"C:\Program Files\Piper\piper.exe", "-m", r"C:\My Voices\en us.onnx", "-f", "{out}")
+    assert split_command(r"C:/Piper/piper.exe --out={out} 'a b'", windows=True) == ("C:/Piper/piper.exe", "--out={out}", "a b")
+    monkeypatch.setattr(voice_settings, "WINDOWS", True)
+    assert settings_of(voice(speak_command=quoted)).speak == (r"C:\Program Files\Piper\piper.exe", "-m", r"C:\My Voices\en us.onnx", "-f", "{out}")
+    with pytest.raises(VoiceSettingsError, match=r"^\[voice\] speak_command has a quote that is not closed\.$"):
+        settings_of(voice(speak_command='"C:\\Piper\\piper.exe -f {out}'))
+
+
+def test_on_a_system_where_a_backslash_escapes_it_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert split_command(r"piper -m a\ b.onnx -f {out}", windows=False) == ("piper", "-m", "a b.onnx", "-f", "{out}")
+    monkeypatch.setattr(voice_settings, "WINDOWS", False)
+    assert settings_of(voice(speak_command=r"piper -m a\ b.onnx -f {out}")).speak == ("piper", "-m", "a b.onnx", "-f", "{out}")
+    assert split_command("piper -m 'a b.onnx' -f {out}") == ("piper", "-m", "a b.onnx", "-f", "{out}")
 
 
 @pytest.mark.parametrize("blank", ["", " ", "   ", "\t", "\n", " \t\n "])
@@ -185,7 +207,7 @@ def test_serve_starts_with_no_voice_and_with_one_and_makes_a_voice_only_for_the_
     assert result.exit_code == 0, result.output
     assert not_listening["app"].state.ctx.voice is None, "no command, no voice"
     not_listening.update(run=None, app=None)
-    command = f'speak_command = "{sys.executable} {FAKE} {{out}}"\nevery = 2'
+    command = f"speak_command = {json.dumps(command_line(sys.executable, str(FAKE), '{out}'))}\nevery = 2"
     result = CliRunner().invoke(cli_app, ["--config", str(config_with(tmp_path, command)), "serve", "--host", "127.0.0.1"])
     assert result.exit_code == 0, result.output
     speaker = not_listening["app"].state.ctx.voice

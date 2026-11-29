@@ -22,6 +22,7 @@ from musictoolkit.voice.words import OPENINGS, Facts, sentence
 from musictoolkit.web.app import create_app
 from tests.conftest import build_music_dir
 from tests.e2e.conftest import PHONE, TOKEN, add_library, api, play, signed_in_page, wait_until
+from tests.fake_speak import command_line
 
 expect.set_options(timeout=15_000)
 FAKE = Path(__file__).resolve().parents[1] / "fake_speak.py"
@@ -39,7 +40,7 @@ def serve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str = "ok"):
     config = Config()
     config.database.path = str(tmp_path / "data" / "library.db")
     config.logging.dir = str(tmp_path / "logs")
-    config.voice.speak_command = f"{sys.executable} {FAKE} {{out}} {mode}"
+    config.voice.speak_command = command_line(sys.executable, str(FAKE), "{out}", mode)
     app = create_app(db_path=Path(config.database.path), config_path=tmp_path / "config.toml", config=config, token=TOKEN)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)

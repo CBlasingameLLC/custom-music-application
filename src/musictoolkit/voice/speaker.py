@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import queue
 import shutil
 import subprocess
@@ -30,7 +31,9 @@ logger = logging.getLogger("musictoolkit")
 NICE = "10"  # how much of the processor's attention the voice program gives way: the songs that are streaming come first
 RETRY_AFTER = 60.0  # seconds before a clip that could not be made is tried again
 MIN_BYTES = 1024  # a WAV file that is smaller than this holds no speech
+WINDOWS = os.name == "nt"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # (Windows: no console window for the voice program)
+BELOW_NORMAL = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)  # (Windows: the same low priority that `nice` gives elsewhere; `nice` itself, where Git has put one, would start the program as a child and leave it behind when it is stopped)
 
 
 class VoiceError(Exception):
@@ -196,9 +199,9 @@ class Speaker:
         if not (shutil.which(program) or Path(program).is_file()):
             raise VoiceError(f"The voice program was not found: {program}")  # (said here: `nice` would say it in its own words, and with a status of 127)
         argv = [part.replace("{out}", str(target)) for part in self.settings.speak]
-        if shutil.which("nice"):
+        if not WINDOWS and shutil.which("nice"):
             argv = ["nice", "-n", NICE, *argv]
-        options: dict[str, Any] = {"creationflags": NO_WINDOW} if NO_WINDOW else {}
+        options: dict[str, Any] = {"creationflags": NO_WINDOW | BELOW_NORMAL} if WINDOWS else {}
         began = self._clock()
         try:
             done = self._run(argv, input=text.encode("utf-8"), capture_output=True, timeout=self.settings.speak_timeout, check=False, **options)
