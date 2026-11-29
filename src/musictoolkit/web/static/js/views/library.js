@@ -62,6 +62,18 @@ function greeting() {
   return hour < 5 ? 'Late night listening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+/** In the row of things to start on Home: the whole library, shuffled. */
+function ShuffleTile({ songs }) {
+  return html`<div class="launch shuffle-strip">
+    <span class="launch-icon" aria-hidden="true"><${Icon} name="shuffle" size=${20} /></span>
+    <div class="launch-text">
+      <p class="launch-title">Shuffle</p>
+      <p class="launch-sub" id="shuffle-strip-sub">All ${fmt.plural(songs, 'song')}</p>
+    </div>
+    <button type="button" class="launch-go" aria-label="Shuffle everything" aria-describedby="shuffle-strip-sub" title="Shuffle everything" onClick=${() => playMatching({ sort: 'artist' }, 0, { shuffle: true, source: 'Library' })}><${Icon} name="play" size=${16} /></button>
+  </div>`;
+}
+
 export function HomeView() {
   const rev = useLibraryRev();
   const { data, loading, error } = useAsync(() => api('/home'), [rev]);
@@ -73,11 +85,12 @@ export function HomeView() {
 
   const playTrackFrom = (list, source) => (track) => playQueue(list, list.findIndex((t) => t.id === track.id), { source });
   return html`
-    <${PageHeader} title=${greeting()} subtitle="${fmt.plural(data.totals.tracks, 'song')} · ${fmt.plural(data.totals.plays, 'play')} logged" >
-      <${Button} icon="shuffle" onClick=${() => playMatching({ sort: 'artist' }, 0, { shuffle: true, source: 'Library' })}>Shuffle everything<//>
-    <//>
-    <${DjStrip} />
-    <${JamStrip} />
+    <${PageHeader} title=${greeting()} subtitle="${fmt.plural(data.totals.tracks, 'song')} · ${fmt.plural(data.totals.plays, 'play')} logged" />
+    <div class="launch-row">
+      <${DjStrip} />
+      <${ShuffleTile} songs=${data.totals.tracks} />
+      <${JamStrip} />
+    </div>
     <${ContinueShelf} items=${going?.items} />
     ${data.recent.length > 0 && html`<${Shelf} title="Jump back in" to="/recent">
       ${data.recent.map((t) => html`<${TrackCard} key=${t.id} track=${t} onPlay=${playTrackFrom(data.recent, 'Recently played')} />`)}<//>`}

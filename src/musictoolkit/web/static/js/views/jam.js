@@ -141,18 +141,20 @@ export function JamView() {
     ${view ? html`<${Running} view=${view} />` : html`<${Starter} />`}`;
 }
 
-/** On Home: a Jam is one tap away, and while one runs it says so. */
+/** On Home, in the row of things to start: a Jam is one tap away, and while one runs the tile says so. */
 export function JamStrip() {
   const { available, view } = useStore(jam);
   useEffect(() => { if (available === null) loadJam(); }, []);
   if (!available) return null;
-  return html`<section class="dj-strip jam-strip" aria-labelledby="jam-strip-title">
-    <span class="dj-art" aria-hidden="true"><${Icon} name="users" size=${26} /></span>
-    <div class="dj-body">
-      <h2 id="jam-strip-title">Jam</h2>
-      <p class="subtle">${view ? `${view.name} is running: ${fmt.plural(view.guests.length, 'guest')}${view.waiting ? `, ${fmt.plural(view.waiting, 'song')} waiting` : ''}.` : 'Let the passengers add songs from their own phones.'}</p>
+  const guests = view ? view.guests.length : 0;
+  const running = view && `Running · ${guests ? fmt.plural(guests, 'guest') : 'no guests yet'}${view.waiting ? ` · ${fmt.plural(view.waiting, 'song')} waiting` : ''}`;
+  return html`<section class="launch jam-strip ${view ? 'on' : ''}" aria-labelledby="jam-strip-title">
+    <span class="launch-icon" aria-hidden="true"><${Icon} name="users" size=${20} /></span>
+    <div class="launch-text">
+      <h2 class="launch-title" id="jam-strip-title">Jam</h2>
+      <p class="launch-sub" id="jam-strip-sub">${view ? html`<span class="live" aria-hidden="true"></span>${running}` : 'Passengers add songs'}</p>
     </div>
-    <div class="dj-actions"><a class="btn ${view ? '' : 'primary'}" href=${href('/jam')}><${Icon} name=${view ? 'users' : 'play'} size=${17} /><span>${view ? 'Open the Jam' : 'Start a Jam'}</span></a></div>
+    <a class="launch-go" href=${href('/jam')} aria-label=${view ? 'Open the Jam' : 'Start a Jam'} aria-describedby="jam-strip-sub" title=${view ? 'Open the Jam' : 'Start a Jam: let the passengers add songs from their own phones'}><${Icon} name="chevron-right" size=${18} /></a>
   </section>`;
 }
 
