@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.19.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.20.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -162,7 +162,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.19.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.20.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -269,6 +269,115 @@ What to know:
   can find it; that was not measured here.
 - **A Jam is in memory**: it does not survive a restart of the server.
 - Settings are in `[jam]` of `config.toml` (`enabled`, `port`, `funnel_port`, `tailscale`, `hours`, `max_guests`, `max_waiting`); `config.example.toml` explains each.
+
+## The DJ's voice (0.20.0)
+
+With a voice, the DJ says a few words before one song in four, as a clip of its own in the queue, right before the song: *Up next: Glacier, by Aurora Vale. You played it 41 times in
+2023 and not since March.* The sentence is built from what the DJ counted (the title and artist are read from the library, and the reason is the one shown under the song). The
+sound is made on this computer by a program that you install once; nothing is sent anywhere. It is off until `speak_command` says which program, and each device then switches it on
+in *Settings, DJ voice*.
+
+**What it asks of a Raspberry Pi 5 with 8 GB.** The voice program runs only while a clip is being made (one at a time, at a low priority: `nice -n 10`), so it is a few seconds of one
+core every few songs, and a few hundred megabytes while it runs. A small model is optional and is the heavy part: a 4-bit model of 1.5 billion parameters is about a gigabyte on
+disk and one to two gigabytes in memory while its server runs, and a Pi's processor answers in seconds, not milliseconds; a model of 3 billion parameters or more is too slow to be
+worth it here (it has to answer within `model_timeout`, or the DJ says its own sentence). These are sizes and expectations, not measurements made on a Pi 5: *Try it now* in
+Settings says how long each part took on yours.
+
+### 1. The voice program (Piper)
+
+[Piper](https://github.com/OHF-Voice/piper1-gpl) turns text into speech on the processor, with no account (it is a separate program with its own license, GPL-3.0: the app only runs
+it). The app gives it the sentence on its **standard input**, as one line, and the name of the WAV file it has to write. Do not install it under `/home` (the service cannot see
+`/home`: `ProtectHome=yes`).
+
+```bash
+sudo mkdir -p /opt/piper && sudo chown $USER /opt/piper && cd /opt/piper
+python3 -m venv venv && venv/bin/pip install piper-tts                       # the program
+venv/bin/python -m piper.download_voices en_US-lessac-medium                  # a voice: two files, en_US-lessac-medium.onnx and .onnx.json, in this folder
+echo 'Up next: a test.' | venv/bin/python -m piper -m /opt/piper/en_US-lessac-medium.onnx -f /tmp/test.wav    # reads the text on its input, writes the file
+sudo chmod -R a+rX /opt/piper                                                 # the service's user has to be able to read it
+```
+
+(The flags are the ones in Piper's own command-line page: `-m` the voice, `-f` the file to write, `--length-scale` for slower or faster speech and `--volume` (1.0 is as it comes: a voice that
+sounds louder than your songs can be given `--volume 0.7`; songs are levelled by ReplayGain, a clip is not). If `pip` has no build for your
+Python on the Pi, the project's releases also have a program for a 64-bit Raspberry Pi 4, `piper_arm64.tar.gz`, which expects the text on its standard input in the same way; it
+was not tried here.) Then, in `config.toml`:
+
+```toml
+[voice]
+speak_command = "/opt/piper/venv/bin/python -m piper -m /opt/piper/en_US-lessac-medium.onnx -f {out}"
+```
+
+`{out}` is where the app says the file goes: it must be in the command (the server does not start without it). Restart the service, open *Settings, DJ voice*, press **Try it now**:
+it makes a clip of a made-up song, plays it, and says how long the voice took for how long a clip. Then switch on *Let the DJ speak on this device*, and start the DJ from Home:
+the words come before the fourth song it adds, then the eighth, and so on (`every`), a few seconds after they are added.
+
+### 2. Optional: a small model that puts the facts in other words
+
+Without a model the DJ says its own sentence, the same each time but for how it begins. A model on this computer can say the same facts differently. **Whatever it says is read before
+anybody hears it**, and is thrown away, and the DJ's own sentence said, if it has a number that is not in the facts (in digits or in words), a name or a place that is not in them,
+a character that is not a letter, a digit or ordinary punctuation, an address, if it does not say which song, or if it is too short or too long. A model that is not running, is slow or
+answers nonsense costs nothing. What the check cannot do is tell a wrong use of right words (*this week* for *in 2023*): that is why the model is off unless you set it up.
+*Try it now* shows the sentence that was said and, if the model's was thrown away, why.
+
+[llama.cpp](https://github.com/ggml-org/llama.cpp)'s server answers the chat requests the app sends (`/v1/chat/completions`, and `/health` for the check in Settings). Build it, or
+take a build of it for Linux ARM64, and get a model in its `.gguf` form that is small and has a chat template (an "instruct" model of 1.5 billion parameters or less, for example
+Qwen2.5-1.5B-Instruct at 4 bits, from Hugging Face). Run it on this computer only, with a small context (the question is a few lines), as a service of its own so that it can be
+stopped on its own:
+
+```ini
+# /etc/systemd/system/llama-server.service
+[Unit]
+Description=A small model for the DJ's words
+After=network.target
+
+[Service]
+User=mtk
+Group=mtk
+Nice=10
+MemoryMax=2500M
+ExecStart=/opt/llama.cpp/build/bin/llama-server -m /opt/models/qwen2.5-1.5b-instruct-q4_k_m.gguf --host 127.0.0.1 --port 8081 -c 1024 -t 3 --no-webui
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```toml
+[voice]
+model_url = "http://127.0.0.1:8081/v1/chat/completions"
+model_name = ""                 # the name the server expects: "" if it takes any (llama.cpp's does)
+model_timeout = 20              # seconds it has before the DJ says its own sentence
+```
+
+The server needs a minute to read the model in; until then `/health` says 503 and Settings says *still loading the model*. Keep `-t` below the number of cores (this gives the music the
+rest), and keep the address on `127.0.0.1`: the title, the artist and the reason go to whatever is at `model_url`, so point it at another computer only if you mean to.
+
+### The settings (`[voice]`)
+
+| Setting | Default | What it is |
+|---|---|---|
+| `speak_command` | `""` (no voice) | The program that makes the sound, and its arguments, written as in a shell (a path with spaces in quotes). It reads the sentence on its standard input and writes a WAV file to `{out}` |
+| `model_url` | `""` (no model) | The chat address of a small model's server, `http://` or `https://` |
+| `model_name` | `""` | The `model` the server expects in the request ("" if it takes any) |
+| `model_timeout` | `20` | Seconds the model has, 1 to 120 |
+| `speak_timeout` | `60` | Seconds the voice program has for a clip, 5 to 300 |
+| `every` | `4` | A word before every this many of the songs the DJ adds, 1 to 50 |
+| `cache_mb` | `64` | Room for the clips (`cache/voice` in the data folder; the oldest are thrown away), 1 to 2048 |
+
+Nothing over HTTP can read or change them: `speak_command` names a program that is run. A wrong value stops `mtk serve` from starting and the message says which and how it should be.
+
+What to know:
+
+- **The switch is per device** (it is kept in that browser): the phone in the car can have the DJ speak and the computer not.
+- **A clip that is not ready in time is not played**, and the music never waits for it. They are asked for as the songs are added, so they are ready long before their turn unless
+  the voice or the model is very slow.
+- **A clip is said only before the song it is about.** If that song was taken out, or the queue was shuffled or moved, the clip is passed over. *Previous* skips it, the count of songs in the
+  queue does not include it, and it is not a listen (nothing goes into your history).
+- **Songs put in the queue while the DJ speaks** (what a guest of a Jam asks for, or *Play next*) go after the song it is speaking of, never between the words and that song; and a Jam's
+  guests are shown that song as the one that is playing for those seconds, not that nothing is.
+- **A reload keeps the queue but not the words** (they were about a moment). The clips themselves stay in `cache/voice`, so a song that comes round again with the same reason is not made again.
+- **Not verified:** a real Piper voice and a real model on a Pi 5 (the speeds above are what the stand-ins cannot say), and an iPhone playing a clip with the screen off (it is the same
+  audio element and the same way of going on to the next item as for a song; whether *Try it now* starts playing by itself on an iPhone depends on its rules, and it has the usual play button).
 
 ## On the phone and on the Mac
 
@@ -426,6 +535,15 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 | A song with a **No audio** mark | The file is only tags (an MP3 with no audio frames, or an empty file): nothing to play. It is left out of queues, mixes and what is copied to a device. Filter on "Has tags but no audio" to list them; the scan counts them apart from errors |
 | `Could not read the audio in ...` in the log | The file has more than tags but its audio could not be read (damage). One line, no traceback; the song stays in the library |
 | `Cannot start the server: it would listen on 0.0.0.0 ... allowed_hosts is empty` | Listening beyond this computer needs the names; see Configure |
+| Settings, DJ voice says **The voice program was not found: ...** | The path in `speak_command` is wrong, or the service cannot see it (it is under `/home`, which the service cannot read, or its folder is not readable by `mtk`). Give the whole path and put the program under `/opt` |
+| ... **The voice program failed: ...** | The first line the program wrote to its error output. Run the same command as the service's user to see all of it: `echo 'Up next: a test.' \| sudo -u mtk /opt/piper/venv/bin/python -m piper -m /opt/piper/en_US-lessac-medium.onnx -f /tmp/test.wav` |
+| ... **The voice program did not write a WAV file with speech in it** | The program ran and wrote nothing to `{out}`, or wrote something that is not a WAV file. `{out}` has to be where the program takes the name of the file to write (Piper: `-f {out}`) |
+| ... **The voice program took more than N seconds** | It is slower than `speak_timeout` (a first run reads the voice in). Raise `speak_timeout`, or take a voice of a lower size (`low`) |
+| ... **The small model did not answer** | `llama-server` is not running (`systemctl status llama-server`), or the address in `model_url` is wrong. Empty `model_url` to go without it |
+| ... **still loading the model (503)** | The model's server is reading the model in (a minute or so on a Pi). Look again |
+| *Try it now* says **the model's answer was not used: ...** | The check threw the model's sentence away for the reason given, and the DJ said its own. A small model does this now and then; if it does it every time, try another model, or empty `model_url` |
+| The DJ says nothing | Check, in order: *Settings, DJ voice* shows the program as installed and *Let the DJ speak on this device* is on; the DJ is on; the words come before every `every`th song it adds, so after the fourth (and the first ones take a few seconds to be made); `journalctl -u musictoolkit \| grep "DJ's voice"` says why a clip could not be made |
+| `Cannot start the server: [voice] ...` | The setting is of the wrong kind; the message says which and how it should be written (a `speak_command` without `{out}`, a `model_url` that does not start with `http://`, a number out of range) |
 | Settings says *This server cannot convert songs* | No ffmpeg (`sudo apt install ffmpeg`, then restart the service), or an ffmpeg without the MP3 encoder (`ffmpeg -encoders \| grep mp3lame` finds nothing: install the one of the system, not a static build without it), or `ffmpeg` in `config.toml` names a file that is not there. Songs are sent as they are stored meanwhile |
 | A quality is chosen and the songs are still big | The song is within 10% of it already, or the phone is Wi-Fi at "original", or Settings says the server cannot convert. `journalctl -u musictoolkit \| grep "sent as it is"` says why a song was not converted |
 | A song at a low quality takes several seconds to start | The first time: it is being made (Safari waits for the whole song; other browsers and apps start at once). The second time it is a file. A Pi that is busy with a scan is slower: `transcode_jobs = 1` |

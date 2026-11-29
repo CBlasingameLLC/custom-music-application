@@ -16,7 +16,7 @@
 // See items.js. Only songs are joined to each other ahead of time and counted in the listening history.
 import { api, createStore, IOS } from './lib.js';
 import { ui } from './state.js';
-import { SPEEDS, describe, isEpisode, isStation, isTrack, itemKey, kindOf, sameItem, streamUrl, artSrc } from './items.js';
+import { SPEEDS, describe, isEpisode, isStation, isTrack, isVoice, itemKey, kindOf, sameItem, streamUrl, artSrc } from './items.js';
 import { GAPLESS_BLEND, MAX_CROSSFADE, blendSeconds, equalPowerCurves, itemAt, planNext, shuffledOrder } from './transitions.js';
 
 const STORAGE_KEY = 'mtk.player.v1';
@@ -309,7 +309,9 @@ export async function restoreQueue() {
     });
     const order = (saved.order || []).filter((i) => newIndex.has(i)).map((i) => newIndex.get(i));
     if (!kept.length || !order.length) return;
-    const pos = Math.min(Math.max(saved.pos ?? 0, 0), order.length - 1);
+    // (the place is counted over what came back: whatever was not a song, or was taken off the disk, before it no longer takes a place)
+    const before = (saved.order || []).slice(0, Math.max(saved.pos ?? 0, 0)).filter((i) => newIndex.has(i)).length;
+    const pos = Math.min(before, order.length - 1);
     player.set({ items: kept, order, pos });
     const track = kept[order[pos]];
     const deck = active;
@@ -638,6 +640,13 @@ export function playQueue(allTracks, startIndex = 0, { shuffle, source = '', dj 
   return loadCurrent(true);
 }
 
+/** Where in the playing order new items may go: not between the DJ's few words and the song they are about (they would be said before another song). `at` is where they would go. */
+function notBetweenWords(s, order, at) {
+  const words = s.items[order[at - 1]];
+  const song = s.items[order[at]];
+  return words && isVoice(words) && song && isTrack(song) && song.id === words.before ? at + 1 : at;
+}
+
 export function addToQueue(all, { next = false } = {}) {
   const tracks = withSound(all);
   if (!tracks.length) return;
@@ -649,7 +658,7 @@ export function addToQueue(all, { next = false } = {}) {
   const base = s.items.length;
   const added = tracks.map((_, i) => base + i);
   const order = s.order.slice();
-  if (next) order.splice(s.pos + 1, 0, ...added);
+  if (next) order.splice(notBetweenWords(s, order, s.pos + 1), 0, ...added);
   else order.push(...added);
   player.set({ items: [...s.items, ...tracks], order });
 }
@@ -666,7 +675,7 @@ export function insertAfter(all, orderPos) {
   }
   const base = s.items.length;
   const order = s.order.slice();
-  order.splice(Math.min(Math.max(orderPos, s.pos) + 1, order.length), 0, ...tracks.map((_, i) => base + i));
+  order.splice(notBetweenWords(s, order, Math.min(Math.max(orderPos, s.pos) + 1, order.length)), 0, ...tracks.map((_, i) => base + i));
   player.set({ items: [...s.items, ...tracks], order });
 }
 
@@ -767,6 +776,23 @@ export function pause() {
   }
 }
 
+/** The DJ's few words are about the song that follows them: if it is not the next one (it was taken out, or the queue was shuffled or moved since) they are passed over, never said before another song. */
+function introduces(s, plan) {
+  const order = plan.order || s.order;
+  const clip = s.items[order[plan.pos]];
+  const following = s.items[order[plan.pos + 1]];
+  return Boolean(following) && isTrack(following) && following.id === clip.before;
+}
+
+/** What comes next, leaving out words that are not about the song that follows. */
+function planPlayable(s) {
+  let plan = planNext(s);
+  for (let guard = s.order.length; plan && guard > 0 && isVoice(itemAt(s, plan)) && !introduces(s, plan); guard -= 1) {
+    plan = planNext({ ...s, pos: plan.pos, ...(plan.order ? { order: plan.order } : {}) });
+  }
+  return plan;
+}
+
 function advance(fromEnd) {
   const s = player.get();
   if (s.repeat === 'one' && fromEnd && !isStation(current(s))) {
@@ -774,7 +800,7 @@ function advance(fromEnd) {
     startListen(current(s));
     return play();
   }
-  const plan = planNext(s);
+  const plan = planPlayable(s);
   if (plan) {
     player.set({ pos: plan.pos, ...(plan.order ? { order: plan.order } : {}) });
     return loadCurrent(true);
@@ -800,8 +826,10 @@ export function previous() {
     seek(0);
     return;
   }
-  if (s.pos > 0) {
-    player.set({ pos: s.pos - 1 });
+  let back = s.pos - 1;
+  if (back >= 0 && isVoice(s.items[s.order[back]])) back -= 1; // (the DJ's few words are not gone back to)
+  if (back >= 0) {
+    player.set({ pos: back });
     return loadCurrent(true);
   }
   if (s.repeat === 'all' && s.order.length > 1) {

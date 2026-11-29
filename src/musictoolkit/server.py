@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from musictoolkit import backup, transcode
 from musictoolkit.jam.settings import JamSettingsError, Settings as JamSettings, settings_of as jam_settings_of
+from musictoolkit.voice.settings import Settings as VoiceSettings, VoiceSettingsError, settings_of as voice_settings_of
 from musictoolkit.web.hosts import clean_names
 from musictoolkit.web.tailnet import clean_logins
 
@@ -73,6 +74,14 @@ def jam_settings(jam: object, server_port: int) -> JamSettings:
     if found.enabled and found.port == server_port:
         raise ServeError(f"[jam] port is {found.port}, which is the port of the app itself ([server] port): the guests' page needs a port of its own.")
     return found
+
+
+def voice_settings(voice: object) -> VoiceSettings:
+    """The settings for the DJ's voice, checked: a wrong one is said, and the server does not start with it."""
+    try:
+        return voice_settings_of(voice)
+    except VoiceSettingsError as error:
+        raise ServeError(str(error)) from None
 
 
 def tailscale_logins(bind: str, entries: object) -> list[str]:

@@ -4,7 +4,7 @@
 // guests asked for that are not in the queue yet. Those go into the queue after the song that is playing and after the guests' songs that are already there, so that the guests' songs
 // come in the order they were asked for and before the rest of what is waiting. A skip that the guests voted for is done here (it is not counted as the host's own skip).
 import { createStore } from './lib.js';
-import { isTrack } from './items.js';
+import { isTrack, isVoice } from './items.js';
 import { current, insertAfter, keepGuestSongs, next, player } from './player.js';
 import { toast } from './state.js';
 
@@ -34,9 +34,17 @@ let syncing = false;
 
 /** What the server is told: the song that is playing and the ones after it (only songs: a guest cannot add to a podcast). */
 export function nowPlaying(state = player.get()) {
-  const item = current(state);
+  let at = state.pos;
+  let item = current(state);
+  // While the DJ speaks, the guests are shown the song that it is speaking of (it is about to start): "no song is playing" for those seconds would only confuse them.
+  const following = state.items[state.order[at + 1]];
+  const speaking = Boolean(item) && isVoice(item) && Boolean(following) && isTrack(following) && following.id === item.before;
+  if (speaking) {
+    at += 1;
+    item = following;
+  }
   const upcoming = state.order
-    .slice(state.pos + 1)
+    .slice(at + 1)
     .map((i) => state.items[i])
     .filter(isTrack)
     .slice(0, UPCOMING)
@@ -48,8 +56,8 @@ export function nowPlaying(state = player.get()) {
     title: item.title,
     artist: item.artist,
     album: item.album || '',
-    duration: Math.max(0, state.duration || item.duration || 0),
-    position: Math.max(0, state.position || 0),
+    duration: Math.max(0, (speaking ? 0 : state.duration) || item.duration || 0),
+    position: speaking ? 0 : Math.max(0, state.position || 0),
     playing: Boolean(state.playing),
     upcoming,
   };

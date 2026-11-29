@@ -54,6 +54,8 @@ from musictoolkit.jam.funnel import Tailscale
 from musictoolkit.jam.manager import JamManager
 from musictoolkit.jam.settings import settings_of as jam_settings_of
 from musictoolkit.jam.store import JamStore
+from musictoolkit.voice.settings import OFF as VOICE_OFF, VoiceSettingsError, settings_of as voice_settings_of
+from musictoolkit.voice.speaker import Speaker
 from musictoolkit.web.context import AppContext
 from musictoolkit.web.routers import (
     convert,
@@ -81,6 +83,7 @@ from musictoolkit.web.routers import (
     stats,
     system,
     tags,
+    voice,
 )
 from musictoolkit.net.proxy import Slots
 from musictoolkit.radio.hub import RadioHub
@@ -107,7 +110,7 @@ CONTENT_SECURITY_POLICY = (
 
 ROUTERS = (
     system, library, playback, playlists, settings, manage, discover, history, devices, tags, enrich, organize, duplicates, missing,
-    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam,
+    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam, voice,
 )
 
 # GET routes that answer a HEAD request as well, so a monitor or a player can ask for headers only. Not these two: each opens a
@@ -181,6 +184,13 @@ def create_app(
     ctx.rescan = RescanSchedule(ctx, rescan_hours)
     ctx.backups = BackupSchedule(ctx)
     ctx.transcoder = _transcoder(ctx)
+    try:
+        voice_found = voice_settings_of(config.voice)
+    except VoiceSettingsError as error:  # (`mtk serve` has said so, and stopped, before it gets here; the desktop app starts with no voice and says it)
+        logger.warning("The DJ has no voice: %s", error)
+        voice_found = VOICE_OFF
+    if voice_found.enabled:
+        ctx.voice = Speaker(voice_found, ctx.data_dir / "cache" / "voice")
     if with_jam:
         found = jam_settings_of(config.jam)
         if found.enabled:
@@ -200,6 +210,8 @@ def create_app(
         ctx.backups.start()
         if ctx.jam is not None:  # (a Jam that the last run left published, if it stopped before it ended: turned off, without holding up the start)
             threading.Thread(target=ctx.jam.reconcile, name="jam-reconcile", daemon=True).start()
+        if ctx.voice is not None:
+            ctx.voice.prune()  # (clips that are over the size they may take)
         try:
             ctx.transcoder.prune()  # (half-made songs that a crash left, and a cache that is over its size)
         except OSError as error:
@@ -209,6 +221,8 @@ def create_app(
         finally:
             if ctx.jam is not None:
                 ctx.jam.shutdown()
+            if ctx.voice is not None:
+                ctx.voice.close()
             ctx.transcoder.close()
             ctx.backups.stop()
             ctx.rescan.stop()

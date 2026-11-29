@@ -941,6 +941,13 @@ progress.capacity { width: min(100%, 420px); height: 10px; accent-color: var(--a
 .test-result svg { flex: none; margin-top: 2px; }
 .test-result.ok { color: var(--good); }
 .test-result.bad { color: var(--warn); }
+
+/* The DJ's voice: the words of a clip on Now Playing, and the try in Settings. */
+.np-meta .np-said { font-style: italic; color: var(--text-dim, var(--muted, inherit)); max-width: 46ch; }
+.voice-try { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.voice-try p { margin: 0; }
+.voice-try small { color: var(--muted, inherit); }
+.voice-try audio { width: 100%; max-width: 420px; }
 .status-line.rejected, .status-line.waiting { color: var(--warn); }
 .status-line.off { color: var(--text-dim); }
 

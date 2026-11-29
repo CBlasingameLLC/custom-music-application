@@ -12,6 +12,8 @@ import { installAdvice, openedAsApp, signInAdvice } from '../install.js';
 import { savedKey, signOutHere } from '../remember.js';
 import { jam } from '../jam.js';
 import { JamSettings } from './jam.js';
+import { voice } from '../voice.js';
+import { VoiceSettings } from './voice.js';
 
 function Card({ icon, title, children, hint }) {
   return html`<section class="card-panel">
@@ -142,6 +144,15 @@ function DjCard() {
     <div class="row-actions">
       <${Button} icon="trash" disabled=${!data?.skips} onClick=${forget}>Forget the skips<//>
     </div>
+  <//>`;
+}
+
+/** The DJ's voice: shown where the DJ is (anywhere), and says in it whether this server has one. */
+function VoiceCard() {
+  const asked = useStore(voice, (s) => s.available != null);
+  if (!asked) return null;
+  return html`<${Card} icon="mic" title="DJ voice" hint="A few words before some of the songs the DJ chooses, said by a program on this server (nothing is sent anywhere). The sentence is built from what the DJ counted, such as the number of times you played the song; a small model on this server, if there is one, may put it in other words, and anything it adds that was not counted is thrown away and not said.">
+    <${VoiceSettings} />
   <//>`;
 }
 
@@ -664,6 +675,7 @@ export function SettingsView() {
       <${OnlineCard} settings=${settings} />
       <${ListenCard} settings=${settings} />
       <${DjCard} />
+      <${VoiceCard} />
       <${JamCard} />
       <${LayoutsCard} settings=${settings} />
       <${DiscsCard} settings=${settings} />

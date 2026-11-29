@@ -9,6 +9,7 @@ import { setStationFavorite } from './radio.js';
 import { installOpenFiles } from './openfiles.js';
 import './dj.js';
 import { loadJam } from './jam.js';
+import { loadVoice } from './voice.js';
 import { keepSignedIn } from './remember.js';
 import { MiniPlayer, MoreSheet, PlayerBar, QueueDrawer, Sidebar, TabBar, TopBar } from './views/shell.js';
 import { AlbumsView, AlbumView, ArtistsView, ArtistView, HomeView, SearchView, SongsView } from './views/library.js';
@@ -217,6 +218,7 @@ render(html`<${App} />`, root);
 startJobPolling();
 loadAbout().catch(() => {});
 loadJam(); // (whether this server can run a Jam, and whether one is running: it carries on if the page was opened again in the middle of one)
+loadVoice(); // (whether the DJ has a voice on this server)
 loadSettings().catch(() => {});
 loadFacets().catch(() => {});
 loadPlaylists().catch(() => {});

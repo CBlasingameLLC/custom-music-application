@@ -4,7 +4,7 @@ import { Icon } from '../icons.js';
 import { Button, Cover, Empty, IconButton, TabPanel, Tabs } from '../components.js';
 import { confirmDialog, promptText } from '../dialogs.js';
 import { clearQueue, current, EQ_BANDS, EQ_PRESETS, getAnalyser, jumpTo, MAX_CROSSFADE, moveInQueue, PLAIN, player, removeFromQueue, seek, setCrossfade, setEq, setGapless, setNormalize, setSleepTimer } from '../player.js';
-import { describe, isEpisode, isStation, isTrack, itemKey } from '../items.js';
+import { describe, isEpisode, isStation, isTrack, isVoice, itemKey } from '../items.js';
 import { enc, go, href, layout, loadPlaylists, notifyError, toast } from '../state.js';
 import { Heart, Seek, Transport } from './transport.js';
 import { DjSwitch, WhyLine } from './dj.js';
@@ -39,9 +39,10 @@ export function QueueList() {
     return html`<${Empty} icon="queue" title="The queue is empty">Play something, or add songs with “Add to queue”.<//>`;
   }
 
-  // Only songs can be saved as a playlist: stations and episodes are left out.
-  const songs = order.map((i) => items[i]).filter(isTrack);
-  const noun = songs.length === order.length ? 'song' : 'item';
+  // Only songs can be saved as a playlist: stations and episodes are left out. The DJ's few words are in the queue but are not counted: nobody queued them.
+  const counted = order.filter((i) => !isVoice(items[i]));
+  const songs = counted.map((i) => items[i]).filter(isTrack);
+  const noun = songs.length === counted.length ? 'song' : 'item';
 
   async function saveAsPlaylist() {
     const name = await promptText({ title: 'Save queue as playlist', label: 'Name', value: source ? source.replace(/^[^:]+: /, '') : '', confirm: 'Save' });
@@ -76,15 +77,15 @@ export function QueueList() {
     </div>`;
   };
 
-  const upcoming = order.length - pos - 1;
+  const upcoming = order.slice(pos + 1).filter((i) => !isVoice(items[i])).length;
   return html`<div class="queue">
     <div class="queue-head">
-      <span class="subtle">${source ? `Playing from ${source}` : 'Queue'} · ${fmt.plural(order.length, noun)}${upcoming > 0 ? `, ${upcoming} up next` : null}</span>
+      <span class="subtle">${source ? `Playing from ${source}` : 'Queue'} · ${fmt.plural(counted.length, noun)}${upcoming > 0 ? `, ${upcoming} up next` : null}</span>
       <${DjSwitch} />
       <${JamChip} />
       <span class="spacer"></span>
       ${songs.length > 0 && html`<button class="chip-btn" onClick=${saveAsPlaylist}><${Icon} name="plus" size=${14} /> Save as playlist</button>`}
-      <button class="chip-btn" onClick=${async () => (order.length < 5 || (await confirmDialog({ title: 'Clear the queue', message: `Remove all ${fmt.plural(order.length, noun)} from the queue?`, confirm: 'Clear', danger: true }))) && clearQueue()}><${Icon} name="trash" size=${14} /> Clear</button>
+      <button class="chip-btn" onClick=${async () => (counted.length < 5 || (await confirmDialog({ title: 'Clear the queue', message: `Remove all ${fmt.plural(counted.length, noun)} from the queue?`, confirm: 'Clear', danger: true }))) && clearQueue()}><${Icon} name="trash" size=${14} /> Clear</button>
     </div>
     <div class="queue-rows" ref=${rowsBox}>${order.map((_, i) => row(i))}</div>
   </div>`;
@@ -358,7 +359,9 @@ function NowPlayingMeta({ track, shown, liveTitle, phone }) {
       ? html`<p><a href=${href(`/artist/${enc(track.album_artist || track.artist)}`)}>${track.artist}</a> · <a href=${href(`/album/${track.album_key}`)}>${track.album}</a></p>`
       : isStation(track)
         ? html`<p><span class="live-badge">LIVE</span> <a href=${href('/radio')}>${liveTitle ? track.name : 'Live radio'}</a>${liveTitle || !track.country ? null : ` · ${track.country}`}</p>`
-        : html`<p><a href=${href(`/podcast/${track.podcast_id}`)}>${track.podcast_title}</a>${track.published_at ? ` · ${fmt.date(track.published_at)}` : ''}</p>`}
+        : isVoice(track)
+          ? html`<p class="np-said">${track.text}</p>`
+          : html`<p><a href=${href(`/podcast/${track.podcast_id}`)}>${track.podcast_title}</a>${track.published_at ? ` · ${fmt.date(track.published_at)}` : ''}</p>`}
     <${WhyLine} track=${track} />
     <${JamBy} track=${track} />
   </div>`;
