@@ -517,7 +517,7 @@ Every step after the copying is a button in the app, on a phone too: *Library to
    network instead, into `/srv/music/library/_new`. From Windows, through the share below:
    `robocopy "D:\Incoming" \\musicpi\music\library\_new /E /R:2 /W:5 /MT:8` (or let the browser save straight into the share: set its download folder to the mapped drive; the
    half-finished file is made there, not on the PC). From any other computer: `scp -r "Album folder" you@musicpi:/srv/music/library/_new/` (your account has to be in the group
-   `music`). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60. The app makes the folder (*Add music, Make the folder*: open to the group `music`, so that the share
+   `music`). From a Mac: Finder, Go, Connect to Server, `smb://musicpi/music`, and drag the zips into `library/_new`. From an iPhone or iPad: Files, the three dots, Connect to Server, the same address (away from home use the Pi's name on the tailnet), then copy or move the zips into `library/_new`; a Safari download can be saved there too (Settings, Safari, Downloads, Other). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60. The app makes the folder (*Add music, Make the folder*: open to the group `music`, so that the share
    can write into it); by hand it is `sudo install -d -o mtk -g music -m 2775 /srv/music/library/_new`.
 2. **In the app: *Library tools, Add music, Unpack*.** Every zip in `_new` is opened into a folder of its own, named after the zip, and the new songs are looked for. A zip is opened
    **whole or not at all**: if anything is wrong it is left where it was, with the reason, and what was written for it is taken away again; the other zips are done. What is
