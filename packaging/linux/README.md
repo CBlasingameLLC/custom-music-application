@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.20.2 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.21.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -163,7 +163,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.20.2` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.21.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -510,17 +510,26 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 ## Add new music (zips from a store, ripped CDs, folders)
 
 The program looks for music only inside the library folders it has been told about (Settings, Music folders; here `/srv/music/library`), and **Organize files** moves
-only songs that it already knows, inside that folder. So new music goes **into the library folder** and is tidied there.
+only songs that it already knows, inside that folder. So new music goes **into the library folder**, in a folder of its own called `_new`, and is opened and tidied there.
+Every step after the copying is a button in the app, on a phone too: *Library tools, Add music*.
 
 1. **Put it on the drive without taking the drive out.** The drive is ext4 (see *Install*): Windows cannot read it and offers to *format* it, which erases it. Copy over the
-   network instead, into a folder of its own, `/srv/music/library/_new`. From Windows, through the share below:
+   network instead, into `/srv/music/library/_new`. From Windows, through the share below:
    `robocopy "D:\Incoming" \\musicpi\music\library\_new /E /R:2 /W:5 /MT:8` (or let the browser save straight into the share: set its download folder to the mapped drive; the
    half-finished file is made there, not on the PC). From any other computer: `scp -r "Album folder" you@musicpi:/srv/music/library/_new/` (your account has to be in the group
-   `music`). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60.
-2. **Unpack the zips where they are** (on the Pi: nothing passes through the PC, and it needs room for the zip and its songs at once):
-   `cd /srv/music/library/_new && for z in *.zip; do unzip -tq "$z" && unzip -q -d "${z%.zip}" "$z" && rm "$z"; done` (`sudo apt install unzip` once). A zip that does not test whole is left alone.
-3. **In the app:** Refresh (the new songs are read), then *Library tools, Organize files* on the library folder. The preview shows only the new songs moving into your layout and the rest
-   as unchanged; apply it as one batch (Undo is there). Lyrics and cover pictures go with the songs, and the emptied `_new` folders are removed.
+   `music`). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60. The app makes the folder (*Add music, Make the folder*: open to the group `music`, so that the share
+   can write into it); by hand it is `sudo install -d -o mtk -g music -m 2775 /srv/music/library/_new`.
+2. **In the app: *Library tools, Add music, Unpack*.** Every zip in `_new` is opened into a folder of its own, named after the zip, and the new songs are looked for. A zip is opened
+   **whole or not at all**: if anything is wrong it is left where it was, with the reason, and what was written for it is taken away again; the other zips are done. What is
+   refused: a name that points outside the folder (`../x`, `/etc/x`, `C:\x`), a password, a file that is damaged (each file's checksum is checked as it is copied), a zip with no song in it,
+   more than 5,000 files, a file that was shrunk more than 200 times (a zip bomb), and one that would not fit on the drive (512 MB is kept free). What is left out: links, and everything
+   that is not a song, a picture, a lyrics or cue file, a PDF or a text file: a store's zip holds no program, and one that does has it left out. Nothing is written over: a folder that is
+   there already makes the new one `Name (2)`. Zips that are still being copied (`.part`, `.crdownload`, `.tmp`) are left alone, and the page notices a zip by itself once its copy is done. If the power goes in the middle of an unpacking, the folder it was writing carries a hidden mark (`.unpacking`) and is taken away the next time, with the zip still where it was (a zip is put in the trash only after its folder is whole).
+   What becomes of a zip once all of it is unpacked is your choice: *Move it to the trash* (the first time), *Delete it*, or *Keep it in _unpacked*.
+   **The trash of this server is on the drive**: a zip in it still takes its room, in `/srv/music/.Trash-<number>` (`sudo du -sh /srv/music/.Trash-*` says how much) until it is emptied.
+   On a drive that is filling up choose *Delete it* once the first batch has been checked: a zip is deleted only after every song in it has been written and checked.
+3. **Organize files** (*Library tools*) on the library folder. The preview shows only the new songs moving into your layout and the rest as unchanged; apply it as one batch (Undo is
+   there). Lyrics and cover pictures go with the songs, and the album folders that are left empty are removed; `_new` itself stays, so the share and the next zips have their place.
 4. **Check:** the number of songs and albums, and `df -h /srv/music` for the room that is left. A single drive is one copy of what you bought: keep a second one (another drive and
    `rsync -a /srv/music/library/ /path/to/second/drive/library/` now and then, or an online backup).
 
@@ -600,7 +609,7 @@ tailscale ping -c 3 NAME-OF-THE-PHONE     # "pong from ...": the Pi can reach th
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.2`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.21.0`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \

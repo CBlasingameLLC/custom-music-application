@@ -8,6 +8,13 @@ import { href, jobs, library, loadSettings, notifyError, onJobFinished, toast, t
 
 const TOOLS = [
   {
+    path: '/tools/add-music',
+    icon: 'download',
+    title: 'Add music',
+    blurb: 'Albums from a music store come as zips. Put them in one folder and they are opened safely, nothing is written over, and the songs are found, ready for Organize files.',
+    status: (d) => (d.addMusic?.folder?.zips?.length ? `${fmt.plural(d.addMusic.folder.zips.length, 'zip')} waiting` : ''),
+  },
+  {
     path: '/tools/enrich',
     icon: 'tag',
     title: 'Fix missing tags',
@@ -51,7 +58,8 @@ export function ToolsView() {
   const { data: convert } = useAsync(() => api('/tools/convert/batches'), [rev]);
   const { data: duplicates } = useAsync(() => api('/tools/duplicates/info'), [rev]);
   const { data: missing } = useAsync(() => api('/tools/missing/summary'), [rev]);
-  const data = { enrich, organize, convert, duplicates, missing };
+  const { data: addMusic } = useAsync(() => api('/tools/add-music/info').catch(() => null), [rev]);
+  const data = { addMusic, enrich, organize, convert, duplicates, missing };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">

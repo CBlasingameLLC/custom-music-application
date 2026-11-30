@@ -29,6 +29,7 @@ logger = logging.getLogger("musictoolkit")
 LYRICS_EXTS = {".lrc"}
 JUNK_NAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
 KEEP_BATCHES = 20  # undoable batches kept per kind
+NEW_FOLDER = "_new"  # directly inside a library folder: where new music is put (Add music). It is emptied again and again, so tidying never removes it
 
 Progress = Callable[[int, int], None]
 
@@ -251,11 +252,14 @@ def prune_empty_folders(folder: Path, stop_at: Path, allow_art: bool) -> int:
     """Delete `folder`, then its parents, while each holds nothing but thumbnail files. Cover art counts as
     removable only in `folder` itself and only if allowed (it was copied or is not needed); a parent's
     folder.jpg may be an artist picture, so a parent holding one stays. `stop_at` (the library folder) is
-    never removed, and nothing above it is touched."""
+    never removed, and nothing above it is touched. Nor is the folder for new music (`_new`, directly inside the library folder) when it is
+    empty: it is where the next zips are put, and a shared folder that vanishes cannot be copied into."""
     removed = 0
     stop = os.path.normcase(os.path.normpath(str(stop_at)))
     inside = os.path.normcase(os.path.normpath(str(folder))).startswith(stop + os.sep)
     while inside and folder.is_dir():
+        if folder.name.lower() == NEW_FOLDER and os.path.normcase(os.path.normpath(str(folder.parent))) == stop:
+            break
         try:
             entries = list(folder.iterdir())
         except OSError:

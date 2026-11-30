@@ -205,6 +205,13 @@ onJobFinished((job) => {
     const r = job.result || {};
     const note = r.errors_total ? ` ${r.errors_total} could not be copied.` : '';
     toast(`Copied ${r.copied || 0} ${r.copied === 1 ? 'song' : 'songs'} to ${r.label || 'the device'}.${note}`, r.errors_total || r.aborted ? 'info' : 'success', 8000);
+  } else if (job.status === 'done' && job.kind === 'add-music') {
+    const r = job.result || {};
+    const done = (r.unpacked || []).length;
+    const left = (r.problems || []).length;
+    toast(`Unpacked ${done} ${done === 1 ? 'zip' : 'zips'}.${left ? ` ${left} could not be unpacked and ${left === 1 ? 'was' : 'were'} left alone.` : ''}${r.scan ? ' Finding the new songs…' : ''}`, left ? 'info' : 'success', 9000);
+  } else if (job.status === 'cancelled' && job.kind === 'add-music') {
+    toast('Stopped. Zips that were already unpacked are in your library folder, and the one that was being unpacked was taken away again.', 'info', 9000);
   } else if (job.status === 'done' && job.kind === 'rip') {
     const r = job.result || {};
     const note = r.failed ? ` ${r.failed} could not be read.` : '';

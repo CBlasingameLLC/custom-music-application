@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from musictoolkit.config import Config, save_config
 from musictoolkit.web.jobs import JobManager
@@ -67,6 +67,17 @@ class AppContext:
 def same_path(a: str, b: str) -> bool:
     """Do these name the same place, ignoring letter case on Windows and a trailing slash?"""
     return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def library_root(ctx: AppContext, requested: str) -> Path:
+    """The library folder that the request names: a tool that writes files acts only inside one of these, and only while its drive is there."""
+    match = next((r for r in ctx.config.library.roots if same_path(r, requested)), None)
+    if match is None:
+        raise HTTPException(status_code=404, detail="That folder is not in your library")
+    root = Path(match)
+    if not root.is_dir():
+        raise HTTPException(status_code=409, detail="That folder is not available right now. Is its drive connected?")
+    return root
 
 
 def get_ctx(request: Request) -> AppContext:

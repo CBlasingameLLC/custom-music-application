@@ -23,6 +23,7 @@ import { DeviceView, DevicesView } from './views/devices.js';
 import { DiscsView } from './views/discs.js';
 import { ImportView } from './views/importer.js';
 import { EnrichView, ToolsView } from './views/tools.js';
+import { AddMusicView } from './views/addmusic.js';
 import { OrganizeView } from './views/organize.js';
 import { ConvertView } from './views/convert.js';
 import { DuplicatesView } from './views/duplicates.js';
@@ -60,6 +61,7 @@ function View() {
     case 'history': return second === 'import' ? html`<${ImportView} />` : html`<${HistoryView} />`;
     case 'tools':
       if (second === 'enrich') return html`<${EnrichView} />`;
+      if (second === 'add-music') return html`<${AddMusicView} />`;
       if (second === 'organize') return html`<${OrganizeView} />`;
       if (second === 'convert') return html`<${ConvertView} />`;
       if (second === 'duplicates') return html`<${DuplicatesView} />`;

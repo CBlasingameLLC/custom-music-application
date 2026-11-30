@@ -58,6 +58,7 @@ from musictoolkit.voice.settings import OFF as VOICE_OFF, VoiceSettingsError, se
 from musictoolkit.voice.speaker import Speaker
 from musictoolkit.web.context import AppContext
 from musictoolkit.web.routers import (
+    addmusic,
     convert,
     devices,
     discover,
@@ -110,7 +111,7 @@ CONTENT_SECURITY_POLICY = (
 
 ROUTERS = (
     system, library, playback, playlists, settings, manage, discover, history, devices, tags, enrich, organize, duplicates, missing,
-    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam, voice,
+    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam, voice, addmusic,
 )
 
 # GET routes that answer a HEAD request as well, so a monitor or a player can ask for headers only. Not these two: each opens a

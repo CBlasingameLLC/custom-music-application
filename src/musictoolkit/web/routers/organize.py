@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from musictoolkit.config import Config
 from musictoolkit.ingest import moves, organizer
-from musictoolkit.web.context import AppContext, get_ctx, same_path
+from musictoolkit.web.context import AppContext, get_ctx, library_root, same_path
 from musictoolkit.web.jobs import JobHandle
 
 router = APIRouter(prefix="/api/tools/organize")
@@ -62,18 +62,8 @@ def _plural(n: int, word: str) -> str:
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
-def _library_root(ctx: AppContext, requested: str) -> Path:
-    match = next((r for r in ctx.config.library.roots if same_path(r, requested)), None)
-    if match is None:
-        raise HTTPException(status_code=404, detail="That folder is not in your library")
-    root = Path(match)
-    if not root.is_dir():
-        raise HTTPException(status_code=409, detail="That folder is not available right now. Is its drive connected?")
-    return root
-
-
 def _checked(ctx: AppContext, body: PlanBody) -> tuple[Path, str]:
-    root = _library_root(ctx, body.root)
+    root = library_root(ctx, body.root)
     scheme = body.scheme.strip()
     try:
         organizer.validate_scheme(scheme)
