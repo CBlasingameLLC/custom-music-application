@@ -31,6 +31,18 @@ def song(folder: Path, plan: str, name: str = "song.flac") -> Path:
     return path
 
 
+def gone(pid: int, wait: float = 5.0) -> bool:
+    """Whether no process of that number is listed any more, given a moment. Windows keeps a terminated process in its list until the last handle to it has been closed,
+    which can be a moment after the program that waited for it let go of its own, so asking at once can say "still there" for a process that is dead. A program that still
+    runs (the stand-in sleeps for a minute) or one that was never waited for (a zombie, which is listed for as long as its parent lives) stays listed for the whole wait."""
+    deadline = time.monotonic() + wait
+    while psutil.pid_exists(pid):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def clock(monkeypatch: pytest.MonkeyPatch, *, monotonic: float = 1000.0, now: float | None = None) -> dict:
     """The converter's own clock, set by hand (the module's `time` only, not the whole program's)."""
     hands = {"monotonic": monotonic, "time": now if now is not None else time.time()}
@@ -321,7 +333,7 @@ def test_a_song_made_for_one_listener_has_a_place_or_is_refused_and_the_program_
     pid = int(pids.read_text(encoding="utf-8").split()[-1])
     assert psutil.pid_exists(pid)
     heard.close()  # (the listener goes)
-    assert not psutil.pid_exists(pid)  # (the program was stopped, and its end was waited for: not even a dead one is left)
+    assert gone(pid)  # (the program was stopped, and its end was waited for: not even a dead one is left)
     assert made._slots.acquire(blocking=False)  # (and the place is free again)
     made._slots.release()
     made.close()

@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from musictoolkit import host
 from musictoolkit.sync import device_detect, mtp
 from tests.test_mtp import FAKE, SERIAL, control, write_device
 
@@ -71,6 +72,32 @@ def test_failed_jobs_are_reported_and_one_broken_check_does_not_spoil_the_rest(w
     assert failure["title"] == "A job that fails" and "the disk went away" in failure["error"] and failure["finished_at"]
     assert report["drives"] == {"error": "OSError: drive enumeration failed"}
     assert report["database"]["songs"] == 9, "the other parts are still there"
+
+
+def test_the_report_says_what_the_computer_its_drives_and_tailscale_say_and_asks_the_drives_about_the_library_folders(web, music_dir, monkeypatch) -> None:
+    asked = []
+    monkeypatch.setattr(host, "read", lambda: {"model": "Raspberry Pi 5 Model B Rev 1.0", "uptime": 3600.0, "cpus": 4})
+    monkeypatch.setattr(host, "storage", lambda roots: asked.append(roots) or [{"path": roots[0], "available": True, "fs": "ext4"}])
+    monkeypatch.setattr(host, "tailscale", lambda: {"state": "Running", "online": True, "health": [], "health_total": 0, "peers": 2, "peers_online": 1, "version": "1.80.2"})
+
+    report = web.client.get("/api/system/diagnostics").json()
+
+    assert report["host"] == {"model": "Raspberry Pi 5 Model B Rev 1.0", "uptime": 3600.0, "cpus": 4}
+    assert asked == [[str(music_dir)]] and report["storage"] == [{"path": str(music_dir), "available": True, "fs": "ext4"}]
+    assert report["tailscale"]["state"] == "Running" and report["tailscale"]["peers_online"] == 1
+
+
+def test_where_tailscale_is_not_installed_the_report_has_no_part_for_it_and_a_part_that_fails_does_not_spoil_the_rest(web, monkeypatch) -> None:
+    def broken():
+        raise OSError("/proc could not be read")
+
+    monkeypatch.setattr(host, "read", broken)
+    monkeypatch.setattr(host, "tailscale", lambda: None)
+
+    report = web.client.get("/api/system/diagnostics").json()
+
+    assert report["host"] == {"error": "OSError: /proc could not be read"} and report["tailscale"] is None
+    assert report["database"]["songs"] == 9 and isinstance(report["storage"], list)
 
 
 @pytest.fixture

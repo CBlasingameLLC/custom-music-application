@@ -1,6 +1,7 @@
 // Settings: music folders, accounts, folder layouts, appearance, data.
 import { api, fmt, Fragment, html, useAsync, useEffect, useRef, useState, useStore } from '../lib.js';
 import { connectionRow } from '../connection.js';
+import { computerRows, driveRows, tailscaleRows } from '../hostrows.js';
 import { Icon } from '../icons.js';
 import { Button, PageHeader, Spinner } from '../components.js';
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
@@ -492,7 +493,7 @@ const failed = (part) => part && part.error;
 /** The report as rows: { ok: true | false | null, label, detail }. null means "just so you know". */
 function diagnosticRows(report, keys, update, shell, lock, connection) {
   const rows = connection ? [connection] : [];
-  const { database: db, library, drives, devices, phones, discs, services, jobs } = report;
+  const { database: db, library, drives, devices, phones, discs, services, jobs, host, storage, tailscale } = report;
   if (failed(db)) rows.push({ ok: false, label: 'Library database', detail: db.error });
   else {
     rows.push({ ok: true, label: 'Library database', detail: `${fmt.bytes(db.size)} · ${fmt.plural(db.songs, 'song')} · ${fmt.plural(db.plays, 'play')} recorded · ${fmt.plural(db.playlists, 'playlist')}` });
@@ -503,6 +504,11 @@ function diagnosticRows(report, keys, update, shell, lock, connection) {
   else for (const f of library) rows.push({ ok: f.available, label: 'Music folder', detail: f.available ? `${f.path}${f.free != null ? ` · ${fmt.bytes(f.free)} free of ${fmt.bytes(f.total)}` : ''}` : `${f.path} · not found. Is the drive connected?` });
   if (failed(drives)) rows.push({ ok: false, label: 'Drives', detail: drives.error });
   else rows.push({ ok: null, label: 'Drives', detail: drives.length ? drives.map((d) => `${d.mount_path} (${[d.fs, d.removable ? 'removable' : null].filter(Boolean).join(', ')})`).join(' · ') : 'None found.' });
+  if (failed(host)) rows.push({ ok: false, label: 'This computer', detail: host.error });
+  else if (host) rows.push(...computerRows(host, fmt));
+  if (failed(storage)) rows.push({ ok: false, label: 'Drive of a music folder', detail: storage.error });
+  else if (storage) rows.push(...driveRows(storage, fmt));
+  if (tailscale) rows.push(...tailscaleRows(tailscale)); // (nothing where Tailscale is not installed; a part that failed says so in the same shape)
   if (failed(devices)) rows.push({ ok: false, label: 'Devices', detail: devices.error });
   else for (const d of devices) rows.push({ ok: d.connected, label: `${d.kind === 'mtp' ? 'Phone or player' : 'Device'} “${d.label}”`, detail: `${d.connected ? 'connected' : d.kind === 'mtp' ? 'not connected (plug it in, unlock it and choose File transfer)' : 'not connected'} · ${fmt.plural(d.synced, 'song')} copied${d.last_synced_at ? ` · last synced ${fmt.date(d.last_synced_at)}` : ''}` });
   if (failed(phones)) rows.push({ ok: false, label: 'Phones and players', detail: phones.error });
