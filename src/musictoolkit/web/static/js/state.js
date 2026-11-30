@@ -1,4 +1,5 @@
 // App-wide UI state: routing, toasts, background jobs, dialogs, context menu.
+import { noteContact } from './connection.js';
 import { api, createStore } from './lib.js';
 import { streamQuality } from './items.js';
 import { accentVars, normalizeAccent } from './appearance.js';
@@ -169,6 +170,7 @@ export async function refreshJobs() {
       }
     }
     jobs.set({ items });
+    noteContact(library.get().about?.version); // (the server answered: the page it shows when it cannot be reached says when)
     return items;
   } catch {
     return jobs.get().items;

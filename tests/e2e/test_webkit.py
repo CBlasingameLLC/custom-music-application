@@ -98,6 +98,23 @@ def test_the_worker_installs_in_safaris_engine_and_a_server_that_cannot_be_reach
     assert not problems, problems
 
 
+def test_a_server_that_comes_back_is_found_again_by_itself_in_safaris_engine(webkit, live, iphone):
+    """Nobody presses Try again: the page says when the device last got through, looks at the server, and loads the app when it answers."""
+    context, page, problems = _device(webkit, iphone)
+    page.goto(live.url)
+    page.wait_for_selector(".tabbar")
+    wait_until(page, "navigator.serviceWorker.controller !== null", 10)
+    wait_until(page, "(JSON.parse(localStorage.getItem('mtk.lastContact') || '{}').version || '') !== ''", 15)
+    context.set_offline(True)
+    page.reload()
+    expect(page.get_by_role("heading", name="Can't reach your music server")).to_be_visible()
+    expect(page.locator("#last")).to_contain_text("This device last reached the server")
+    context.set_offline(False)
+    page.wait_for_selector(".tabbar", timeout=25_000)
+    context.close()
+    assert not problems, problems
+
+
 @pytest.fixture
 def listed(tmp_path: Path):
     served = serve_app(tmp_path, tailscale_logins=[YOU])

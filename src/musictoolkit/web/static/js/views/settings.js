@@ -1,5 +1,6 @@
 // Settings: music folders, accounts, folder layouts, appearance, data.
 import { api, fmt, Fragment, html, useAsync, useEffect, useRef, useState, useStore } from '../lib.js';
+import { connectionRow } from '../connection.js';
 import { Icon } from '../icons.js';
 import { Button, PageHeader, Spinner } from '../components.js';
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
@@ -489,8 +490,8 @@ const CLOSE_CHOICES = [
 const failed = (part) => part && part.error;
 
 /** The report as rows: { ok: true | false | null, label, detail }. null means "just so you know". */
-function diagnosticRows(report, keys, update, shell, lock) {
-  const rows = [];
+function diagnosticRows(report, keys, update, shell, lock, connection) {
+  const rows = connection ? [connection] : [];
   const { database: db, library, drives, devices, phones, discs, services, jobs } = report;
   if (failed(db)) rows.push({ ok: false, label: 'Library database', detail: db.error });
   else {
@@ -570,14 +571,14 @@ function DiagnosticsCard() {
   async function run() {
     setBusy(true);
     try {
-      const [report, keys, shell] = await Promise.all([api('/system/diagnostics'), desktop?.mediaKeys ? desktop.mediaKeys() : null, desktop?.desktopInfo ? desktop.desktopInfo() : null]);
-      setResult({ report, keys, shell, lock: lockScreenReport() });
+      const [report, keys, shell, connection] = await Promise.all([api('/system/diagnostics'), desktop?.mediaKeys ? desktop.mediaKeys() : null, desktop?.desktopInfo ? desktop.desktopInfo() : null, connectionRow()]);
+      setResult({ report, keys, shell, lock: lockScreenReport(), connection });
     } catch (error) {
       notifyError(error);
     }
     setBusy(false);
   }
-  const rows = result ? diagnosticRows(result.report, result.keys, desktop?.update ? update : null, result.shell, result.lock) : [];
+  const rows = result ? diagnosticRows(result.report, result.keys, desktop?.update ? update : null, result.shell, result.lock, result.connection) : [];
   return html`<${Card} icon="wrench" title="Diagnostics" hint="Checks the library, folders, drives, accounts and keyboard keys, and writes a report you can copy when something does not work. It never includes passwords, tokens or keys.">
     <div class="row-actions">
       <${Button} icon="search" disabled=${busy} onClick=${run}>${busy ? 'Checking…' : result ? 'Check again' : 'Run diagnostics'}<//>

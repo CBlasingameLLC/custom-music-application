@@ -85,8 +85,11 @@ def test_the_example_environment_file_has_an_empty_token_and_says_how_to_make_on
 
 def test_the_install_guide_names_the_same_places_as_the_service_and_the_version_it_installs() -> None:
     guide = (PACKAGING / "README.md").read_text(encoding="utf-8")
-    for place in ("/opt/musictoolkit/venv", "/var/lib/musictoolkit", "/srv/music/library", "/srv/music/inbox", "/srv/music/exports", "musictoolkit.service"):
+    for place in ("/opt/musictoolkit/venv", "/var/lib/musictoolkit", "/srv/music/library", "/srv/music/library/_new", "/srv/music/exports", "musictoolkit.service"):
         assert place in guide, place
+    # The program has no inbox: it looks for music only in the library folders, and Organize files moves only songs it already knows, inside one. A guide that
+    # sent new music to a folder of its own would send it where nothing happens.
+    assert "/srv/music/inbox" not in guide
     assert f"--branch v{__version__} " in guide  # (the guide installs the release it came with)
     assert "mtk --config /var/lib/musictoolkit/config.toml token --url" in guide
     assert _unit()["Service"]["ExecStart"].split()[0] in guide

@@ -1,7 +1,8 @@
 """The service worker's behaviour, with its file run under node against a stand-in for the browser's worker scope.
 
 It must do three things and nothing else: pass a page that the server answers through as it is (a refusal and a sign-in page too), say
-that the server cannot be reached when a page load fails or gets no answer, and leave everything that is not a page load alone. It must
+that the server cannot be reached when a page load fails or gets no answer (how it failed, and a script in that page that looks for the server again by
+itself: tests/test_offline_page.py), and leave everything that is not a page load alone. It must
 never keep anything (no Cache Storage: a stored copy of a signed-in page, or of an address with a token in it, is what it must not be).
 The page it passes on is, where the browser can do it, the request that the browser itself started (navigation preload): a request that
 the worker makes by itself is taken for another one by some browsers, which can leave a SameSite cookie out of it.
@@ -10,6 +11,7 @@ the worker makes by itself is taken for another one by some browsers, which can 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -208,11 +210,16 @@ def test_a_page_load_that_fails_shows_that_the_server_cannot_be_reached(results:
     assert 'href="/"' in got["body"] and "location.reload()" in got["body"]  # (the button: try again, on the same address)
     assert f"Music Toolkit {__version__}" in got["body"]
     assert "viewport" in got["body"] and "color-scheme" in got["body"]
+    assert 'id="auto" role="status"' in got["body"]  # (what the page says about trying again, and that it gave up, is read out by a screen reader)
+    assert 'data-kind="failed"' in got["body"] and "could not even start a connection" in got["body"]  # (it failed at once: it did not wait)
+    assert "within 8 seconds" not in got["body"]
 
 
 def test_a_server_that_does_not_answer_is_given_up_on_after_eight_seconds(results: dict) -> None:
     assert results["silent"]["status"] == 200 and "Can't reach your music server" in results["silent"]["body"]
     assert results["silent_waited"] == [8000]
+    assert 'data-kind="timeout"' in results["silent"]["body"] and "did not get an answer from it within 8 seconds" in results["silent"]["body"]
+    assert "could not even start" not in results["silent"]["body"]
 
 
 def test_a_server_that_answers_late_but_in_time_is_not_given_up_on(results: dict) -> None:
@@ -253,15 +260,37 @@ def test_it_installs_and_takes_over_at_once_and_listens_for_nothing_else(results
     }
 
 
+def _worker_code_and_page_script() -> tuple[str, str]:
+    """The worker's own code (comments left out), and the script of the page it shows (a string in the file, run by the browser in that page and not in the worker)."""
+    source = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
+    found = re.search(r"const SCRIPT = `(.*?)`;", source, re.S)
+    assert found, "the page's script is a template named SCRIPT"
+    outside = source.replace(found.group(0), "")
+    return "\n".join(line for line in outside.splitlines() if not line.lstrip().startswith("//")), found.group(1)
+
+
 def test_it_keeps_nothing(results: dict) -> None:
     """No Cache Storage (so no copy of a signed-in page, or of an address with a token in it, in the browser), no database, no local storage."""
     assert results["touched"] == []
-    source = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
-    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
-    for word in ("caches", "indexedDB", "localStorage", "importScripts", "XMLHttpRequest", "postMessage"):
+    code, _page = _worker_code_and_page_script()
+    for word in ("caches", "indexedDB", "localStorage", "sessionStorage", "importScripts", "XMLHttpRequest", "postMessage"):
         assert word not in code, word  # (navigation preload keeps nothing either: the browser's own request for the page, passed on)
+
+
+def test_the_page_it_shows_reads_one_time_and_counts_its_own_reloads_and_writes_nothing_else(results: dict) -> None:
+    """The page says when the device last reached the server (the app's page writes that: a time and a version) and, so that it never loads the
+    app in a loop, keeps the times of its own reloads in the tab's memory for a minute. Nothing else is read, written or kept."""
+    _code, page = _worker_code_and_page_script()
+    for word in ("caches", "indexedDB", "XMLHttpRequest", "importScripts", "postMessage", "cookie", "removeItem", "clear()"):
+        assert word not in page, word
+    assert re.findall(r"localStorage\.(\w+)\(", page) == ["getItem"]
+    assert re.findall(r"localStorage\.getItem\('([^']+)'", page) == ["mtk.lastContact"]
+    assert sorted(set(re.findall(r"sessionStorage\.(\w+)\(", page))) == ["getItem", "setItem"]
+    assert set(re.findall(r"sessionStorage\.\w+\('([^']+)'", page)) == {"mtk.autoReload"}
 
 
 def test_the_worker_file_is_small(results: dict) -> None:
     size = len((STATIC_DIR / "sw.js").read_bytes().replace(b"\r\n", b"\n"))  # (a checkout that makes two bytes of every line end, as Windows' does, has not made the file longer)
-    assert size < 4096  # (it is all there is to read: keep it that way)
+    # (it is all there is to read: keep it that way. It holds the page it shows and that page's script because the server cannot be asked for them when it
+    # cannot be reached: that is what took it from 4 KB to 8)
+    assert size < 8192

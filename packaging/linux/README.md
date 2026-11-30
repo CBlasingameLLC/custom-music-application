@@ -17,14 +17,14 @@ you listed (see *Sign in with Tailscale*).
 | The program | `/opt/musictoolkit/venv` |
 | Its data (config, database, logs, caches, the token file) | `/var/lib/musictoolkit` (owner `mtk`). Keep it on the system disk, not on the music drive |
 | Copies of the database | `/var/lib/musictoolkit/backups` (system disk) and `/srv/music/backups` (the music drive, another device): see *Back up the database* |
-| The music drive | mounted at `/srv/music`; the library is `/srv/music/library`; copy new music into `/srv/music/inbox` and let Organize files put it in place; conversions go to `/srv/music/exports` (never inside the library) |
+| The music drive | mounted at `/srv/music`; the library is `/srv/music/library`; new music goes into the library (a folder of its own, `/srv/music/library/_new`, keeps it apart until it is tidied: see *Add new music*); conversions go to `/srv/music/exports` (never inside the library) |
 | The account it runs as | `mtk` (no login), in the group `music`, which the share that copies music over also uses |
 
 ## Install
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.20.1 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.20.2 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -42,7 +42,8 @@ The drive: format it ext4 (`sudo mkfs.ext4 -L music -m 0 /dev/sdX1`, which **era
 LABEL=music /srv/music ext4 defaults,noatime,nofail,x-systemd.device-timeout=30 0 2
 ```
 
-Make the mount's top folder `root:music` with mode `2775`, and create `library`, `inbox` and `exports` in it, group `music`, mode `2775`.
+Make the mount's top folder `root:music` with mode `2775`, and create `library` and `exports` in it, group `music`, mode `2775`. (Earlier copies of this guide had an
+`inbox` folder made too. The program has no inbox: it looks for music only in the library folders, so an empty `inbox` can be removed.)
 (The first one is so that the program can make the per-drive trash folder the Linux "move to trash" uses; the others so that both the
 program and whoever copies music over can write.)
 
@@ -162,7 +163,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.20.1` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.20.2` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -506,6 +507,34 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 4. Start the service. The first scan reports the songs as *Unchanged* when their size and time were kept; a song whose time was not is
    read again and keeps everything else.
 
+## Add new music (zips from a store, ripped CDs, folders)
+
+The program looks for music only inside the library folders it has been told about (Settings, Music folders; here `/srv/music/library`), and **Organize files** moves
+only songs that it already knows, inside that folder. So new music goes **into the library folder** and is tidied there.
+
+1. **Put it on the drive without taking the drive out.** The drive is ext4 (see *Install*): Windows cannot read it and offers to *format* it, which erases it. Copy over the
+   network instead, into a folder of its own, `/srv/music/library/_new`. From Windows, through the share below:
+   `robocopy "D:\Incoming" \\musicpi\music\library\_new /E /R:2 /W:5 /MT:8` (or let the browser save straight into the share: set its download folder to the mapped drive; the
+   half-finished file is made there, not on the PC). From any other computer: `scp -r "Album folder" you@musicpi:/srv/music/library/_new/` (your account has to be in the group
+   `music`). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60.
+2. **Unpack the zips where they are** (on the Pi: nothing passes through the PC, and it needs room for the zip and its songs at once):
+   `cd /srv/music/library/_new && for z in *.zip; do unzip -tq "$z" && unzip -q -d "${z%.zip}" "$z" && rm "$z"; done` (`sudo apt install unzip` once). A zip that does not test whole is left alone.
+3. **In the app:** Refresh (the new songs are read), then *Library tools, Organize files* on the library folder. The preview shows only the new songs moving into your layout and the rest
+   as unchanged; apply it as one batch (Undo is there). Lyrics and cover pictures go with the songs, and the emptied `_new` folders are removed.
+4. **Check:** the number of songs and albums, and `df -h /srv/music` for the room that is left. A single drive is one copy of what you bought: keep a second one (another drive and
+   `rsync -a /srv/music/library/ /path/to/second/drive/library/` now and then, or an online backup).
+
+The share (once; standard Samba settings, not run on a Pi from here). Run the lines one at a time: a password prompt swallows lines that are pasted after it.
+
+```bash
+sudo apt install -y samba
+sudo usermod -aG music "$USER" && sudo smbpasswd -a "$USER"
+printf '\n[music]\n   path = /srv/music\n   read only = no\n   valid users = @music\n   force group = music\n   create mask = 0664\n   directory mask = 2775\n' | sudo tee -a /etc/samba/smb.conf >/dev/null
+sudo systemctl restart smbd
+```
+
+Samba answers on every network the Pi is on. If the Pi is ever somewhere you do not trust, put `interfaces = lo eth0` and `bind interfaces only = yes` under `[global]`.
+
 ## When something is wrong
 
 | You see | It means |
@@ -517,7 +546,7 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 | The sign-in page says *Tailscale says this device belongs to X. This server does not sign in that account* | X is not on `tailscale_logins`. Add it exactly as shown (capitals do not matter), restart |
 | `401 unauthorized`, or the page with the box for the token | The device is not signed in: open the link from `mtk token --url ...`, or paste the token (`mtk token`) into the box |
 | "Too many wrong tokens. Try again in N seconds." (`429`) | Eight wrong tokens came in within a minute (a typo, a program with an old token). Wait; devices that are signed in are not affected |
-| A page that says **Can't reach your music server**, with a *Try again* button | The phone or Mac got no answer from the server within eight seconds (the installed app shows this instead of the browser's own error). Tailscale is off on the phone, the phone is on a different account, or the server is off: check each, then press *Try again* |
+| A page that says **Can't reach your music server**, with a *Try again* button | The phone or Mac got no answer from the server (the installed app shows this instead of the browser's own error). The page says how: *did not get an answer within 8 seconds* (nothing came back: a tunnel that is switched on but carries nothing, or a server that is off) or *could not even start a connection* (it failed at once: no network, or the name was not found). It looks again by itself every few seconds and opens the app when the server answers, and it says when the device last got through. If the server is well, see *The phone cannot reach the server, and the server is well* below |
 | The app on the Home Screen asks for the token | Its cookies are not Safari's: before iOS 17 they are not copied when the app is added, and a cookie that was cleared is gone. Paste the token once; the app then stays signed in for `login_days` |
 | A Jam says **The app is not allowed to change Tailscale's settings** | The user the service runs as is not Tailscale's operator. Run, once, `sudo tailscale set --operator=mtk` (Settings, Jam, shows the line for the right user) |
 | A Jam says **Funnel has not been approved for this server yet**, with a link | Open the link in any browser and approve Funnel for this server (once), then start the Jam again |
@@ -553,11 +582,25 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 | `Cannot start the server: [database] backup_keep must be a whole number, 1 or more.` (or `backup_hours`, `backup_folders`) | The setting is of the wrong kind; the message says which and how it should be written. The server does not start rather than go without the copies you asked for |
 | An update says `cd: custom-music-application: No such file or directory` and then `ERROR: Directory '.' is not installable` | The commands ran in a folder that has no clone of the program (it was cloned somewhere else, or deleted: it is only needed to update). Nothing was changed, and the service was started again (the old version is running). Use the block under *Update*: it clones the release into `~/custom-music-application` when it is not there, and stops before the service is stopped if a step fails |
 
+### The phone cannot reach the server, and the server is well
+
+Look before you switch anything off and on again: that erases what there is to see. Three read-only commands on the Pi say which side it is:
+
+```bash
+curl -s http://127.0.0.1:4533/healthz     # {"status":"ok","version":...}: the program is answering
+sudo tailscale serve status               # https://NAME.ts.net (tailnet only), |-- / proxy http://127.0.0.1:4533: the address the phone uses is published
+tailscale ping -c 3 NAME-OF-THE-PHONE     # "pong from ...": the Pi can reach the phone; timeouts: the phone's tunnel carries nothing
+```
+
+- **The first two are well and the ping times out:** the phone says *Connected* and carries nothing (iOS can leave the VPN in that state). On the phone, switch Tailscale off and on in its app **and** in Settings, General, VPN & Device Management, VPN; if that is not enough, restart the phone. Run the ping again: `pong` means it is back, and the page opens the app by itself.
+- **To tell the phone's tunnel from its lookup of the name,** open `https://100.x.y.z/` (the Pi's Tailscale address, which the Tailscale app shows) in Safari. No worker stands in front of that address, so Safari answers for itself. A certificate or secure-connection error within a few seconds means the tunnel reaches the Pi, and the name is what fails (in the Tailscale app, *Use Tailscale DNS settings* on). A page that keeps loading for half a minute means the tunnel does not.
+- **A Jam changes how it looks, not what is wrong.** While a Jam runs, Funnel makes the Pi's name public: Tailscale [sets up public DNS records for it](https://tailscale.com/blog/introducing-tailscale-funnel). A device that is not really on the tailnet then reaches Funnel's relay instead of failing at once. The Pi's log shows it: `journalctl -u tailscaled | grep handleIngress` says `got ingress conn for unconfigured "NAME.ts.net:443"; rejecting` (port 443 is the app's, and only the Jam's own port is published). That is a sign that the connection did not go through the tailnet, not a fault of the app.
+
 ## Update
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.1`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.2`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \
