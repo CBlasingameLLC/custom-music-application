@@ -196,6 +196,23 @@ def test_an_unpacking_that_fails_says_so_and_why(page, live) -> None:
     expect(page.get_by_role("status", name="What the last unpacking did")).to_have_count(0)
 
 
+def test_a_look_that_fails_does_not_blank_the_page_and_the_next_one_that_works_carries_on(page, live) -> None:
+    add_library(page, live)
+    new = make_folder(page)
+    zip_album(new, "First Light", "Nova Rae", FIRST_LIGHT, source="tone_12s.mp3")
+    open_add_music(page)
+    expect(waiting(page)).to_contain_text("Nova Rae - First Light.zip")
+
+    page.route("**/api/tools/add-music/info*", lambda route: route.fulfill(status=503, json={"detail": "restarting"}))  # (the server is restarting: the page looks every five seconds)
+    page.allowed_statuses = {404, 503}
+    page.wait_for_timeout(6500)
+    expect(waiting(page)).to_contain_text("Nova Rae - First Light.zip")  # (what was shown stays)
+    zip_album(new, "Second Wind", "Nova Rae", SECOND_WIND, source="tone_12s.mp3")
+    page.unroute("**/api/tools/add-music/info*")
+
+    expect(waiting(page)).to_contain_text("Nova Rae - Second Wind.zip")  # (and the page goes on as soon as a look works)
+
+
 def test_folders_of_songs_that_are_already_there_are_found_with_a_look_through_the_library(page, live) -> None:
     add_library(page, live)
     new = make_folder(page)

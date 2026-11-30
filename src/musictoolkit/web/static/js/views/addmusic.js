@@ -65,7 +65,9 @@ export function AddMusicView() {
   const [after, setAfter] = useState(savedChoice);
   const [refresh, setRefresh] = useState(true);
   const [dismissed, setDismissed] = useState(() => new Set());
-  const { data: info, error } = useAsync(() => api('/tools/add-music/info', { params: root ? { root } : {} }), [rev, version, root]);
+  const { data, error } = useAsync(() => api('/tools/add-music/info', { params: root ? { root } : {} }), [rev, version, root]);
+  const [info, setInfo] = useState(null); // the last answer: a look that fails (the server restarting, a hiccup of the network) is not allowed to blank a page that is looked at every few seconds
+  useEffect(() => { if (data) setInfo(data); }, [data]);
   const again = () => setVersion((v) => v + 1);
   const busy = jobItems.some((j) => j.kind === 'add-music' && (j.status === 'running' || j.status === 'queued'));
   const last = jobItems.find((j) => j.kind === 'add-music' && FINISHED.includes(j.status) && !dismissed.has(j.id));
@@ -123,7 +125,7 @@ export function AddMusicView() {
     try { localStorage.setItem(KEY, value); } catch { /* the choice is kept for this visit only */ }
   }
 
-  if (error) return html`<${PageHeader} title="Add music" /><p class="subtle">${error.message}</p>`;
+  if (!info && error) return html`<${PageHeader} title="Add music" /><p class="subtle">${error.message}</p>`;
   if (!info) return html`<${PageHeader} title="Add music" /><${Spinner} />`;
 
   const folder = info.folder;
