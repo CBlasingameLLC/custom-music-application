@@ -11,7 +11,7 @@ const TOOLS = [
     path: '/tools/add-music',
     icon: 'download',
     title: 'Add music',
-    blurb: 'Albums from a music store come as zips. Put them in one folder and they are opened safely, nothing is written over, and the songs are found, ready for Organize files.',
+    blurb: 'Albums from a music store come as zips. Put them in one folder and they are opened safely, nothing is written over, and the songs are found, ready to be put in folders.',
     status: (d) => (d.addMusic?.folder?.zips?.length ? `${fmt.plural(d.addMusic.folder.zips.length, 'zip')} waiting` : ''),
   },
   {

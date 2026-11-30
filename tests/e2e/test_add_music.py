@@ -58,6 +58,7 @@ def test_a_folder_is_made_zips_that_turn_up_are_unpacked_and_their_songs_are_fou
     expect(page.get_by_text("You can get it back from the trash.")).to_be_visible()
     page.evaluate("location.hash = '#/tools'")
     expect(page.locator(".tool-card", has_text="Add music").locator(".tool-status")).to_have_text("1 zip waiting")
+    expect(page.get_by_role("link", name="Organize files")).to_have_count(1)  # (what a card says is its name for a screen reader: the words of this one do not make it another card's name)
     page.locator(".tool-card", has_text="Add music").click()
 
     page.get_by_label("When a zip has been unpacked").select_option(label="Delete it")
