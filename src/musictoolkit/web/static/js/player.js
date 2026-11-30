@@ -14,11 +14,19 @@
 // An item is a song (the default), a radio station (`kind: 'station'`: live, so nothing to seek in, no gapless, no play log) or a
 // podcast episode (`kind: 'episode'`: it resumes where listening stopped, and where it has got to is sent to the app as it plays).
 // See items.js. Only songs are joined to each other ahead of time and counted in the listening history.
-import { api, createStore } from './lib.js';
-import { SPEEDS, describe, isEpisode, isStation, isTrack, itemKey, kindOf, sameItem, streamUrl, artSrc } from './items.js';
+import { api, createStore, IOS } from './lib.js';
+import { ui } from './state.js';
+import { SPEEDS, describe, isEpisode, isStation, isTrack, isVoice, itemKey, kindOf, sameItem, streamUrl, artSrc } from './items.js';
 import { GAPLESS_BLEND, MAX_CROSSFADE, blendSeconds, equalPowerCurves, itemAt, planNext, shuffledOrder } from './transitions.js';
 
 const STORAGE_KEY = 'mtk.player.v1';
+
+// On an iPhone or an iPad the page plays through the plain <audio> element and not through the Web Audio graph. Safari stops the Web
+// Audio of a page when the screen locks or the app is left, and the music stops with it; an <audio> element carries on. What the graph
+// is for is not there: the volume is the phone's own (the volume of an element is read-only on iOS), and the equalizer, the loudness
+// levelling, the crossfade and the join that has no gap are all made of the graph. A song that ends is followed by the next one loaded
+// into the same element, because that is what iOS lets a page do with the screen locked.
+export const PLAIN = IOS;
 export const EQ_BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 export const EQ_PRESETS = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -84,11 +92,21 @@ let consecutiveErrors = 0;
 let tickTimer = null;
 const counts = { blends: 0, hardEnds: 0 }; // how songs changed over: for the browser tests, and anyone debugging a seam
 const [FADE_OUT, FADE_IN] = equalPowerCurves();
-const listeners = { 'play-logged': new Set() };
+const listeners = { 'play-logged': new Set(), 'song-skipped': new Set(), 'queue-replaced': new Set() };
 
 export const onPlayLogged = (fn) => {
   listeners['play-logged'].add(fn);
   return () => listeners['play-logged'].delete(fn);
+};
+/** Told when the listener moves on from a song before it counted as a play: `{ id, ms }`, the song and how long it was heard. The DJ writes these down. */
+export const onSongSkipped = (fn) => {
+  listeners['song-skipped'].add(fn);
+  return () => listeners['song-skipped'].delete(fn);
+};
+/** Told when a new queue takes the place of the old one (something was played, or the queue was cleared): `{ dj }`, whether the DJ is the one that made it. */
+export const onQueueReplaced = (fn) => {
+  listeners['queue-replaced'].add(fn);
+  return () => listeners['queue-replaced'].delete(fn);
 };
 
 /** What each deck is doing: for the browser tests, and for anyone debugging a seam between two songs. */
@@ -155,7 +173,7 @@ function ensureGraph() {
   return graph;
 }
 
-export const getAnalyser = () => ensureGraph().analyser;
+export const getAnalyser = () => (PLAIN ? null : ensureGraph().analyser);
 
 function applyVolume() {
   if (!graph) return;
@@ -178,7 +196,7 @@ function applyDeckGain(deck) {
 /** Work out the loudness correction (ReplayGain) of the song on a deck, and apply it once the graph exists. */
 async function syncGain(deck, force = false) {
   const track = deck.track;
-  if (!track || (!force && deck.gainFor === itemKey(track))) return;
+  if (PLAIN || !track || (!force && deck.gainFor === itemKey(track))) return; // (no graph, nothing to apply it to)
   deck.gainFor = itemKey(track);
   let gain = 1;
   if (isTrack(track) && player.get().normalize) { // radio and podcasts carry no loudness tags: they play as they come
@@ -206,7 +224,7 @@ function loadInto(deck, item) {
   deck.gain = null;
   deck.gainFor = null;
   deck.failed = false;
-  deck.el.src = streamUrl(item, ++joins);
+  deck.el.src = streamUrl(item, ++joins, ui.get().streamKbps);
   if (isEpisode(item) && item.position > RESUME_AFTER) {
     const at = item.position - REWIND;
     deck.el.addEventListener('loadedmetadata', () => { if (sameItem(deck.track, item)) deck.el.currentTime = at; }, { once: true });
@@ -246,6 +264,8 @@ function saveNow() {
       STORAGE_KEY,
       JSON.stringify({
         ids: s.items.map((t) => (isTrack(t) ? t.id : null)), // only songs come back next time: a station is live and an episode remembers its own place
+        djs: s.items.map((t) => (isTrack(t) && t.dj ? t.dj : null)), // (and what the DJ said of each, which the server does not know)
+        jams: s.items.map((t) => (isTrack(t) && t.jam ? t.jam : null)), // (and which a guest of a Jam asked for)
         order: s.order,
         pos: s.pos,
         position: isTrack(current(s)) ? s.position : 0,
@@ -281,18 +301,23 @@ export async function restoreQueue() {
     saved.ids.forEach((id, oldIndex) => {
       if (byId.has(id)) {
         newIndex.set(oldIndex, kept.length);
-        kept.push(byId.get(id));
+        const song = byId.get(id);
+        if (saved.djs?.[oldIndex]) song.dj = saved.djs[oldIndex];
+        if (saved.jams?.[oldIndex]) song.jam = saved.jams[oldIndex];
+        kept.push(song);
       }
     });
     const order = (saved.order || []).filter((i) => newIndex.has(i)).map((i) => newIndex.get(i));
     if (!kept.length || !order.length) return;
-    const pos = Math.min(Math.max(saved.pos ?? 0, 0), order.length - 1);
+    // (the place is counted over what came back: whatever was not a song, or was taken off the disk, before it no longer takes a place)
+    const before = (saved.order || []).slice(0, Math.max(saved.pos ?? 0, 0)).filter((i) => newIndex.has(i)).length;
+    const pos = Math.min(before, order.length - 1);
     player.set({ items: kept, order, pos });
     const track = kept[order[pos]];
     const deck = active;
     deck.track = track;
     deck.gainFor = null;
-    deck.el.src = streamUrl(track);
+    deck.el.src = streamUrl(track, 0, ui.get().streamKbps);
     const resumeAt = saved.position || 0;
     deck.el.addEventListener('loadedmetadata', () => { if (deck.track === track) deck.el.currentTime = resumeAt; }, { once: true });
     player.set({ position: resumeAt, duration: track.duration || 0 });
@@ -305,10 +330,12 @@ export async function restoreQueue() {
 // ------------------------------------------------------------ playback
 
 async function play() {
-  ensureGraph();
   try {
-    await graph.ctx.resume();
-    await active.el.play();
+    if (!PLAIN) {
+      ensureGraph();
+      await graph.ctx.resume();
+    }
+    await active.el.play(); // (plain: nothing is waited for before this, so that it is still inside the tap, or the event, that asked for it)
   } catch (error) {
     if (error.name !== 'AbortError') onFailure(error.message || String(error));
   }
@@ -457,7 +484,7 @@ const failureText = (error) =>
 /** Make sure the spare deck holds the song that follows, so it can start without waiting to load. (Only a song joins a song: a station
  *  is live and would only be listened to later, and a podcast is not joined to the music before it.) */
 function maybePreload(s = player.get()) {
-  if (transition) return;
+  if (transition || PLAIN) return; // (plain: one element, and nothing to join with)
   const deck = spare();
   const now = current(s);
   const ahead = now && isTrack(now) && s.repeat !== 'one' && (s.gapless || s.crossfade > 0) ? itemAt(s, planNext(s, { preview: true })) : null;
@@ -563,17 +590,65 @@ function stopTick() {
 
 // -- queue operations ---------------------------------------------------
 
-export function playQueue(tracks, startIndex = 0, { shuffle, source = '' } = {}) {
-  if (!tracks.length) return;
+const NO_AUDIO = 'it has tags but no audio in it';
+
+const SKIP_WITHIN = 30000; // ms: a song left sooner than this, before it counted as a play, was skipped (the server decides how much that weighs)
+
+/** The listener is moving on from the song that is playing. If it had not counted as a play and had been heard for so short a time, whoever listens is told. */
+function noteSkip() {
+  const item = current();
+  if (!listen || !item || !isTrack(item) || listen.id !== item.id || listen.logged) return;
+  const ms = Math.round(listen.ms);
+  if (ms < SKIP_WITHIN) listeners['song-skipped'].forEach((fn) => fn({ id: item.id, ms }));
+}
+
+/** What of a list there is to play: a file that is only tags stays in the list (dimmed, marked) but is left out of the queue, so that
+ *  playing a whole album, or a shuffle of everything, never stops at it. */
+const withSound = (items) => items.filter((item) => !item.no_audio);
+
+let isGuestSong = () => false;
+/** While a Jam runs it says which songs in the queue are ones that a guest asked for (`fn(item)`), and they are kept when something else is played or the DJ changes its mix: the guests'
+ *  songs wait for their turn, and only the host takes one out. Called with nothing when the Jam is over. */
+export const keepGuestSongs = (fn) => {
+  isGuestSong = fn || (() => false);
+};
+
+/** The songs of the queue that are waiting after the one playing and that a guest asked for, in the order they wait. */
+const waitingGuestSongs = (s) => s.order.slice(s.pos + 1).filter((index) => isGuestSong(s.items[index])).map((index) => s.items[index]);
+
+export function playQueue(allTracks, startIndex = 0, { shuffle, source = '', dj = false } = {}) {
+  if (!allTracks.length) return;
+  const asked = allTracks[Math.min(Math.max(startIndex, 0), allTracks.length - 1)];
+  if (asked.no_audio) {
+    player.set({ error: `Can't play "${asked.title}": ${NO_AUDIO}.` });
+    return;
+  }
+  const tracks = withSound(allTracks);
   const wantShuffle = shuffle ?? player.get().shuffle;
-  const first = Math.min(Math.max(startIndex, 0), tracks.length - 1);
-  const order = wantShuffle ? shuffledOrder(tracks.length, first) : tracks.map((_, i) => i);
+  const first = tracks.indexOf(asked);
+  let order = wantShuffle ? shuffledOrder(tracks.length, first) : tracks.map((_, i) => i);
+  const pos = wantShuffle ? 0 : first;
+  const guests = waitingGuestSongs(player.get()); // (what the guests of a Jam asked for comes right after the song that starts)
+  let items = tracks;
+  if (guests.length) {
+    items = [...tracks, ...guests];
+    order = [...order.slice(0, pos + 1), ...guests.map((_, i) => tracks.length + i), ...order.slice(pos + 1)];
+  }
   consecutiveErrors = 0;
-  player.set({ items: tracks.slice(), order, pos: wantShuffle ? 0 : first, shuffle: wantShuffle, source });
+  player.set({ items, order, pos, shuffle: wantShuffle, source, error: null });
+  listeners['queue-replaced'].forEach((fn) => fn({ dj }));
   return loadCurrent(true);
 }
 
-export function addToQueue(tracks, { next = false } = {}) {
+/** Where in the playing order new items may go: not between the DJ's few words and the song they are about (they would be said before another song). `at` is where they would go. */
+function notBetweenWords(s, order, at) {
+  const words = s.items[order[at - 1]];
+  const song = s.items[order[at]];
+  return words && isVoice(words) && song && isTrack(song) && song.id === words.before ? at + 1 : at;
+}
+
+export function addToQueue(all, { next = false } = {}) {
+  const tracks = withSound(all);
   if (!tracks.length) return;
   const s = player.get();
   if (!s.items.length) {
@@ -583,8 +658,24 @@ export function addToQueue(tracks, { next = false } = {}) {
   const base = s.items.length;
   const added = tracks.map((_, i) => base + i);
   const order = s.order.slice();
-  if (next) order.splice(s.pos + 1, 0, ...added);
+  if (next) order.splice(notBetweenWords(s, order, s.pos + 1), 0, ...added);
   else order.push(...added);
+  player.set({ items: [...s.items, ...tracks], order });
+}
+
+/** Put songs into the queue after the place `orderPos` in the playing order (never before the song that is playing). A Jam puts the guests' songs after the one playing and after the
+ *  guests' songs that are waiting already, so that they come in the order they were asked for. Where nothing is queued, they are the queue (loaded, not started). */
+export function insertAfter(all, orderPos) {
+  const tracks = withSound(all);
+  if (!tracks.length) return;
+  const s = player.get();
+  if (!s.items.length) {
+    player.set({ items: tracks.slice(), order: tracks.map((_, i) => i), pos: 0 });
+    return loadCurrent(false);
+  }
+  const base = s.items.length;
+  const order = s.order.slice();
+  order.splice(notBetweenWords(s, order, Math.min(Math.max(orderPos, s.pos) + 1, order.length)), 0, ...tracks.map((_, i) => base + i));
   player.set({ items: [...s.items, ...tracks], order });
 }
 
@@ -595,6 +686,7 @@ export function removeFromQueue(orderPos) {
   const items = s.items.filter((_, i) => i !== removedIndex);
   const order = s.order.filter((_, p) => p !== orderPos).map((i) => (i > removedIndex ? i - 1 : i));
   if (orderPos === s.pos) {
+    noteSkip();
     const pos = Math.min(s.pos, order.length - 1);
     player.set({ items, order, pos });
     return loadCurrent(s.playing);
@@ -619,13 +711,32 @@ export function jumpTo(orderPos) {
   const s = player.get();
   if (orderPos < 0 || orderPos >= s.order.length) return;
   consecutiveErrors = 0;
+  if (orderPos !== s.pos) noteSkip();
   player.set({ pos: orderPos });
   return loadCurrent(true);
 }
 
 export function clearQueue() {
   player.set({ items: [], order: [], pos: -1, source: '' });
+  listeners['queue-replaced'].forEach((fn) => fn({ dj: false }));
   return loadCurrent(false);
+}
+
+/** Take away what is waiting after the song that is playing (the DJ does this when its mix is changed, so that the change is heard at the next song), except what a guest of a Jam asked for. */
+export function dropUpcoming() {
+  const s = player.get();
+  if (s.pos < 0 || s.pos >= s.order.length - 1) return;
+  const order = [...s.order.slice(0, s.pos + 1), ...s.order.slice(s.pos + 1).filter((index) => isGuestSong(s.items[index]))];
+  const kept = new Map();
+  const items = [];
+  for (const index of order) {
+    if (!kept.has(index)) {
+      kept.set(index, items.length);
+      items.push(s.items[index]);
+    }
+  }
+  player.set({ items, order: order.map((index) => kept.get(index)) });
+  maybePreload();
 }
 
 // -- transport ----------------------------------------------------------
@@ -637,6 +748,19 @@ export function toggle() {
   // does not say that it is not playing. Anything else carries on from where it was.
   if (isStation(item)) return player.get().playing ? pause() : loadCurrent(true, { rejoining: true });
   return active.el.paused ? play() : pause();
+}
+
+/** The Play of a lock screen, a pair of headphones or a media key: make sure it is playing, and never pause. `toggle` does one or the other by what the element is doing, and an element
+ * that has been told to play, and is waiting for its sound to arrive (the next episode of a queue has just begun to load), is not paused: so a Play that came in that moment was
+ * taken for a Pause, and the next episode never started. */
+export function resume() {
+  const item = current();
+  if (!item) return;
+  if (isStation(item)) {
+    if (!player.get().playing) loadCurrent(true, { rejoining: true });
+    return;
+  }
+  if (active.el.paused) play();
 }
 
 export function pause() {
@@ -652,6 +776,23 @@ export function pause() {
   }
 }
 
+/** The DJ's few words are about the song that follows them: if it is not the next one (it was taken out, or the queue was shuffled or moved since) they are passed over, never said before another song. */
+function introduces(s, plan) {
+  const order = plan.order || s.order;
+  const clip = s.items[order[plan.pos]];
+  const following = s.items[order[plan.pos + 1]];
+  return Boolean(following) && isTrack(following) && following.id === clip.before;
+}
+
+/** What comes next, leaving out words that are not about the song that follows. */
+function planPlayable(s) {
+  let plan = planNext(s);
+  for (let guard = s.order.length; plan && guard > 0 && isVoice(itemAt(s, plan)) && !introduces(s, plan); guard -= 1) {
+    plan = planNext({ ...s, pos: plan.pos, ...(plan.order ? { order: plan.order } : {}) });
+  }
+  return plan;
+}
+
 function advance(fromEnd) {
   const s = player.get();
   if (s.repeat === 'one' && fromEnd && !isStation(current(s))) {
@@ -659,7 +800,7 @@ function advance(fromEnd) {
     startListen(current(s));
     return play();
   }
-  const plan = planNext(s);
+  const plan = planPlayable(s);
   if (plan) {
     player.set({ pos: plan.pos, ...(plan.order ? { order: plan.order } : {}) });
     return loadCurrent(true);
@@ -671,8 +812,10 @@ function advance(fromEnd) {
   }
 }
 
-export function next() {
+/** Move on to the next song. `quiet`: it was not the listener's own choice (the guests of a Jam voted for it), so whoever learns from skips is not told. */
+export function next(options) {
   consecutiveErrors = 0;
+  if (options?.quiet !== true) noteSkip();
   return advance(false);
 }
 
@@ -683,8 +826,10 @@ export function previous() {
     seek(0);
     return;
   }
-  if (s.pos > 0) {
-    player.set({ pos: s.pos - 1 });
+  let back = s.pos - 1;
+  if (back >= 0 && isVoice(s.items[s.order[back]])) back -= 1; // (the DJ's few words are not gone back to)
+  if (back >= 0) {
+    player.set({ pos: back });
     return loadCurrent(true);
   }
   if (s.repeat === 'all' && s.order.length > 1) {
@@ -798,6 +943,7 @@ for (const deck of decks) {
         api('/now-playing', { method: 'POST', body: { track_id: listen.id } }).catch(() => {});
       }
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+      registerLockScreen(current());
       armTick();
     }),
   );
@@ -892,34 +1038,95 @@ export function setSleepTimer(minutes) {
 
 // ------------------------------------------------------------ OS media controls
 
-function updateMediaSession(item, liveTitle = '') {
-  if (!item || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
-  const shown = describe(item, liveTitle);
-  const picture = artSrc(item, 512);
-  navigator.mediaSession.metadata = new MediaMetadata({
-    title: shown.title,
-    artist: shown.subtitle,
-    album: isTrack(item) ? item.album : '',
-    artwork: picture ? [{ src: picture, sizes: '512x512', type: 'image/jpeg' }] : [],
-  });
+// Safari 16.4 and later: say that this page plays music, so that the sound carries on with the screen locked and the ring switch does not silence it.
+try {
+  if (navigator.audioSession) navigator.audioSession.type = 'playback';
+} catch {
+  /* not there, or not allowed */
 }
 
-if ('mediaSession' in navigator) {
-  const handlers = {
-    play: () => toggle(),
+let artwork = { key: '', url: null, type: '' }; // the picture of what is playing, once it has arrived, as an address of this page's own (a blob)
+
+/** The picture of an item as a blob. The system asks for the address in a media session itself, and a picture that wants the cookie may never arrive. */
+async function fetchArtwork(item) {
+  const src = artSrc(item, 512);
+  if (!src) return null;
+  try {
+    const response = await fetch(src);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return { url: URL.createObjectURL(blob), type: blob.type || 'image/jpeg' };
+  } catch {
+    return null;
+  }
+}
+
+// What the lock screen, headphones, a car and the media keys may ask of the player. A phone's lock screen has room for one pair of buttons, skipping by seconds or the song
+// before and after, and it shows the seconds if the page has asked for them: so a song asks only for the songs, and an episode asks for the seconds (and the next and previous
+// of its headphones are the same seconds: no one means to skip a whole episode with a squeeze). The table is given again at every item and at every start of playing, because what
+// the system holds is only what it was last told, and a phone that was told early, or while another kind was on, shows the wrong pair.
+const LOCK_SCREEN_ACTIONS = ['play', 'pause', 'stop', 'seekto', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward'];
+let lockScreen = { kind: 'nothing', actions: [] };
+
+function lockScreenHandlers(item) {
+  const episode = isEpisode(item);
+  const skip = (sign, usual) => (details) => seekBy(sign * (details?.seekOffset > 0 ? details.seekOffset : usual));
+  const back = skip(-1, SKIP_BACK);
+  const forward = skip(1, SKIP_FORWARD);
+  return {
+    play: () => resume(), // (a Play from the lock screen is never a Pause, whatever the element is doing)
     pause: () => pause(),
-    previoustrack: () => previous(),
-    nexttrack: () => next(),
-    seekbackward: () => seekBy(isEpisode(current()) ? -SKIP_BACK : -10),
-    seekforward: () => seekBy(isEpisode(current()) ? SKIP_FORWARD : 10),
-    seekto: (d) => seek(d.seekTime),
     stop: () => pause(),
+    seekto: (details) => seek(details.seekTime),
+    previoustrack: episode ? back : () => previous(),
+    nexttrack: episode ? forward : () => next(),
+    seekbackward: episode ? back : null,
+    seekforward: episode ? forward : null,
   };
-  for (const [action, handler] of Object.entries(handlers)) {
+}
+
+function registerLockScreen(item) {
+  if (!('mediaSession' in navigator)) return;
+  const handlers = lockScreenHandlers(item);
+  const given = [];
+  for (const action of LOCK_SCREEN_ACTIONS) {
     try {
-      navigator.mediaSession.setActionHandler(action, handler);
+      navigator.mediaSession.setActionHandler(action, handlers[action]);
+      if (handlers[action]) given.push(action);
     } catch {
       /* not every action exists everywhere */
     }
   }
+  lockScreen = { kind: item ? kindOf(item) : 'nothing', actions: given };
 }
+
+/** What the system's controls were last given, for Diagnostics: the kind of what is playing and the actions. */
+export const lockScreenReport = () => lockScreen;
+
+function updateMediaSession(item, liveTitle = '') {
+  if (!item || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return;
+  const shown = describe(item, liveTitle);
+  const key = itemKey(item);
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: shown.title,
+    artist: shown.subtitle,
+    album: isTrack(item) ? item.album : '',
+    artwork: artwork.key === key && artwork.url ? [{ src: artwork.url, sizes: '512x512', type: artwork.type }] : [],
+  });
+  registerLockScreen(item);
+  if (artwork.key === key) return; // (asked for already: it is on its way, or it has none)
+  if (artwork.url) URL.revokeObjectURL(artwork.url);
+  artwork = { key, url: null, type: '' };
+  fetchArtwork(item).then((got) => {
+    if (!got) return;
+    if (artwork.key !== key) {
+      URL.revokeObjectURL(got.url); // another song came on while it was on its way
+      return;
+    }
+    artwork = { key, ...got };
+    const now = current();
+    if (now && itemKey(now) === key) updateMediaSession(now, player.get().liveTitle);
+  });
+}
+
+registerLockScreen(null);

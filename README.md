@@ -25,7 +25,7 @@ background, and installs it when you close the app (or right away from
 Settings, Updates, "Restart and install"). Switch it off in the same card.
 Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
-## What it does (v0.9.0)
+## What it does (v0.20.1)
 
 | Area | Features |
 |---|---|
@@ -36,20 +36,26 @@ Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 | **Library** | Star ratings, favorites, song details, cover art (embedded or `cover.jpg`/`folder.jpg`), lyrics (embedded, a `.lrc` file beside the song, or, if you turn it on, lrclib.net; synced highlighting), folders added from Settings |
 | **Stats** | Your listening in numbers: hours listened, plays, artists, songs, longest streak, and your most played artist, song, busiest day and hour. Charts of plays by month, by hour and by weekday, a grid of every day for up to a year, and top artists, songs, albums and genres, for the last 30 days, the last 12 months, any year, or all time. Every chart has a table version, and every mark answers the pointer and the arrow keys. The first look at years of history takes a few seconds (300,000 plays: about four); the answer is then kept until the history changes |
 | **Mixes** | A "Made for you" shelf on Home, new every day: On repeat, Rediscover, On this day, New in your library, Never played, Your favorites, decades and genres, as many as have enough songs. Open one to play it, shuffle it or save it as a playlist. **Start radio** (a song's menu, or the player bar) queues songs that go with it |
-| **History** | Every listen is logged locally, with top-artist stats. **Import your Spotify history** (the extended streaming history ZIP) to start with years of data, and optionally send it to ListenBrainz |
-| **Discover** | **New releases** by artists you play (the release radar: albums, EPs and singles from the last two months or announced for the next six weeks, from ListenBrainz or MusicBrainz), and new-music suggestions from ListenBrainz / Last.fm, minus what you own. A wishlist, plus links to listen or buy. It never downloads music |
+| **DJ** | An endless queue from what you play, started from Home (or switched on above any queue). Each song says why it is there ("You played it within 20 minutes of “Song” 14 times", "You played it 41 times in 2024 and not since March", "Added 3 days ago and not played yet"). A slider, Familiar, Mixed or New to you, sets how many songs are ones you play a lot, ones you have not played for 180 days or more, and ones you have never played; a song you skip is passed over; the same artist never comes twice in a row. It uses no account and no model, only your history. On a server with a voice set up (a program that turns a sentence into sound: Piper, for example) it also says a few words before one song in four, made of what it counted (the title, the artist and the reason). See below |
+| **Jam** | Passengers add songs to the music from their own phones. On a server (Raspberry Pi), tap *Jam* on Home: a code, a picture to scan and a link appear. A guest opens the page with no app, no account and no Tailscale, looks a song up by title, artist or album, asks for it, and votes to skip. The songs go into the queue of the phone that plays, after the song that is playing and under the guest's name; you can say yes first, take a guest out, and end it. Tailscale Funnel publishes one small page of its own, only while a Jam runs, and the app turns it on and off by itself (one line to run once, at home). See below |
+| **History** | Every listen is logged locally, with top-artist stats. **Import your Spotify history** (the extended streaming history ZIP) to start with years of data, and the **account data** ZIP for the albums you saved, the songs you liked and the artists you follow; optionally send the plays to ListenBrainz |
+| **Discover** | **What to get** works out, from what you play, the albums that would bring the most of your listening into your library: each album's gain is the plays of the songs you do not have yet, taken one album after another with what the ones before it brought in already counted, so you see how much of what you play you would have after the top 10, 25 or 100 albums. Songs you liked and albums you saved count for more, you can set an album aside (*I have this*, *Not interested*), and the list can be copied as text or saved as a spreadsheet (names and counts, nothing about you). **New releases** by artists you play (the release radar: albums, EPs and singles from the last two months or announced for the next six weeks, from ListenBrainz or MusicBrainz), and new-music suggestions from ListenBrainz / Last.fm, minus what you own. A wishlist, plus links to listen or buy. It never downloads music |
 | **Radio** | Live internet radio through the app: your favorite stations, recently played ones, **Browse** the free Radio Browser directory (search by name, kind of music or country; sort by listeners, votes, name or sound quality) and **Add by address** (a stream, or the playlist file a station publishes). The song a station says is on shows in the player bar, the window title, the tray and the media-key overlay. A stream that drops is joined again; a station that cannot be played says why. Nothing is recorded or downloaded. See below |
-| **Podcasts** | Find shows in Apple's free podcast directory or follow any RSS feed. New episodes are looked for by themselves about every six hours (switch it off in Settings) or with a button, and **New episodes** lists what you have not heard. Episodes start a few seconds before where you stopped, skip back 15 s and forward 30 s, play at 0.75 to 2 times speed, and count as heard near the end. See below |
+| **Podcasts** | Find shows in Apple's free podcast directory or follow any RSS feed. New episodes are looked for by themselves about every six hours (switch it off in Settings) or with a button, and **New episodes** lists what you have not heard. **Continue listening** (the top of Podcasts, and Home) offers the episode you were in the middle of, with what is left, and the next new episode of each show you keep up with; a show's page says **Resume** and can list its episodes oldest first. Episodes start a few seconds before where you stopped, skip back 15 s and forward 30 s, play at 0.75 to 2 times speed, and count as heard near the end. See below |
 | **Devices** | Copy music to a Walkman, phone, SD card or USB stick, whether it shows up as a drive or not (phones and players in MTP mode, experimental): choose what goes on it, preview, copy only what changed. See below |
 | **Discs** | **Rip an audio CD** into the library as FLAC (exactly what is on the disc) or MP3 (320, 256, 192 or 128 kbps): the album is found on MusicBrainz from the disc itself, every song is read twice and compared, and it lands in your library with names, tags, cover and a history you can undo. **Burn** songs onto a music CD (with no gap between the songs if you like, and M4A, AAC and WMA songs too), a data disc (CD, DVD or Blu-ray) or into an ISO file, and erase a rewritable disc. Both are experimental until they have met your drive. See below |
 | **Convert** | Make copies of songs in another format, for a car, a phone or a player that wants one: **MP3** (320, 256, 192 or 128 kbps), **Ogg Vorbis**, **Opus**, **FLAC** or **WAV**. Choose the music as for a device (the whole library, favorites, a playlist, a genre, a rating, recently added), preview what happens to every song, and the copies go to a folder of your own, never into the library. Tags and cover come along, a song that is already in the format is copied as it is, and a whole batch can be undone. See below |
 | **Accounts** | ListenBrainz, Last.fm and MusicBrainz, each with a **Test connection** button. Plays from the app are sent to ListenBrainz in the background when you turn that on |
 | **Diagnostics** | Settings, Diagnostics checks the library, folders, drives, accounts and media keys and writes a report to copy when something does not work (never includes tokens or keys) |
+| **Backups** | The ratings, favorites, play history and playlists live only in the library database, so the app copies it by itself: a whole, checked copy every day, the newest 7 kept, in the app's own folder and in any other folders you name (the music drive of a server, a second disk). Settings lists the copies and how old they are, and has a button for one now; `mtk backup check` looks a copy over, and `mtk backup restore` puts one back and keeps what was there. A server's health check says when the copies have stopped. See below |
 | **Look** | Dark and light themes, an accent colour (eight presets or any colour you pick; the colours derived from it are always kept readable, at least 4.5:1), comfortable or compact density, responsive down to a narrow window. Settings, Appearance |
 | **Accessibility** | Everything can be done from the keyboard (a skip link, dialogs that keep the focus, menus and tables you walk with the arrow keys), screens are labelled for screen readers and say which page you moved to, text meets WCAG AA contrast in both themes, and the app follows Windows' *reduce motion*, *more contrast* and high-contrast themes. Checked automatically with axe on every screen; see below |
 | **Library tools** | Everything that changes your files shows a preview first, runs as a job with progress and a Cancel button, and can be undone. See below |
 | **Desktop** | A tray icon by the clock with Play/Pause, Next, Previous and Quit; closing the window keeps the music playing from the tray (or quits: your choice in Settings, Window and tray); the window opens where you left it; **Open with** in Explorer, and files or folders dropped on the window, are added to the library and played |
 | **Updates** | Checks GitHub releases, downloads in the background, installs when you close the app |
+| **Phone and Mac** | The app can be put on a phone's Home Screen or a Mac's Dock and opens like any other app, with no browser around it. On a phone it is laid out for one: a row of tabs (Home, Songs, Albums, Playlists, More), a small player over them that opens the whole player (swipe it to the left for the next song and to the right for the one before), songs that play when tapped, menus and dialogs that come up from the bottom, and sizes made for a thumb with the notch and the home bar kept clear. Nothing there is a long page to scroll: Now Playing is four pages that snap, one screen each (Player, Lyrics, Up next, Sound; a swipe or a tap on a tab goes from one to the next, and the timed lyrics keep the line that is sung where the eye looks for it, leave a person who scrolls them alone, and have a button to go back), and the shelves of the home page stop on a card and run to the edge of the screen. On an iPhone the songs play through the plain audio element so that the music carries on with the screen locked, and the lock screen shows the song, its cover and the buttons (the song before and after for a song, skipping back 15 and forward 30 seconds for a podcast episode: a phone shows one pair or the other, and Settings, Diagnostics says which the page gave it; volume is the phone's own, and the equalizer, loudness levelling and crossfade are off there). A server that cannot be reached shows a page that says so, with a button to try again. See below |
+| **Streaming quality** | On a phone away from home, Settings, *Streaming quality* says how much of a song the phone asks for (320 down to 32 kbps), and a Subsonic app says the same with its own bitrate setting. A song that is bigger is converted to MP3 by the server (with ffmpeg) as it is sent, starts at once, is kept for the next time, and is sent as it is stored whenever the conversion cannot be done. See below |
+| **Server** | Run the same app on a Raspberry Pi or any Linux computer (`mtk serve`) and use it from every device at home, and from outside through a private network such as Tailscale. It answers only to the names you list, one token signs a device in for 90 days, a library folder that is not mounted is never taken for deleted songs, new songs are found by themselves every few hours, and `mtk library reroot` carries a Windows library over with its ratings, plays and playlists. Behind `tailscale serve` it can sign in the Tailscale accounts you list, so that your own devices need no token at all. It also speaks the Subsonic / OpenSubsonic protocol (`/rest`), so the iPhone and Mac apps made for that protocol can play from it. There are no accounts of its own: whoever is signed in can do everything, so reach it only from your own network or a private one. See below |
 
 ### Library tools (Library tools in the sidebar)
 
@@ -276,7 +282,10 @@ has kept itself (a station you added, a show you followed), never an address the
   an episode you have started stays in *New episodes* too. Feeds are asked with the ETag and Last-Modified of the last answer, so an unchanged feed costs
   almost nothing. Seeking works even with hosts that ignore range requests. An episode is *heard* when it is within 30 seconds of the end (a tenth of
   its length for a short one); *Mark as heard* and *Mark all as heard* do it by hand. The place in an episode is kept every ten seconds, when you pause
-  or move on, and when you close the window.
+  or move on, and when you close the window. *Continue listening* offers first the episodes you started and have not finished, the one you listened to last
+  first, and then the newest new episode of each show that has none started (a show you are in the middle of is not offered a second episode beside it).
+  A show's page says *Resume*, and which episode, when one was started, and *Oldest first* lists the episodes from the first one, for a show that is heard from its
+  beginning; the choice is kept.
 - **Safety.** An address that came from a directory, a feed or a pasted link is connected to only if it leads to the public internet: addresses on this
   computer or your home network, and redirects that end up there, are refused, and each connection goes to the address that was checked (so a name
   that changes its answer cannot slip past). A station on your own network is therefore not possible. Feeds are read with a hardened XML reader (no
@@ -300,10 +309,79 @@ one press at a time with the switch off:
 ### Spotify history and ListenBrainz
 
 Listening history, then Import Spotify history walks through it: request the *Extended streaming history* from
-Spotify, choose the ZIP, see what is in it (plays, years, most played artists), add it. Importing twice adds
-nothing twice and every import can be undone. Sending it to your ListenBrainz account is optional and resumable.
-Plays you make in the app are sent to ListenBrainz in the background (Settings, Accounts) when you have saved a
-token: they are kept and retried if you are offline, and a rejected token is reported instead of retried forever.
+Spotify (every play of the account, with how long it was played) and, if you want What to get to count what you saved,
+the *Account data* too, which holds `YourLibrary.json`. Choose each ZIP, see what is in it (plays, years, most played
+artists; albums saved, songs liked, artists followed), add it. Importing twice adds nothing twice and every import of plays
+can be undone; what you saved is a picture of one day, so a newer one replaces the older. Of each play the app keeps its time,
+how long it lasted, the names of the song, artist and album and the song's Spotify ID; not the account name, the addresses,
+the devices or the rest of the account's files. Sending the plays to
+your ListenBrainz account is optional and resumable. Plays you make in the app are sent to ListenBrainz in the
+background (Settings, Accounts) when you have saved a token: they are kept and retried if you are offline, and a rejected
+token is reported instead of retried forever.
+
+### What to get next (Discover, What to get)
+
+The list answers "which albums should I add so that the songs I actually play are here?". It reads the listening history
+(imported from Spotify, and what you play in the app) and compares it with the library:
+
+- A play counts when it lasted 30 seconds or more (the length Spotify counts a stream from), or when its length is not known;
+  skipped songs do not count. Songs, albums and artists are compared by name without case, accents or punctuation, and with
+  *(Remastered 2009)*, *(Deluxe)* and *(feat. ...)* left off, because Spotify's names and the files' tags differ in exactly
+  those ways. A song is yours if the library has a song of that name by that artist on any album.
+- An album brings in all of its songs at once, so the list takes the album that would add the most plays that are not in
+  the library, then the one that would add the most of what is then left, and so on. A song that is on a studio album and on
+  a compilation is counted once. Each line says what the album would add as a share of everything you play, and the top of the
+  tab shows how much of what you play you would have after the top 10, 25, 50, 100, 250 and 500.
+- **Broad** (the default) takes an artist's second album at half its worth and the third at a quarter, so fifty albums reach
+  many artists; **Most played** takes them as they are. The period can be all time, the last three years or the last year.
+- A liked song counts as three more plays and a saved album as eight (choosing says more than playing). Both come from the
+  account data. They are the only part of the account data that is used.
+- *I have this* and *Not interested* leave an album out of the list from then on (Set aside, at the bottom, brings it back).
+- **Copy the list** puts the list in the clipboard as text, and **Spreadsheet** saves it as CSV: names and counts only, with no
+  account, address or time of day, so it can be pasted into a message to someone who is helping choose.
+
+Nothing is downloaded: each album has links to MusicBrainz, Bandcamp and YouTube, to listen first and buy what you love.
+
+### The DJ (Home, DJ)
+
+Start it from Home, or switch **DJ** on above the queue (Now Playing, Up next) to carry on whatever is playing: when three songs are left it adds ten more, chosen from what you play. Each song says why on Now Playing and under it in the queue. Every reason is a number counted from your history, never text made up.
+
+- **What goes with what is playing.** The last three songs of the queue steer the next ones: songs you played within twenty minutes of them in earlier sittings, songs of the same genre and the same years, and what you play a lot (the song, and its artist).
+- **Familiar, Mixed, New to you.** Songs are of three kinds: *played lately*, *to rediscover* (played, but not for 180 days or more) and *never played*. The slider is the share of each: 75, 20 and 5 percent at Familiar, 50, 25 and 25 at Mixed, 15, 25 and 60 at New to you. The shares carry on from one top-up to the next, moving the slider changes what is waiting, and a kind the library has none of gives its share to the others.
+- **Time of day.** A song you mostly play around this hour of the day, by the clock of the device you listen on, weighs more.
+- **Skips.** A song you leave inside ten seconds is not offered for three days and weighs less for weeks after; one you leave between ten and thirty seconds counts half. Its artist weighs a little less for the next three hours. Only the song and when you left it are kept (Settings, DJ, forgets them).
+- **Never** the same artist twice in a row, no more than a third of any thirty songs from one artist, and no song twice inside sixty. A library too small for that repeats sooner.
+
+It reads the history in the app's own database, so it works the same on a server, and nothing is sent anywhere. How much each of these weighs is judgment, not measurement; the numbers are in `musictoolkit/recommend/dj.py`.
+
+### The DJ's voice (Settings, DJ voice)
+
+The DJ can say a few words before one song in four: *Up next: Glacier, by Aurora Vale. You played it 41 times in 2023 and not since March.* The words are a clip of their own in the queue, right before the song they are about, so the music is never cut and nothing waits for them. It is off until the server is told which program makes the sound (`[voice] speak_command` in `config.toml`), and then it is switched on, on each device, in *Settings, DJ voice*, which also has *Try it now*: it makes a clip of a made-up song, plays it, and says how long the voice (and the model, if there is one) took.
+
+- **What it says is only what was counted.** The sentence is built from the song's title and artist, read from the library (not taken from the page), and the reason the DJ gave for choosing it. Nothing is made up.
+- **A small model may put the same facts in other words**, if one is running on the server (`[voice] model_url`; llama.cpp's server, with a model of 1.5 billion parameters or less, is what a Raspberry Pi 5 with 8 GB can run). Its answer is read before anybody hears it and thrown away, and the DJ's own sentence said instead, if it has a number or a number in words that was not in the facts, a name or a place that was not in them, a character that is not a letter, a digit or ordinary punctuation, an address, or if it does not say which song. A model that is slow, not running or silly costs nothing. The checks stop invented numbers and names; they cannot stop a wrong use of right words (a model could say *this week* for *in 2023*), which is why the model is off unless you ask for it.
+- **Never in the way.** A clip is asked for while the songs before it play, made by the voice program in the background at a low priority (one at a time, `nice -n 10`), and kept in `cache/voice` (the oldest are thrown away over `cache_mb`). A clip that is not ready when its turn comes is not played. A clip is said only if the song that follows it is the one it is about: if that song was taken out, or the queue was shuffled or moved, it is passed over. *Previous* does not go back to it, and the queue does not count it among the songs. It is not a listen: nothing is written in your history for it.
+- **On Windows**, in the desktop app, the same settings work in its `config.toml`: a program's path is written as it is (a backslash is part of a path there, not an escape), in double quotes if it has spaces, and the program runs at below-normal priority instead of under `nice`.
+- **Where it is set up** (the program, a voice, the optional model, the settings and what goes wrong) is in [`packaging/linux/README.md`](packaging/linux/README.md#the-djs-voice-0200). It has been run against a stand-in for the voice program and for the model's server, in Chromium, not with a real voice, a real model or an iPhone.
+
+### The Jam (Home, Jam; on a server)
+
+A Jam is for a car or a room: everyone adds songs from their own phone, and the music plays on yours. It is offered where the app runs as a server (`mtk serve`, on a Raspberry Pi) and
+nowhere else, because the page that guests open has to be published by Tailscale Funnel.
+
+- **Start it on the road, with no terminal.** *Home, Jam, Start a Jam.* The app brings the guests' page up, has Tailscale Funnel publish it, and shows a code, a picture to scan with
+  a phone's camera, and a link to copy or share. *End the Jam* takes it off the internet again; so does the server stopping, and so do twelve hours.
+- **One line, once, at home.** The user the server runs as has to be allowed to change Funnel (`sudo tailscale set --operator=mtk`), and Funnel has to be approved for the server
+  in a browser (a link the app shows). *Settings, Jam, Try it now* does a whole round and says what is missing. Every refusal says what to do about it, with the command to copy.
+- **What a guest can do:** see what is playing and what is next, look a song up (titles, artists and albums, twenty results), ask for one (three waiting at once), vote to skip, leave.
+  A guest gets no audio, no covers and no files. A skip needs most of the guests who are there; you can always skip.
+- **What you can do:** add their songs straight away, or say yes to each; take a guest out; end it. The guests' songs go in after the song that is playing and after their earlier
+  songs, so they come in the order they were asked for; the queue says who asked (*Added by Mia*), and they wait for their turn when you play something else.
+- **What is on the internet:** one small web app of its own (`musictoolkit/jam/gateway.py`), with no cookie and no way into the app or the library, answering only to the server's
+  name, with limits on how often a guest may ask and on wrong codes. The code is eight letters and digits. The app itself stays inside your tailnet.
+
+The setup, the settings (`[jam]`), what goes wrong and what each message means are in [`packaging/linux/README.md`](packaging/linux/README.md#a-jam-passengers-add-songs-from-their-own-phones-0190).
+It has been run against a stand-in for the `tailscale` command and in Chromium, not on a real tailnet or an iPhone.
 
 ### Keyboard
 
@@ -355,8 +433,12 @@ defaults to a dry run; pass `--apply` to execute.
 
 | Command | Purpose |
 |---|---|
-| `mtk dashboard [--port N]` | Start the UI (what the desktop app runs). Prints a URL that includes the per-launch token |
-| `mtk scan <path>` | Scan a folder into the library database |
+| `mtk dashboard [--port N]` | Start the UI (what the desktop app runs). At a terminal it prints the link that includes the per-launch token; anywhere else (a log, a service's journal) it prints no token |
+| `mtk serve [--host H] [--port N]` | Run the app as a server for other devices until stopped (see Server mode). Needs `[server] allowed_hosts` to listen beyond this computer |
+| `mtk token [--url https://NAME]` | Show the server's token, or the link to open once on each device |
+| `mtk backup now \| list \| check FILE \| restore FILE [--yes]` | Copies of the database: make one in every folder now, list them, say whether a copy is sound and what it holds, put one back (it says what it would do unless `--yes`, and keeps what the database held) |
+| `mtk library reroot --from D:\Music --to /srv/music/library [--apply] [--update-config]` | Tell the database where the library is now after it was copied (dry run unless `--apply`; a copy of the database is kept) |
+| `mtk scan <path> [--force]` | Scan a folder into the library database. A folder that is not there, or is empty while the library has songs in it (a drive that is not mounted), is refused unless `--force` |
 | `mtk tag <path> [--apply]` | Enrich sparse tags via MusicBrainz (the app's Fix missing tags page does this with review and undo) |
 | `mtk organize <path> [--apply]` | Move/rename into the canonical folder scheme (the app's Organize files page adds preview and undo) |
 | `mtk dedupe [--apply] [--content-hash]` | Detect and quarantine likely duplicates, keeping the best copy of each |
@@ -372,11 +454,98 @@ defaults to a dry run; pass `--apply` to execute.
 `~/.musictoolkit/` (`%USERPROFILE%\.musictoolkit\` on Windows)
 
 - `config.toml`: settings (edited from the app's Settings page)
-- `data/library.db`: the library database (SQLite). Settings has a **Back up database** button
+- `data/library.db`: the library database (SQLite): the ratings, favorites, play history and playlists are only here
+- `backups/`: copies of the database, `library-YYYYmmdd-HHMMSS.db`, one a day and the newest 7 kept (see *Copies of the database*); `library-before-restore-…db` is what the database held before a restore
 - `cache/art/`, `cache/radio/`, `cache/podcasts/`: cached pictures (safe to delete)
 - `cache/discs/`: the temporary copy of the song being ripped, and the converted songs of a music CD being burned (empty unless a rip or a burn is running or was cut short)
 - `cache/convert/`: the temporary WAV of a song Windows decoded for a conversion, removed as soon as that song is done (empty unless a conversion is running or was cut short)
 - `logs/`: `musictoolkit.log` (the app), `backend.log` (startup output) and `updater.log` (update checks)
+
+## Copies of the database
+
+The ratings, favorites, play history, playlists, followed podcasts and saved stations live only in `data/library.db`. The songs can be copied over again from
+anywhere; these cannot. So the app copies the database by itself, and is careful about what a copy is:
+
+- **When, where, how many.** `[database] backup_hours` (24) is how old the newest copy may get; a minute after the app starts, and then every minute it looks, it
+  makes a new one if none is that new. The age is the date of the file, so restarting the app does not start the count again, and `0` turns the copies by themselves
+  off (the Settings button and `mtk backup now` still make one). A copy goes into `backups/` next to `config.toml` and into every folder of `[database] backup_folders`
+  (`["D:/Backups"]`, or on a server the music drive: the database is on the system disk, and a copy on the same disk does not survive the disk). Each folder keeps the
+  newest `backup_keep` (7) copies and nothing else in it is touched. A folder that is not there (a drive that is not connected) is skipped and said in the log, never made;
+  when the drive is back, it is given the newest copy as it is, within the hour (a minute after the app is started).
+- **Whole and checked.** A copy is made with SQLite's own online backup, so it holds what the app has written and the app goes on working while it is made. It is looked over
+  (`PRAGMA quick_check`) before it is given its name, written under another name and renamed (a power cut leaves no half-copy that looks whole), and a copy that goes
+  to another folder is read back and compared. It is one file by itself, and it holds what you listened to, so on Linux and macOS it is readable by its owner and the
+  group and not by everyone on the computer.
+- **How big.** A copy is the size of the database: 96 MB for a library of 100,000 songs and 300,000 plays (the one `scripts/perf_synthetic.py` makes), which takes
+  0.6 s to copy into two folders on the machine it was tried on. Seven of them in each folder are 7 times that.
+- **Looking at them.** Settings, Data, lists each folder (how many copies, how big, how long ago the newest was made), says when a folder has had no new copy for three
+  times `backup_hours` and what went wrong the last time. `mtk backup list` says the same in a terminal; `mtk backup check FILE` says whether a copy is sound and what it holds
+  (songs, plays, playlists, favorites). A server's `/healthz` has `"backups": "ok"`, `"off"` or `"overdue"` (and is `degraded` when overdue), for a monitor.
+- **Putting one back.** Stop the app. `mtk backup restore FILE` says what it would do and changes nothing; with `--yes` the copy becomes the database. A copy that is damaged,
+  is not this app's database, or was made by a newer version of the app is refused. What the database held before is first kept as `library-before-restore-…db` beside
+  the copies (pruning never takes it away), so a restore can be undone by restoring that. Start the app again: it keeps some of what it has read (statistics, mixes) until it is.
+
+## Server mode (a Raspberry Pi, or any Linux computer)
+
+`mtk serve` runs the same app without a window, so that the phone, the tablet and the PC all use one library that lives on a small computer with a
+drive attached. The step-by-step guide, the systemd service and an example config are in [`packaging/linux/`](packaging/linux/README.md). In short:
+
+- **Where it listens** is `[server] host` and `port` in `config.toml` (`127.0.0.1:4533` unless you say otherwise). It **refuses to start** on any
+  other address unless `[server] allowed_hosts` lists the names the devices reach it by (`musicpi.local`, a Tailscale name, an IP address): a request
+  that names anything else gets `403 forbidden host`, which is what stops a web page on another site from using the app through your browser.
+- **The token** is `MTK_TOKEN` or the file `server.token` next to `config.toml` (made at the first start, readable by its owner only, never printed).
+  `mtk token --url https://NAME` shows the link to open once on each device; the device then stays signed in for `[server] login_days` (90). The cookie is
+  `HttpOnly` and `SameSite=Lax` (Strict leaves a cookie out of a page opened from an icon or from a link in another app, and the device would be asked for a token
+  it already gave), and Secure when a proxy on the same computer says the page came over https (`X-Forwarded-Proto`); `/api` refuses a link followed from another
+  site, and any request that changes something, that the browser says a page of another site (or of another name under the same domain) made, whatever cookie
+  it carries. A web app on a Dock or Home Screen is a browser of its own, and WebKit's bug tracker has reports of
+  such apps starting without the cookies they were closed with, so the app also keeps a key in that browser's storage (made from the token and the day it ends, good
+  only at one address, where it is exchanged for the same cookie): a device whose cookie is gone signs itself in again before anyone is asked, and *Sign out of this
+  device* in Settings throws the key and the cookie away. A browser that has only the address (or whose cookie ended and has no key) gets a page with a box for the
+  token (`mtk token` prints it) and a fold-out, *Why does it ask for the token?*, that says what the request carried; eight wrong tokens or keys in a minute make
+  the server refuse all of them for the rest of the minute. Neither the token nor the link is ever written to a log.
+- **Sign in with Tailscale** (no token on any of your devices): `tailscale serve` tells the app which Tailscale account a request came from, and `[server]
+  tailscale_logins = ["you@example.com"]` lists the accounts the server signs in. A phone or a Mac that opens the server's `https://NAME.ts.net` address is
+  then in, with no sign-in link and no pasting; it keeps a cookie that is good only while its account is on the list and the token is the same, so taking an
+  account off the list signs its devices out on their next request. It needs `host = "127.0.0.1"` (the server refuses to start otherwise: on any other address
+  a program on the network could write the header and be anyone), and a page of another site cannot use the identity of the person whose browser it runs in (the
+  browser says where a request came from; a browser too old to say is not believed). A request that came through Tailscale Funnel (the public internet) is
+  refused outright. The sign-in page shows which account Tailscale sees and the line to add; Settings, *How this device signs in*, says how a device got in.
+- **`/healthz`** answers without a token with the version, whether the library folders are there (`ok` or `degraded`) and whether the copies of the database are
+  being made (`"backups": "ok"`, `"off"`, or `"overdue"`, which also makes the status `degraded`), for a monitor (`HEAD` works too, here and on every page and song).
+- **Copies of the database** are made by themselves (see above); on a server, put one more place for them on the music drive with `backup_folders`, and see
+  [`packaging/linux/`](packaging/linux/README.md) for the folder to make, `mtk backup`, and how to restore on the Pi.
+- **A file that is only tags** (an MP3 with no audio frames, an empty file) is found by the scan, listed with a **No audio** mark and counted apart from errors,
+  and is left out of queues, mixes and what is copied to a device, instead of being a traceback in the log and a "can't play" at every shuffle.
+- **A drive that is not mounted** is never taken for "every song was deleted": a scan skips a library folder that is not there, or is empty while the
+  library has songs in it, and playing a song whose drive is gone answers *503* and keeps the song. `[server] rescan_hours` makes the server look
+  for new songs by itself.
+- **Moving a library over** from a Windows PC: copy the music with `robocopy ... /COPY:DAT` (it keeps the dates), copy `library.db`, and run
+  `mtk library reroot --from C:\Users\you\Music --to /srv/music/library --apply --update-config` (`--from` is the folder as the database has it; if no song
+  is in it the command says where the songs are). Every song keeps its number, rating, plays and playlists, and the next scan finds the songs unchanged and
+  reads no tags.
+- **On a phone or a Mac** the same address is the app: open it in Safari, sign in once, and add it to the Home Screen (iPhone, iPad) or the Dock (Mac, Safari
+  in macOS Sonoma or later; Chrome and Edge have *Install*). It then opens from its own icon and stays signed in. A phone needs Tailscale (see the guide),
+  and `tailscale serve` for the `https` address a phone asks for. Settings, *Use it on your phone or Mac*, has the address and the steps.
+- **Apps that speak Subsonic** (`/rest`): the iPhone and Mac apps made for the Subsonic / OpenSubsonic protocol (Amperfy, play:Sub, Substreamer, Narjo; Supersonic,
+  Feishin) can use the server as theirs: type its address, any user name, and the token as the password (or the token as an *API key*; a device that Tailscale signs in
+  needs none of it). They browse by artist, album, genre and year, search, stream the original file (with seeking), show covers and lyrics, star, rate and count
+  listens (which reach the history, and ListenBrainz if it is on), keep playlists (smart ones can be listened to and not changed from an app), list the radio
+  stations, and ask for a scan. A native app keeps the music going with the screen locked better than a web page can, and the ones that have CarPlay and downloads
+  for offline listening bring those. What it checks itself against: every answer is held to the schemas the OpenSubsonic project publishes, and a client library of the
+  protocol runs against a real server in the tests; **no app on the list has been tried yet**. See [`packaging/linux/README.md`](packaging/linux/README.md).
+- **Songs at a lower bitrate**, for a phone on mobile data. A device asks for at most N kilobits a second (the web app: Settings, *Streaming quality*; a Subsonic app: its
+  streaming-quality setting, which it sends as `maxBitRate`, and `format=mp3` for an app that cannot play the file's own format). A song bigger than that is converted by
+  **ffmpeg** (on a Pi: `sudo apt install ffmpeg`; Settings says when it is missing) to MP3 at a constant 32, 48, 64, 96, 128, 160, 192, 256 or 320 kbps. The first bytes go out
+  as they are made, so a song starts at once (several times quicker than it plays); the converted song is kept in `cache/transcode` (`[server] transcode_cache_mb`, 2048, the
+  least recently played go first) so that the next time it is a plain file that can be sought in; at most `transcode_jobs` (2) songs are converted at once, at a low priority.
+  A song that is within 10% of what was asked for is not converted (that would cost quality and save nothing), nothing is converted unless it is asked for, and whatever goes
+  wrong (no ffmpeg, every place taken, a file ffmpeg cannot read) the song is sent as it is stored. Safari asks for the first byte or two of a song before it plays anything and
+  wants its whole length in the answer, so a song that is not made yet is held a few seconds and answered when it is whole. `timeOffset` starts a converted song from a time;
+  `estimateContentLength` is answered; `format=raw` and `download` are always the file. See [`packaging/linux/README.md`](packaging/linux/README.md).
+- **Not yet**: roles (everyone who is signed in, with the token or as a listed Tailscale account, can do everything, including moving and deleting files), a Mac app that needs no
+  browser, and, for Subsonic apps, the play queue that follows you from one device to another, bookmarks, podcasts, sharing and the jukebox. Never forward a port from the
+  internet to it.
 
 ## Security model
 
@@ -387,6 +556,16 @@ refuses requests without it, requests whose `Host` is not a loopback name are
 rejected (DNS rebinding), and a Content-Security-Policy confines the page to its
 own origin. The window itself can't navigate away or open other sites; links
 open in your default browser.
+
+A server (`mtk serve`) listens where you tell it and answers only to the host names you list; its token is the same at every start (kept in a file only its
+account can read, or in the environment), its cookie lasts `login_days` and is Secure over https, the service runs as an account of its own that can
+write only the music and its data folder, and `/healthz` is the only thing that answers without the token. The token is never printed or logged (the access
+log is off; `mtk dashboard` shows its link only to a terminal), a token that was shown anywhere should be replaced as `packaging/linux/README.md` says, and wrong
+tokens are counted and, after eight in a minute, refused for the rest of it. The token (or a Tailscale account you listed, behind `tailscale serve` on a server
+that listens on its own computer only) is the whole of the protection and there are no roles: keep the app on your own network or a private one, and never
+enable Tailscale Funnel (the server refuses what comes through it). A Subsonic app sends its password in the address of every request (that is the protocol), so
+`/rest` is for the `https` address of `tailscale serve`, or a network you trust: a wrong password is counted by the same limit as a wrong token (the access log is off, and
+the only thing a failure writes to the log is the name of the call), and a page of another site cannot borrow a Tailscale sign-in for it.
 
 ## Development
 

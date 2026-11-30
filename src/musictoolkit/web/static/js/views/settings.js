@@ -1,11 +1,19 @@
 // Settings: music folders, accounts, folder layouts, appearance, data.
-import { api, fmt, html, useEffect, useState, useStore } from '../lib.js';
+import { api, fmt, Fragment, html, useAsync, useEffect, useRef, useState, useStore } from '../lib.js';
 import { Icon } from '../icons.js';
 import { Button, PageHeader, Spinner } from '../components.js';
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
-import { bumpLibrary, desktop, go, library, loadAbout, loadSettings, notifyError, openModal, setAccent, setDensity, setTheme, toast, trackJob, ui, updates } from '../state.js';
+import { bumpLibrary, desktop, go, library, loadAbout, loadSettings, notifyError, openModal, saveSettings, setAccent, setDensity, setStreamKbps, setTheme, toast, trackJob, ui, updates } from '../state.js';
+import { STREAM_QUALITIES } from '../items.js';
 import { ACCENTS, accentHex, readableOn } from '../appearance.js';
 import { checkForNewEpisodes } from '../podcasts.js';
+import { lockScreenReport } from '../player.js';
+import { installAdvice, openedAsApp, signInAdvice } from '../install.js';
+import { savedKey, signOutHere } from '../remember.js';
+import { jam } from '../jam.js';
+import { JamSettings } from './jam.js';
+import { voice } from '../voice.js';
+import { VoiceSettings } from './voice.js';
 
 function Card({ icon, title, children, hint }) {
   return html`<section class="card-panel">
@@ -16,13 +24,29 @@ function Card({ icon, title, children, hint }) {
 }
 
 function Switch({ checked, onChange, children }) {
-  return html`<label class="switch"><input type="checkbox" checked=${checked} onChange=${(e) => onChange(e.target.checked)} /><span>${children}</span></label>`;
+  // The box shows what the person turned it to until the save has been answered, and what is kept after that. Without it, any draw of the page that still has the older value (the
+  // answer to a read of the settings asked for before the click, the refresh of something else on the page) puts the box back as it was, and a save that failed leaves it turned.
+  const [shown, setShown] = useState(checked);
+  const [, answered] = useState(0);
+  const saving = useRef(0);
+  useEffect(() => { if (!saving.current) setShown(checked); });
+  async function turned(event) {
+    const value = event.target.checked;
+    setShown(value);
+    saving.current += 1;
+    try {
+      await onChange(value);
+    } finally {
+      saving.current -= 1;
+      answered((count) => count + 1); // (draws it again, and what is kept is shown: the same when the save worked, the old one when it did not)
+    }
+  }
+  return html`<label class="switch"><input type="checkbox" checked=${shown} onChange=${turned} /><span>${children}</span></label>`;
 }
 
 async function save(patch, message = 'Saved') {
   try {
-    const settings = await api('/settings', { method: 'PUT', body: patch });
-    library.set((s) => ({ ...s, settings }));
+    const settings = await saveSettings(patch);
     toast(message, 'success', 2200);
     return settings;
   } catch (error) {
@@ -82,6 +106,62 @@ function ListenCard({ settings }) {
       <${Button} icon="radio" onClick=${() => go('/radio')}>Open Radio<//>
     </div>
     <p class="note"><${Icon} name="info" size=${14} /><span>Listening to a station or a show is not part of your music history, statistics or mixes. Only where you stopped in an episode, and your favorite stations, are kept (inside the app, never in your music folders).</span></p>
+  <//>`;
+}
+
+/** What the DJ draws on and how it chooses, in the words the code uses (the numbers are the ones it runs with). */
+function DjCard() {
+  const [tick, setTick] = useState(0);
+  const { data } = useAsync(() => api('/dj/status'), [tick]);
+  async function forget() {
+    if (!(await confirmDialog({ title: 'Forget the skips', message: 'The DJ will forget which songs you skipped. What you played is not touched.', confirm: 'Forget', danger: true }))) return;
+    try {
+      const done = await api('/dj/skips', { method: 'DELETE' });
+      toast(`Forgot ${fmt.plural(done.removed, 'skip')}`, 'success');
+      setTick((n) => n + 1);
+    } catch (error) { notifyError(error); }
+  }
+  const rows = data && [
+    ['Songs it can choose from', fmt.number(data.songs)],
+    ['Played lately', `${fmt.number(data.kinds.familiar)} (in the last 180 days)`],
+    ['To rediscover', `${fmt.number(data.kinds.rediscover)} (played, but not for 180 days or more)`],
+    ['Never played', fmt.number(data.kinds.new)],
+    ['Skips noted', `${fmt.number(data.skips)} (${fmt.number(data.skips_30d)} in the last 30 days)`],
+  ];
+  return html`<${Card} icon="sparkles" title="DJ" hint="An endless queue chosen from your listening history, with the reason for each song. It works inside the app, where your library is, from what you have played: no account, no model, nothing sent anywhere. Start it from Home.">
+    ${rows && html`<ul class="diag-list" aria-label="What the DJ has to draw on">${rows.map(([label, detail]) => html`<li class="diag" key=${label}><${Icon} name="info" size=${15} /><strong>${label}</strong><span>${detail}</span></li>`)}</ul>`}
+    <details class="how">
+      <summary>How the DJ chooses</summary>
+      <ul>
+        <li><strong>What goes with what is playing.</strong> The last three songs steer the next ones: songs you played within 20 minutes of them, songs of the same genre and the same years, and what you play a lot (the song, and the artist).</li>
+        <li><strong>Familiar, Mixed, New to you.</strong> Songs are of three kinds: played lately, not played for 180 days or more (to rediscover) and never played. The slider is the share of each: 75, 20 and 5 percent at Familiar; 50, 25 and 25 at Mixed; 15, 25 and 60 at New to you. Moving it changes what is waiting in the queue.</li>
+        <li><strong>Time of day.</strong> A song you mostly play around this hour of the day weighs more.</li>
+        <li><strong>Skips.</strong> A song you leave inside ten seconds is not offered for three days and weighs less for weeks after; its artist weighs a little less for the next three hours. A song you leave between ten and thirty seconds counts half.</li>
+        <li><strong>Never</strong> the same artist twice in a row, no more than a third of any thirty songs from one artist, and no song twice inside sixty (a library too small for that repeats sooner).</li>
+      </ul>
+      <p class="subtle">How much each of these weighs is a judgment, not a measurement. Each reason shown under a song is a number counted from your history.</p>
+    </details>
+    <div class="row-actions">
+      <${Button} icon="trash" disabled=${!data?.skips} onClick=${forget}>Forget the skips<//>
+    </div>
+  <//>`;
+}
+
+/** The DJ's voice: shown where the DJ is (anywhere), and says in it whether this server has one. */
+function VoiceCard() {
+  const asked = useStore(voice, (s) => s.available != null);
+  if (!asked) return null;
+  return html`<${Card} icon="mic" title="DJ voice" hint="A few words before some of the songs the DJ chooses, said by a program on this server (nothing is sent anywhere). The sentence is built from what the DJ counted, such as the number of times you played the song; a small model on this server, if there is one, may put it in other words, and anything it adds that was not counted is thrown away and not said.">
+    <${VoiceSettings} />
+  <//>`;
+}
+
+/** Whether this server can run a Jam, checked beforehand, and a button that tries one whole before anybody is waiting. Not shown where a Jam cannot be run (the desktop app). */
+function JamCard() {
+  const available = useStore(jam, (s) => s.available === true);
+  if (!available) return null;
+  return html`<${Card} icon="users" title="Jam" hint="Passengers add songs to the music from their own phones: they scan a code, and a small page opens on the internet through Tailscale Funnel for as long as the Jam runs. Nothing else of yours is opened. Check here that this server is ready, so that starting one on the road is one tap.">
+    <${JamSettings} />
   <//>`;
 }
 
@@ -296,6 +376,108 @@ function WindowCard({ settings }) {
   <//>`;
 }
 
+// ------------------------------------------------------------ on a phone or a Mac
+
+function InstallCard() {
+  const address = location.origin;
+  const { installed, note } = installAdvice({ protocol: location.protocol, hostname: location.hostname, standalone: openedAsApp() });
+  function copy() {
+    navigator.clipboard?.writeText(address).then(() => toast('Address copied', 'success', 1800), () => toast('Select the address and copy it', 'info'));
+  }
+  return html`<${Card} icon="phone" title="Use it on your phone or Mac" hint=${installed ? 'This is the installed app: it opens from its icon, with no browser around it.' : 'Open this app from an icon on a Home Screen or in a Dock, like any other app.'}>
+    <label class="field"><span>This server's address</span>
+      <span class="inline-form">
+        <input type="text" readonly value=${address} onFocus=${(e) => e.target.select()} aria-label="This server's address" />
+        <${Button} icon="copy" onClick=${copy}>Copy<//>
+      </span></label>
+    ${note === 'local' && html`<p class="note warn"><${Icon} name="alert" size=${14} /><span>This address works only on the computer that runs the app. To use the app from a phone, the server has to be reached by a name or address the phone can open (the server guide, <code>packaging/linux/README.md</code>, shows how to do that with Tailscale).</span></p>`}
+    ${note === 'http' && html`<p class="note warn"><${Icon} name="alert" size=${14} /><span>This address is <code>http</code>, not <code>https</code>. A phone can still put it on its Home Screen, but it opens like a bookmark, and the page that says the server cannot be reached is not available. <code>tailscale serve</code> gives the server an <code>https</code> address.</span></p>`}
+    ${!installed && html`<${Fragment}>
+      <h3 class="install-h">iPhone or iPad</h3>
+      <ol class="steps">
+        <li>Put the Tailscale app on the phone and sign in to the account the server is on.</li>
+        <li>Open this address in Safari. If the page asks for the token, sign in with the sign-in link or paste the token (a server that signs in your Tailscale account does not ask: see below).</li>
+        <li>Press Share, then <strong>Add to Home Screen</strong>.</li>
+        <li>Open <strong>Music Kit</strong> from the Home Screen. It stays signed in. If it says it cannot reach the server, open the Tailscale app and check that it is connected.</li>
+      </ol>
+      <h3 class="install-h">Mac</h3>
+      <ol class="steps">
+        <li>Safari (macOS Sonoma or later): <strong>File, Add to Dock</strong>. Chrome and Edge: the menu, then <strong>Install</strong>.</li>
+        <li>Open it from the Dock. It opens in its own window, and the media keys work.</li>
+      </ol>
+    <//>`}
+    <p class="subtle">On an iPhone the volume is the phone's own buttons, and the equalizer, the loudness levelling and the crossfade are not offered: they are what would stop the music when the screen locks.</p>
+  <//>`;
+}
+
+// ------------------------------------------------------------ how much of a song this device streams
+
+function StreamingCard() {
+  const { streamKbps } = useStore(ui);
+  const about = useStore(library, (s) => s.about);
+  const converting = about?.transcoding;
+  function choose(value) {
+    setStreamKbps(value);
+    toast(Number(value) > 0 ? `From the next song, songs are streamed at ${value} kbps or less.` : 'From the next song, songs are streamed as they are stored.', 'success', 3500);
+  }
+  return html`<${Card} icon="phone" title="Streaming quality" hint="How much of a song this device asks the server for. Away from home on mobile data, a lower quality uses a lot less of it.">
+    <label class="field narrow"><span>Quality on this device</span>
+      <select value=${streamKbps} onChange=${(e) => choose(e.target.value)}>
+        ${STREAM_QUALITIES.map((q) => html`<option key=${q.kbps} value=${q.kbps}>${q.label}</option>`)}
+      </select></label>
+    ${converting && (converting.available
+      ? html`<p class="subtle">The server can convert songs (ffmpeg ${converting.ffmpeg || ''}). A song that is bigger than the quality chosen is converted to MP3 on the way and kept on the server: the second time it plays at once, and the first time it can take a few seconds to start.</p>`
+      : html`<p class="note warn"><${Icon} name="alert" size=${14} /><span>This server cannot convert songs (${converting.reason}), so every song is sent as it is stored, whatever is chosen here.</span></p>`)}
+  <//>`;
+}
+
+// ------------------------------------------------------------ how this device signs in
+
+/** What the app does so that a device stays signed in, and the way out: the cookie lasts `days` days, and the key kept in this browser signs the device in again if the browser has lost the cookie. */
+function KeptSignedIn({ days }) {
+  const saved = savedKey();
+  const until = saved ? new Date(saved.expires * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : null;
+  async function signOut() {
+    try {
+      await signOutHere();
+    } catch (error) {
+      notifyError(error);
+    }
+  }
+  return html`<${Fragment}>
+    <p>It stays signed in for ${days} days. ${until ? html`This browser also keeps a key that signs the device in again if the browser loses the cookie; the key is good until <strong>${until}</strong> and is renewed each time the app is opened.` : 'This browser does not keep the key that would sign the device in again if it lost the cookie (its storage is blocked).'}</p>
+    <div class="row-actions"><${Button} icon="x" onClick=${signOut}>Sign out of this device<//></div>
+  <//>`;
+}
+
+function SignInCard() {
+  const { data } = useAsync(() => api('/session'), []);
+  const advice = signInAdvice(data); // (nothing yet, or an app that has no token: nothing to say)
+  if (advice.state === 'open') return null;
+  const copy = (text, what) => navigator.clipboard?.writeText(text).then(() => toast(`${what} copied`, 'success', 1800), () => toast('Select the text and copy it', 'info'));
+  const who = html`<strong>${advice.login}</strong>`;
+  const inToken = 'This device is signed in with the token.';
+  return html`<${Card} icon="user" title="How this device signs in">
+    ${advice.state === 'tailscale' && html`<${Fragment}>
+      <p>Tailscale signs this device in as ${who}. No token is needed, and this device stays signed in for as long as that account is on the server's list.</p>
+      <p class="subtle">To stop signing an account in, take it off <code>tailscale_logins</code> in the <code>[server]</code> section of config.toml on the server and restart it: its devices are signed out at once.</p>
+    <//>`}
+    ${advice.state === 'unlisted' && html`<${Fragment}>
+      <p>${inToken} Tailscale says it belongs to ${who}, which this server does not sign in. To sign that account in without a token, add it to <code>tailscale_logins</code> in the <code>[server]</code> section of config.toml on the server, and restart it.</p>
+      <pre class="line">${advice.entry}</pre>
+      <div class="row-actions"><${Button} icon="copy" onClick=${() => copy(advice.entry, 'Login')}>Copy the login<//></div>
+    <//>`}
+    ${advice.state === 'offer' && html`<${Fragment}>
+      <p>${inToken} Tailscale says it belongs to ${who}. The server can sign that account in without a token, on every device of yours. Add this line to the <code>[server]</code> section of config.toml on the server, then restart it:</p>
+      <pre class="line">${advice.line}</pre>
+      <div class="row-actions"><${Button} icon="copy" onClick=${() => copy(advice.line, 'Line')}>Copy the line<//></div>
+    <//>`}
+    ${advice.state === 'remembered' && html`<p>Tailscale signed this device in, and it stays signed in for as long as that account is on the server's list. This visit did not come through <code>tailscale serve</code>, so Tailscale named no one now.</p>`}
+    ${advice.state === 'token' && html`<p>${inToken} Tailscale did not say who it is, so the server cannot sign it in by itself. Open the server at its <code>tailscale serve</code> address (<code>https://</code> and the name ending in <code>.ts.net</code>), not at its local name or its IP address, and the server learns which account this is.</p>`}
+    ${data?.by === 'token' && data.remember_days > 0 && html`<${KeptSignedIn} days=${data.remember_days} />`}
+  <//>`;
+}
+
 // ------------------------------------------------------------ diagnostics
 
 const KEY_NAMES = { playpause: 'Play/Pause', next: 'Next', previous: 'Previous', stop: 'Stop' };
@@ -307,7 +489,7 @@ const CLOSE_CHOICES = [
 const failed = (part) => part && part.error;
 
 /** The report as rows: { ok: true | false | null, label, detail }. null means "just so you know". */
-function diagnosticRows(report, keys, update, shell) {
+function diagnosticRows(report, keys, update, shell, lock) {
   const rows = [];
   const { database: db, library, drives, devices, phones, discs, services, jobs } = report;
   if (failed(db)) rows.push({ ok: false, label: 'Library database', detail: db.error });
@@ -353,6 +535,16 @@ function diagnosticRows(report, keys, update, shell) {
     const lost = Object.entries(keys).filter(([, held]) => !held).map(([key]) => KEY_NAMES[key] || key);
     rows.push({ ok: lost.length === 0, label: 'Keyboard media keys', detail: lost.length === 0 ? 'Play/Pause, Next, Previous and Stop are claimed by this app.' : `Another program is holding: ${lost.join(', ')}. Close other media players or restart the computer.` });
   }
+  if (lock && !desktop) {
+    const kinds = { track: 'a song', episode: 'an episode', station: 'a radio station', nothing: 'nothing playing yet' };
+    rows.push({
+      ok: null,
+      label: 'Lock screen and headphone buttons',
+      detail: lock.actions.length
+        ? `last given for ${kinds[lock.kind] || lock.kind}: ${lock.actions.join(', ')}. A phone shows one pair of buttons, skipping by seconds (an episode) or the song before and after (a song), never both.`
+        : 'This browser has no media controls to give them to.',
+    });
+  }
   if (!failed(jobs) && jobs.recent_failures.length) for (const j of jobs.recent_failures) rows.push({ ok: false, label: 'A task failed', detail: `${j.title}: ${j.error}` });
   return rows;
 }
@@ -379,13 +571,13 @@ function DiagnosticsCard() {
     setBusy(true);
     try {
       const [report, keys, shell] = await Promise.all([api('/system/diagnostics'), desktop?.mediaKeys ? desktop.mediaKeys() : null, desktop?.desktopInfo ? desktop.desktopInfo() : null]);
-      setResult({ report, keys, shell });
+      setResult({ report, keys, shell, lock: lockScreenReport() });
     } catch (error) {
       notifyError(error);
     }
     setBusy(false);
   }
-  const rows = result ? diagnosticRows(result.report, result.keys, desktop?.update ? update : null, result.shell) : [];
+  const rows = result ? diagnosticRows(result.report, result.keys, desktop?.update ? update : null, result.shell, result.lock) : [];
   return html`<${Card} icon="wrench" title="Diagnostics" hint="Checks the library, folders, drives, accounts and keyboard keys, and writes a report you can copy when something does not work. It never includes passwords, tokens or keys.">
     <div class="row-actions">
       <${Button} icon="search" disabled=${busy} onClick=${run}>${busy ? 'Checking…' : result ? 'Check again' : 'Run diagnostics'}<//>
@@ -427,9 +619,33 @@ function AppearanceCard() {
   <//>`;
 }
 
+/** What the list of copies says, one row each as [ok, label, detail]: how often, what each folder holds, whether they are late, and what went wrong last time. */
+function backupRows(status) {
+  const when = (iso) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? fmt.ago(ms / 1000) : 'a while ago'; };
+  const rows = [[null, 'Schedule', status.hours > 0
+    ? `${status.hours === 1 ? 'Every hour' : `Every ${status.hours} hours`}. The newest ${status.keep} are kept in each folder.`
+    : `Off: a copy is made only when you press the button. The newest ${status.keep} are kept in each folder.`]];
+  status.folders.forEach((folder, index) => {
+    const label = index === 0 ? "App's folder" : 'Another folder';
+    if (folder.copies) rows.push([true, label, `${folder.folder}: ${fmt.plural(folder.copies, 'copy', 'copies')}, ${fmt.bytes(folder.size)}. The newest was made ${when(folder.newest)}.`]);
+    else if (index > 0 && !folder.there) rows.push([false, label, `${folder.folder}: the folder is not there. Is the drive connected?`]);
+    else rows.push([null, label, `${folder.folder}: no copy yet.`]);
+  });
+  if (status.overdue) rows.push([false, 'Late', 'At least one folder has no copy newer than three times the time between copies. Press the button; if that does not help, the activity log says why.']);
+  const missing = new Set(status.folders.filter((folder, index) => index > 0 && !folder.there).map((folder) => folder.folder));  // (said by the folder's own row)
+  (status.last?.problems || []).filter((p) => !missing.has(p.folder)).forEach((p) => rows.push([false, 'Last copy', `${p.folder}: ${p.problem}`]));
+  return rows;
+}
+
 function DataCard({ about }) {
+  const { data: copies, reload } = useAsync(() => api('/system/backups'), []);
   async function backup() {
-    try { const result = await api('/system/backup', { method: 'POST' }); toast(`Backup saved: ${result.path}`, 'success', 9000); } catch (error) { notifyError(error); }
+    try {
+      const result = await api('/system/backup', { method: 'POST' });
+      toast(result.copies.length > 1 ? `Backup saved in ${result.copies.length} places. The first: ${result.path}` : `Backup saved: ${result.path}`, 'success', 9000);
+      result.problems.forEach((p) => toast(`Not saved in ${p.folder}: ${p.problem}`, 'error', 12000));
+    } catch (error) { notifyError(error); }
+    reload();
   }
   return html`<${Card} icon="drive" title="Data">
     ${about && html`<dl class="info-grid">
@@ -438,6 +654,8 @@ function DataCard({ about }) {
       <dt>Library database</dt><dd class="path">${about.db_path} (${fmt.bytes(about.db_size)})</dd>
     </dl>`}
     <p class="subtle">Your play history, playlists, ratings and favorites live only in the library database. Your music files are separate.</p>
+    ${copies && html`<ul class="diag-list" aria-label="Copies of the database">${backupRows(copies).map(([ok, label, detail], i) => html`<li class="diag ${ok === true ? 'ok' : ok === false ? 'bad' : ''}" key=${i}>
+      <${Icon} name=${ok === true ? 'check' : ok === false ? 'alert' : 'info'} size=${15} /><strong>${label}</strong><span>${detail}</span></li>`)}</ul>`}
     <div class="row-actions">
       <${Button} icon="download" onClick=${backup}>Back up the database now<//>
       <${Button} icon="list" onClick=${() => openModal({ title: 'Activity log', width: 820, render: () => html`<${LogViewer} />` })}>View the activity log<//>
@@ -456,10 +674,16 @@ export function SettingsView() {
       <${AccountsCard} settings=${settings} />
       <${OnlineCard} settings=${settings} />
       <${ListenCard} settings=${settings} />
+      <${DjCard} />
+      <${VoiceCard} />
+      <${JamCard} />
       <${LayoutsCard} settings=${settings} />
       <${DiscsCard} settings=${settings} />
       <${UpdatesCard} settings=${settings} />
       ${desktop?.setCloseAction && html`<${WindowCard} settings=${settings} />`}
+      ${!desktop && html`<${InstallCard} />`}
+      ${!desktop && html`<${StreamingCard} />`}
+      ${!desktop && html`<${SignInCard} />`}
       <${AppearanceCard} />
       <${DiagnosticsCard} />
       <${DataCard} about=${about} />

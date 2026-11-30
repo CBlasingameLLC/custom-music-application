@@ -58,7 +58,8 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
-  # The interface in a real Chromium: clicks, keyboard, audio element, drag and drop.
+  # The interface in a real Chromium: clicks, keyboard, audio element, drag and drop. And in WebKit, Safari's own engine, for what a phone's
+  # browser does that Chromium cannot say (tests/e2e/test_webkit.py): MTK_REQUIRE_WEBKIT makes a WebKit that does not start an error, not a skip.
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -73,11 +74,44 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -e ".[dev,e2e]"
 
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+      - name: Install Chromium and WebKit
+        run: python -m playwright install --with-deps chromium webkit
+
+      - name: Install ffmpeg (the browser tests of a song converted on the way play the real one)
+        run: sudo apt-get install -y ffmpeg
 
       - name: Run browser tests
+        env:
+          MTK_REQUIRE_WEBKIT: '1'
         run: python -m pytest tests/e2e -q
+
+  # The backend where a server runs it: Linux on x86-64 and on arm64 (a Raspberry Pi 5 is arm64), with the Python of Debian 12
+  # (Raspberry Pi OS "Bookworm") and of Debian 13 ("Trixie"). Everything that needs Windows skips itself.
+  linux:
+    name: linux (${{ matrix.os }}, python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+        python: ['3.11', '3.13']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install ffmpeg (it converts songs to a lower bitrate for a phone on mobile data, and the tests of that run the real one)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Run tests
+        run: python -m pytest -q --ignore=tests/e2e
 
   build:
     needs: version
@@ -343,7 +377,7 @@ jobs:
           python scripts\smoke_desktop.py --music tests\fixtures --skip-external --expect-tray --expect-updater --expect-mtp-helper --expect-disc-helper -- (Join-Path $dir 'Music Toolkit.exe')
 
   release:
-    needs: [version, test, e2e, build, upgrade, update]
+    needs: [version, test, e2e, linux, build, upgrade, update]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.version.outputs.tag_exists == 'false'
     runs-on: ubuntu-latest
     permissions:
