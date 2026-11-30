@@ -11,6 +11,7 @@ from pathlib import Path
 import uvicorn
 from playwright.sync_api import expect
 
+from musictoolkit import __version__
 from tests.conftest import build_web
 from tests.e2e.conftest import TOKEN, wait_until
 
@@ -83,12 +84,45 @@ def test_a_server_that_cannot_be_reached_is_said_so_and_trying_again_gets_the_ap
     context.set_offline(True)
     page.reload()
     expect(page.get_by_role("heading", name="Can't reach your music server")).to_be_visible()
-    expect(page.get_by_text("Tailscale")).to_be_visible()
+    expect(page.get_by_text("this device is on your tailnet")).to_be_visible()  # (the sentence that says what to check; the checklist under it names Tailscale too)
     assert page.locator(".sidebar").count() == 0
     context.set_offline(False)
     page.get_by_role("link", name="Try again").click()
     page.wait_for_selector(".sidebar")  # (the same address, the same cookie: the app, with nobody signing in again)
     context.close()
+
+
+def test_the_page_for_a_server_that_cannot_be_reached_says_how_it_failed_and_when_it_last_was_reached_and_the_app_comes_back_by_itself(browser, live):
+    context, page, _problems = _context(browser, live)
+    _ready(page)
+    wait_until(page, "navigator.serviceWorker.controller !== null", 10)
+    # (the app notes each answer of the server in the browser: a time and the server's version, and nothing else)
+    wait_until(page, "(JSON.parse(localStorage.getItem('mtk.lastContact') || '{}').version || '') !== ''", 15)
+    assert set(page.evaluate("JSON.parse(localStorage.getItem('mtk.lastContact'))")) == {"at", "version"}
+    context.set_offline(True)
+    page.reload()
+    expect(page.get_by_role("heading", name="Can't reach your music server")).to_be_visible()
+    assert page.evaluate("document.documentElement.dataset.kind") == "failed"  # (the connection failed at once: it did not wait for an answer)
+    expect(page.get_by_text("could not even start a connection")).to_be_visible()
+    expect(page.locator("#last")).to_contain_text("This device last reached the server")
+    expect(page.locator("#last")).to_contain_text(f"version {__version__}")
+    assert page.locator(".sidebar").count() == 0
+    context.set_offline(False)
+    page.wait_for_selector(".sidebar", timeout=25_000)  # (nobody pressed Try again: the page looked at the server, and loaded the app when it answered)
+    context.close()
+
+
+def test_diagnostics_say_how_this_device_reaches_the_server_and_how_fast_it_answers(browser, live):
+    context, page, problems = _context(browser, live)
+    page.evaluate("location.hash = '#/settings'")
+    page.get_by_role("button", name="Run diagnostics").click()
+    row = page.locator(".diag", has_text="This device and the server")
+    expect(row).to_contain_text("by this computer itself, over http")
+    expect(row).to_contain_text("answered in")
+    expect(row).to_contain_text(f"server {__version__}")
+    assert "Tailscale" not in row.inner_text() and "ts.net" not in row.inner_text()  # (a name is never in it: the report can be pasted into a message)
+    context.close()
+    assert not problems, problems
 
 
 def test_a_server_that_answers_with_a_refusal_is_not_hidden_behind_that_page(browser, live):

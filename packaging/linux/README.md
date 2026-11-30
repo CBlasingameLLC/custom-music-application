@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.20.1 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.20.2 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -162,7 +162,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.20.1` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.20.2` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -517,7 +517,7 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 | The sign-in page says *Tailscale says this device belongs to X. This server does not sign in that account* | X is not on `tailscale_logins`. Add it exactly as shown (capitals do not matter), restart |
 | `401 unauthorized`, or the page with the box for the token | The device is not signed in: open the link from `mtk token --url ...`, or paste the token (`mtk token`) into the box |
 | "Too many wrong tokens. Try again in N seconds." (`429`) | Eight wrong tokens came in within a minute (a typo, a program with an old token). Wait; devices that are signed in are not affected |
-| A page that says **Can't reach your music server**, with a *Try again* button | The phone or Mac got no answer from the server within eight seconds (the installed app shows this instead of the browser's own error). Tailscale is off on the phone, the phone is on a different account, or the server is off: check each, then press *Try again* |
+| A page that says **Can't reach your music server**, with a *Try again* button | The phone or Mac got no answer from the server (the installed app shows this instead of the browser's own error). The page says how: *did not get an answer within 8 seconds* (nothing came back: a tunnel that is switched on but carries nothing, or a server that is off) or *could not even start a connection* (it failed at once: no network, or the name was not found). It looks again by itself every few seconds and opens the app when the server answers, and it says when the device last got through. If the server is well, see *The phone cannot reach the server, and the server is well* below |
 | The app on the Home Screen asks for the token | Its cookies are not Safari's: before iOS 17 they are not copied when the app is added, and a cookie that was cleared is gone. Paste the token once; the app then stays signed in for `login_days` |
 | A Jam says **The app is not allowed to change Tailscale's settings** | The user the service runs as is not Tailscale's operator. Run, once, `sudo tailscale set --operator=mtk` (Settings, Jam, shows the line for the right user) |
 | A Jam says **Funnel has not been approved for this server yet**, with a link | Open the link in any browser and approve Funnel for this server (once), then start the Jam again |
@@ -553,11 +553,25 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 | `Cannot start the server: [database] backup_keep must be a whole number, 1 or more.` (or `backup_hours`, `backup_folders`) | The setting is of the wrong kind; the message says which and how it should be written. The server does not start rather than go without the copies you asked for |
 | An update says `cd: custom-music-application: No such file or directory` and then `ERROR: Directory '.' is not installable` | The commands ran in a folder that has no clone of the program (it was cloned somewhere else, or deleted: it is only needed to update). Nothing was changed, and the service was started again (the old version is running). Use the block under *Update*: it clones the release into `~/custom-music-application` when it is not there, and stops before the service is stopped if a step fails |
 
+### The phone cannot reach the server, and the server is well
+
+Look before you switch anything off and on again: that erases what there is to see. Three read-only commands on the Pi say which side it is:
+
+```bash
+curl -s http://127.0.0.1:4533/healthz     # {"status":"ok","version":...}: the program is answering
+sudo tailscale serve status               # https://NAME.ts.net (tailnet only), |-- / proxy http://127.0.0.1:4533: the address the phone uses is published
+tailscale ping -c 3 NAME-OF-THE-PHONE     # "pong from ...": the Pi can reach the phone; timeouts: the phone's tunnel carries nothing
+```
+
+- **The first two are well and the ping times out:** the phone says *Connected* and carries nothing (iOS can leave the VPN in that state). On the phone, switch Tailscale off and on in its app **and** in Settings, General, VPN & Device Management, VPN; if that is not enough, restart the phone. Run the ping again: `pong` means it is back, and the page opens the app by itself.
+- **To tell the phone's tunnel from its lookup of the name,** open `https://100.x.y.z/` (the Pi's Tailscale address, which the Tailscale app shows) in Safari. No worker stands in front of that address, so Safari answers for itself. A certificate or secure-connection error within a few seconds means the tunnel reaches the Pi, and the name is what fails (in the Tailscale app, *Use Tailscale DNS settings* on). A page that keeps loading for half a minute means the tunnel does not.
+- **A Jam changes how it looks, not what is wrong.** While a Jam runs, Funnel makes the Pi's name public: Tailscale [sets up public DNS records for it](https://tailscale.com/blog/introducing-tailscale-funnel). A device that is not really on the tailnet then reaches Funnel's relay instead of failing at once. The Pi's log shows it: `journalctl -u tailscaled | grep handleIngress` says `got ingress conn for unconfigured "NAME.ts.net:443"; rejecting` (port 443 is the app's, and only the Jam's own port is published). That is a sign that the connection did not go through the tailnet, not a fault of the app.
+
 ## Update
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.1`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.2`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \
