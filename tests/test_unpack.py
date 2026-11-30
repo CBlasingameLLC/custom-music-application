@@ -241,6 +241,30 @@ def test_what_is_made_is_open_to_the_group_as_the_guide_sets_the_library_up(tmp_
     assert asked["01 A.flac"] == 0o664 and stat.S_IMODE((tmp_path / "P" / "Disc 1" / "Part A" / "01 A.flac").stat().st_mode) & 0o664 == 0o664
 
 
+@pytest.mark.skipif(os.name != "posix", reason="modes are a Linux matter")
+def test_a_service_that_may_not_set_the_setgid_bit_still_gives_the_group_the_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The guide's service has RestrictSUIDSGID=yes: a chmod that sets the setgid bit is refused. The folder is then given 775 without it."""
+    real_chmod = os.chmod
+
+    def refuses_setgid(path, mode, *args, **kwargs):
+        if mode & (stat.S_ISUID | stat.S_ISGID):
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+        return real_chmod(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "chmod", refuses_setgid)
+    make_zip(tmp_path / "S.zip", {"Disc 1/01 A.flac": SONG})
+    old = os.umask(0o077)  # (stricter than the guide's 0002: without the fallback the folders would stay closed to the group)
+    try:
+        unpack_here(tmp_path)
+        made = make_folder(tmp_path / "library" / "_new")
+    finally:
+        os.umask(old)
+
+    for folder in (tmp_path / "S", tmp_path / "S" / "Disc 1", made):
+        assert stat.S_IMODE(folder.stat().st_mode) & 0o775 == 0o775, folder
+    assert stat.S_IMODE((tmp_path / "S" / "Disc 1" / "01 A.flac").stat().st_mode) & 0o664 == 0o664
+
+
 def test_the_progress_goes_up_to_the_whole_and_says_which_zip(tmp_path: Path) -> None:
     album(tmp_path, "A.zip")  # 20,092 bytes
     album(tmp_path, "B.zip", **{"setup.exe": b"MZ" * 50})  # (a file that is left out is still part of what the zip holds: 100 bytes the bar must still get past)

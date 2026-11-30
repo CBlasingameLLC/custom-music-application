@@ -138,13 +138,19 @@ def make_folder(folder: Path) -> Path:
 
 
 def _open_up(path: Path, *, directory: bool) -> None:
-    """On a server, what the program makes is writable by its group as the guide sets the library up (2775 for a folder, 664 for a file). Not on Windows."""
+    """On a server, what the program makes is writable by its group as the guide sets the library up (2775 for a folder, 664 for a file). Not on Windows.
+
+    The guide's service has `RestrictSUIDSGID=yes`, which refuses a chmod that sets the setgid bit (EPERM). A folder then keeps the group of the folder it is made in (that one
+    has the bit) and is given 775 without it: the group can write, which is what matters."""
     if os.name != "posix":
         return
-    try:
-        os.chmod(path, 0o2775 if directory else 0o664)
-    except OSError:
-        pass  # (a drive that does not keep modes: nothing to do)
+    modes = (0o2775, 0o775) if directory else (0o664,)
+    for mode in modes:
+        try:
+            os.chmod(path, mode)
+            return
+        except OSError:
+            continue  # (the next mode, or none: a drive that does not keep modes has nothing to be done about it)
 
 
 def _ensure_dir(root: Path, parts: tuple[str, ...]) -> None:
