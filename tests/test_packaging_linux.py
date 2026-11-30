@@ -90,6 +90,14 @@ def test_the_install_guide_names_the_same_places_as_the_service_and_the_version_
     # The program has no inbox: it looks for music only in the library folders, and Organize files moves only songs it already knows, inside one. A guide that
     # sent new music to a folder of its own would send it where nothing happens.
     assert "/srv/music/inbox" not in guide
+    # The new music is opened by the app (Add music), and the guide says what that does with a zip, and where the trash of a server is: a zip put there takes its room
+    # until the trash is emptied, which is the one thing about it that cannot be seen from the page.
+    for word in ("*Library tools, Add music, Unpack*", "`_new` itself stays", "/srv/music/.Trash-", "*Delete it*", "*Keep it in _unpacked*", "whole or not at all", "points outside the folder"):
+        assert word in guide, word
+    assert "unzip" not in guide  # (no zip is opened by hand any more)
+    # The share that goes straight to the folder Add music looks at (a download saved anywhere else is not found), in the Samba settings and in every way of copying
+    assert r"[incoming]\n   path = /srv/music/library/_new" in guide and r"sudo install -d -o mtk -g music -m 2775 /srv/music/library/_new" in guide
+    assert r"robocopy" in guide and "\\\\musicpi\\incoming" in guide and "smb://musicpi/incoming" in guide
     assert f"--branch v{__version__} " in guide  # (the guide installs the release it came with)
     assert "mtk --config /var/lib/musictoolkit/config.toml token --url" in guide
     assert _unit()["Service"]["ExecStart"].split()[0] in guide

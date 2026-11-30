@@ -20,7 +20,7 @@ PLAYER = "import('/static/js/player.js')"
 # Every page of the app that does not need something to be set up first.
 ROUTES = [
     "/", "/songs", "/albums", "/artists", "/playlists", "/favorites", "/recent", "/radio", "/podcasts", "/discover", "/stats",
-    "/history", "/history/import", "/tools", "/tools/enrich", "/tools/organize", "/tools/convert", "/tools/duplicates",
+    "/history", "/history/import", "/tools", "/tools/add-music", "/tools/enrich", "/tools/organize", "/tools/convert", "/tools/duplicates",
     "/tools/missing", "/discs", "/devices", "/settings", "/mixes", "/search/Aurora", "/now",
 ]
 

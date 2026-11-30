@@ -25,7 +25,7 @@ background, and installs it when you close the app (or right away from
 Settings, Updates, "Restart and install"). Switch it off in the same card.
 Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
-## What it does (v0.20.2)
+## What it does (v0.21.0)
 
 | Area | Features |
 |---|---|
@@ -61,6 +61,7 @@ Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
 | Tool | What it does |
 |---|---|
+| **Add music** | Albums from a music store come as zips. Put them in the `_new` folder that the app makes inside a library folder (copy them over the network to a server, or save them there), and **Unpack** opens every one into a folder of its own, as a job with progress and a Cancel button: a name that points outside the folder, a link, a program, a password, a damaged file (every file's checksum is checked as it is copied), a zip with no song in it, a file shrunk far more than music can be, or one that would not fit on the drive is refused or left out, with the reason, and a zip is opened whole or not at all. Nothing is written over (a taken name becomes `Name (2)`), and a copy that is still going on is left alone. The zip then goes to the trash, is deleted, or is kept, as you choose; the songs are found by themselves, ready for **Organize files**, which never removes `_new`. It works from a phone, so new music needs no terminal. See the Linux guide |
 | **Edit tags** (right-click a song, or select several) | Write title, artist, album artist, album, genre, year and track/disc numbers into MP3, FLAC, M4A, Ogg and Opus files, for one song, a selection or a whole album. Every save is one batch; **Undo** puts the old tags back |
 | **Fix missing tags** | Songs with no title, artist or album are looked up on MusicBrainz in the background (about one per second, survives a restart). You review the matches (confidence shown), apply the ones you trust, or "Apply all 90%+". Fills empty tags by default; replacing existing ones is an explicit switch |
 | **Organize files** | Pick a folder and a layout (presets or your own, with live examples), preview every move, apply as one batch. Lyrics (`.lrc`) follow the song, folder art is copied so albums keep covers, emptied folders are removed, nothing is overwritten (name clashes are listed), Windows rules are enforced (reserved names, 260-character paths). **Undo** restores files, lyrics and covers |

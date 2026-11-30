@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 import warnings
+import zipfile
 from pathlib import Path
 from typing import Callable
 
@@ -238,6 +239,28 @@ class Tour:
             page.get_by_role("button", name="Genre").click()
             expect(page.locator(".popover")).to_be_visible()
 
+        def add_music_waiting() -> None:
+            page.evaluate("location.hash = '#/tools/add-music'")
+            settled(page)
+            api(page, "/tools/add-music/folder", "POST", {"root": api(page, "/tools/add-music/info")["root"]})
+            new = Path(api(page, "/tools/add-music/info")["folder"]["folder"])
+            with zipfile.ZipFile(new / "Nova Rae - First Light.zip", "w") as archive:
+                archive.writestr("01 Sunrise.mp3", b"\0" * 2048)
+            (new / "Broken.zip").write_bytes(b"this is not a zip file")
+            page.evaluate("location.hash = '#/tools'")  # (away and back: the page looks afresh)
+            settled(page)
+            page.evaluate("location.hash = '#/tools/add-music'")
+            expect(page.get_by_role("button", name="Unpack 2 zips")).to_be_visible()
+            settled(page)
+
+        def add_music_unpacked() -> None:
+            add_music_waiting()
+            page.get_by_label("When a zip has been unpacked").select_option(label="Keep it in _unpacked")
+            page.get_by_label("Find the new songs when it is done").uncheck()  # (what is in the zip here is not music: the library is left as it is)
+            page.get_by_role("button", name="Unpack 2 zips").click()
+            expect(page.get_by_role("status", name="What the last unpacking did")).to_be_visible()
+            settled(page)
+
         def convert_previewed() -> None:
             page.evaluate("location.hash = '#/tools'")  # (from the tools page: the form is drawn afresh, with nothing chosen)
             settled(page)
@@ -279,6 +302,9 @@ class Tour:
             ("listening history", self.at("#/history")),
             ("spotify import", self.at("#/history/import")),
             ("library tools", self.at("#/tools")),
+            ("add music, no folder yet", self.at("#/tools/add-music")),
+            ("add music, zips waiting", add_music_waiting),
+            ("add music, after unpacking", add_music_unpacked),
             ("fix missing tags", self.at("#/tools/enrich")),
             ("organize files", self.at("#/tools/organize")),
             ("convert songs", self.at("#/tools/convert")),

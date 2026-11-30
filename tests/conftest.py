@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import shutil
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -39,6 +40,21 @@ def make_track(directory: Path, filename: str, source: str = "complete_tags.mp3"
     for key, value in tags.items():
         audio[key] = str(value)
     audio.save()
+    return path
+
+
+def zip_album(
+    into: Path, album: str, artist: str, tracks: list[tuple[str, str, int]], name: str | None = None, source: str = "complete_tags.mp3",
+) -> Path:
+    """What a music store sends: one zip of real songs (with their tags: `tracks` are (file name, title, track number)) and a cover picture, made in `into`.
+    The songs are written beside `into`'s parent, not in it, so a scan of the library does not find the originals too."""
+    staging = into.parent.parent / "staging" / album
+    songs = [make_track(staging, filename, source, title=title, artist=artist, albumartist=artist, album=album, tracknumber=number) for filename, title, number in tracks]
+    path = into / (name or f"{artist} - {album}.zip")
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
+        for song in songs:
+            archive.write(song, song.name)
+        archive.writestr("cover.jpg", jpeg_bytes())
     return path
 
 
