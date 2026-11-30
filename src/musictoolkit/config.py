@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import threading
 import tomllib
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -248,11 +249,22 @@ def load_config(path: Path | str | None = None) -> Config:
     )
 
 
+_SAVE_LOCK = threading.Lock()  # one save at a time in this program: the file written is always the newest state of the config
+
+
 def save_config(path: Path | str, config: Config) -> None:
-    """Write the config as TOML, atomically (a crash mid-write must not leave
-    the user without a config). Comments in a hand-edited file are not kept."""
+    """Write the config as TOML, atomically (a crash mid-write must not leave the user without a config), and safely when saves arrive together:
+    the Settings page sends one request per field, and the server answers them on separate threads. Comments in a hand-edited file are not kept."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_bytes(tomli_w.dumps(asdict(config)).encode("utf-8"))
-    os.replace(temp, path)
+    # A temp file of its own (the program and the thread are in its name). Saves that shared one name wrote into each other's file, and the second
+    # to rename it found it gone: `FileNotFoundError`, a 500 for the page. Under the lock the config is read when the file is written, so the
+    # last save to run leaves the newest state, whatever order the requests came in.
+    temp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    with _SAVE_LOCK:
+        try:
+            temp.write_bytes(tomli_w.dumps(asdict(config)).encode("utf-8"))
+            os.replace(temp, path)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
