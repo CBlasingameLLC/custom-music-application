@@ -602,12 +602,23 @@ def test_an_unpacking_that_was_cut_short_by_the_power_is_taken_away_and_made_aga
     assert (left / ".unpacking").exists() and (tmp_path / "Aurora Vale - Northern Lights.zip").exists()  # (what the power cut left: a folder with its mark, and the zip, untouched)
     (tmp_path / "Mine").mkdir()  # (a folder that is somebody's, and has no mark: not touched)
     (tmp_path / "Mine" / "keep.flac").write_bytes(SONG)
+    for other in ("b left", "C left"):  # (two more that were cut short, to see the order they are said in: by name, whatever the capitals)
+        (tmp_path / other).mkdir()
+        (tmp_path / other / ".unpacking").touch()
 
     again = unpack_here(tmp_path)
 
-    assert again.cleaned == ["Aurora Vale - Northern Lights"] and [u.folder for u in again.unpacked] == ["Aurora Vale - Northern Lights"]  # (the name is free again: not "(2)")
+    assert again.cleaned == ["Aurora Vale - Northern Lights", "b left", "C left"] and [u.folder for u in again.unpacked] == ["Aurora Vale - Northern Lights"]  # (the name is free again: not "(2)")
     assert (left / "01 Glacier.flac").exists() and not (left / ".unpacking").exists() and (tmp_path / "Mine" / "keep.flac").exists()
-    assert again.to_dict()["cleaned"] == ["Aurora Vale - Northern Lights"] and unpack_here(tmp_path).cleaned == []
+    assert again.to_dict()["cleaned"] == ["Aurora Vale - Northern Lights", "b left", "C left"] and unpack_here(tmp_path).cleaned == []
+
+
+def test_a_folder_that_cannot_be_taken_away_is_not_said_to_have_been(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "Left").mkdir()
+    (tmp_path / "Left" / ".unpacking").touch()
+    monkeypatch.setattr(unpack.shutil, "rmtree", lambda *args, **kwargs: None)  # (the drive would not let it go)
+
+    assert unpack.remove_unfinished(tmp_path) == [] and (tmp_path / "Left").is_dir()
 
 
 def test_a_mark_that_cannot_be_taken_off_is_a_reason_to_leave_the_zip_alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
