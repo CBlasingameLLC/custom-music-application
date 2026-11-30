@@ -24,6 +24,8 @@ import uvicorn  # noqa: E402
 from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
+from musictoolkit import __version__  # noqa: E402
+from musictoolkit.updates import Release, Updates  # noqa: E402
 from tests.conftest import build_music_dir, build_web  # noqa: E402
 
 TOKEN = "e2e-token"
@@ -76,6 +78,8 @@ def live(tmp_path: Path):
         "[00:00.50]Frozen in the dark\n[00:03.00]Glacier, glacier\n[00:06.00]Slowly moving\n", encoding="utf-8"
     )
     web = build_web(tmp_path, None, token=TOKEN)
+    # No test asks GitHub for the latest release (a test of the card makes its own): this server has the latest, and no updater.
+    web.ctx.updates = Updates(web.ctx.data_dir, fetch=lambda: Release(f"v{__version__}", __version__, None), supported=True)
     server = uvicorn.Server(uvicorn.Config(web.app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

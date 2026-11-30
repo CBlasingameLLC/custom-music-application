@@ -16,6 +16,7 @@ import { jam } from '../jam.js';
 import { JamSettings } from './jam.js';
 import { voice } from '../voice.js';
 import { VoiceSettings } from './voice.js';
+import { ServerUpdate, useServerUpdate } from './serverupdate.js';
 
 function Card({ icon, title, children, hint }) {
   return html`<section class="card-panel">
@@ -360,6 +361,14 @@ function UpdatesCard({ settings }) {
   <//>`;
 }
 
+function ServerUpdateCard() {
+  const update = useServerUpdate();
+  if (desktop || !update.card.show) return null;  // (the desktop app updates itself, above; a server on another system than Linux has no updater)
+  return html`<${Card} icon="download" title="Update this server" hint="Installs a newer version of Music Toolkit on the computer that runs it, from this project's page on GitHub, and starts it again. Everything that needs the network is done while the music plays; the music stops for about a minute while the new version is put in. The database is copied first, and if the new version does not start, the old one and the database are put back.">
+    <${ServerUpdate} update=${update} />
+  <//>`;
+}
+
 // ------------------------------------------------------------ window and tray (desktop app only)
 
 function WindowCard({ settings }) {
@@ -687,6 +696,7 @@ export function SettingsView() {
       <${LayoutsCard} settings=${settings} />
       <${DiscsCard} settings=${settings} />
       <${UpdatesCard} settings=${settings} />
+      <${ServerUpdateCard} />
       ${desktop?.setCloseAction && html`<${WindowCard} settings=${settings} />`}
       ${!desktop && html`<${InstallCard} />`}
       ${!desktop && html`<${StreamingCard} />`}

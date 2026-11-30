@@ -1,0 +1,638 @@
+#!/usr/bin/python3
+"""Music Toolkit's updater: what the Update button in the app's Settings runs, as root, on a server.
+
+The app cannot update itself. It runs as the account `mtk`, which may write its own data and the music and nothing else of the computer (musictoolkit.service),
+so the app only *asks*: it writes the release it wants, one line such as `v0.24.0`, to /var/lib/musictoolkit/update-request. systemd watches that file
+(musictoolkit-update.path) and starts this program (musictoolkit-update.service) when it appears. This is installed once, from the guide, and kept up to date by
+every update it makes. It uses nothing but Python's own library, and never a shell.
+
+What it accepts. Nothing from the request but a version number written the way releases are (`v1.2.3`): the address it fetches from is fixed in this file, it must be a
+version newer than the one installed (going back is not done from a button), and a request that is more than ten minutes old, or is not an ordinary small file, is
+thrown away. Whoever can sign in to the app can ask for the update; they cannot make this program do anything else.
+
+What it does, in this order (each step needs the one before it):
+
+  1. Checks the request, which version is installed, and that the disk has room for the new version and for a copy of the old one.
+  2. Downloads the release from GitHub (`git clone --depth 1 --branch vX.Y.Z`) into a folder of its own and checks that the program inside says it is that version.
+  3. Gets everything the new version needs (`pip wheel`: the program and every package it uses, downloaded and built, and not installed).
+  4. Copies the folder that holds the installed program (/opt/musictoolkit/venv) to `venv.previous`.
+     All four steps are done while the server goes on running. A failure in any of them leaves everything as it was: no network, a version that does not
+     exist, a package that cannot be had, a full disk. This is the part that fails on a slow or absent connection, and it costs nothing.
+  5. Stops the server (from here the music is silent).
+  6. Copies the database (`mtk backup now`, as the server's own account, now that nothing writes to it). No copy, no update: the server is started again.
+  7. Installs the new version from what step 3 got (`pip install --no-index`: no network is needed now, so the time the server is stopped is the install and
+     the start), and has the account the server runs as load the program once, so that a package that is missing or a file it cannot read is found before the server is started.
+  8. Starts the server and waits for it to say, at /healthz, that it is the new version, and still says so a few seconds later.
+
+A step from 7 on that fails puts everything back: the stopped server is stopped, `venv.previous` takes the place of the program, the copy of the database made in step 6
+is restored (the new version may have changed the database's layout, which an old version does not know), and the old version is started. The app says what happened
+(Settings, Update), and this program ends with a status the app reads: /run/musictoolkit-update/status.json, in a folder that only root can write, so that nothing the
+app does can make this program write somewhere else.
+
+What it does not do: change the server's own unit file, the configuration, the music or anything but the program and (on a failed update) the database. A release
+that needs anything of those says so in the guide. It does not know what the new version does: a version that starts and answers is an update that worked.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ipaddress
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+import tomllib
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+REPO = "https://github.com/CBlasingameLLC/custom-music-application.git"  # the only place a release is fetched from
+PROGRAM = "musictoolkit"  # what pip calls it
+NUMBER = r"(0|[1-9][0-9]{0,3})"
+TAG = re.compile(rf"v{NUMBER}\.{NUMBER}\.{NUMBER}")  # a release's name: the whole request, and nothing else, has to be this
+VERSION_LINE = re.compile(r"""^__version__\s*=\s*["']([^"']+)["']""", re.MULTILINE)
+COPY_NAME = re.compile(r"library-\d{8}-\d{6}\.db")  # what backup.py names a copy of the database
+FORMAT = 1  # the version of the status file (the app says so when it meets one it does not know)
+STEPS = 8
+REQUEST_BYTES = 64  # a release name is at most 15; anything longer is not one
+REQUEST_VALID_FOR = 600.0  # seconds: an older request was left behind by something (a stopped computer) and is not what the person wants now
+EXTRA_ROOM = 300 * 2**20  # kept free on the disk besides two copies of the program
+WORK_ROOM = 500 * 2**20  # the room the download and the packages need
+LINES, WIDTH = 12, 240  # how much of a failed step's output the status keeps
+CLONE_TIMEOUT, WHEELS_TIMEOUT, COPY_TIMEOUT, STOP_TIMEOUT, BACKUP_TIMEOUT, INSTALL_TIMEOUT, START_TIMEOUT = 300, 1800, 900, 180, 600, 900, 120
+ANSWER_TIMEOUT = 120.0  # seconds the new version has to answer after it is started
+SETTLE = 5.0  # seconds it has to go on answering after the first time (a server that starts and falls over is not an update that worked)
+HEALTH_EVERY = 2.0
+
+
+@dataclass(frozen=True)
+class Places:
+    """Where everything is. Only a test gives any other than these."""
+
+    data: Path = Path("/var/lib/musictoolkit")  # the server's data folder (owner mtk): the request, the configuration, the copies of the database
+    venv: Path = Path("/opt/musictoolkit/venv")  # the installed program
+    status_dir: Path = Path("/run/musictoolkit-update")  # root's own (the unit's RuntimeDirectory): the app may read it and nothing it does can write in it
+    work: Path = Path("/var/cache/musictoolkit-update")  # the download and the packages, on the disk and not in memory (/tmp may be memory)
+    service: str = "musictoolkit"
+    account: str = "mtk"
+    repo: str = REPO
+    refresh: tuple[tuple[str, Path, int], ...] = (  # the files of this updater, as the release has them and where they go: refreshed after an update that worked
+        ("packaging/linux/musictoolkit-update", Path("/usr/local/sbin/musictoolkit-update"), 0o755),
+        ("packaging/linux/musictoolkit-update.service", Path("/etc/systemd/system/musictoolkit-update.service"), 0o644),
+        ("packaging/linux/musictoolkit-update.path", Path("/etc/systemd/system/musictoolkit-update.path"), 0o644),
+    )
+
+    @property
+    def request(self) -> Path:
+        return self.data / "update-request"
+
+    @property
+    def config(self) -> Path:
+        return self.data / "config.toml"
+
+    @property
+    def status(self) -> Path:
+        return self.status_dir / "status.json"
+
+    @property
+    def stash(self) -> Path:
+        return self.venv.with_name(self.venv.name + ".previous")
+
+    @property
+    def failed(self) -> Path:
+        return self.venv.with_name(self.venv.name + ".failed")
+
+    @property
+    def build(self) -> Path:
+        return self.work / "build"
+
+
+@dataclass
+class Done:
+    """What a program answered: its exit code (124 when it ran out of time, 127 when it could not be run) and what it wrote."""
+
+    code: int
+    output: str
+
+
+Runner = Callable[[Sequence[str], float, Mapping[str, str]], Done]
+Getter = Callable[[str, float], tuple[int, bytes]]
+
+
+def _text(piece: bytes | str | None) -> str:
+    return piece.decode("utf-8", "replace") if isinstance(piece, bytes) else (piece or "")
+
+
+def run_command(argv: Sequence[str], timeout: float, env: Mapping[str, str]) -> Done:
+    """Run a program (never through a shell), with the environment given and no input, and say how it ended. What it wrote is kept in the order it was written.
+    A program that runs out of time is killed with everything it started (pip starts the programs that build a package)."""
+    try:
+        process = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=dict(env), start_new_session=True)
+    except OSError as error:
+        return Done(127, f"{argv[0]} could not be run ({error.strerror or error})")
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            os.killpg(process.pid, signal.SIGKILL)
+        output, _ = process.communicate()
+        return Done(124, f"{argv[0]} did not finish within {int(timeout)} seconds\n{_text(output)}")
+    return Done(process.returncode, _text(output))
+
+
+def http_get(url: str, timeout: float) -> tuple[int, bytes]:
+    """One look at an address on this computer (what the server says at /healthz): the status (0: no answer) and the first bytes."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # (the server is on this computer: no proxy of the environment is asked)
+    try:
+        with opener.open(url, timeout=timeout) as answer:
+            return answer.status, answer.read(65536)
+    except urllib.error.HTTPError as error:
+        return error.code, b""
+    except (urllib.error.URLError, OSError, ValueError):
+        return 0, b""
+
+
+class NoRequest(Exception):
+    """There is no request: the program was started by hand, or the request was taken by an earlier run."""
+
+
+class Refused(Exception):
+    """The update is not made and nothing on the server was changed: it runs as it did. `message` says why, in words for the person; `detail` is what a program said."""
+
+    def __init__(self, message: str, detail: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.message, self.detail = message, list(detail)
+
+
+class Failed(Exception):
+    """The new version was installed (or is being) and did not work: what was done is to be undone."""
+
+    def __init__(self, message: str, detail: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.message, self.detail = message, list(detail)
+
+
+def version_of(tag: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in tag.removeprefix("v").split("."))
+
+
+def tail(output: str) -> list[str]:
+    """The last lines of what a program wrote, short enough to keep in the status."""
+    lines = [" ".join(line.split()) for line in output.splitlines() if line.strip()]
+    return [line if len(line) <= WIDTH else line[: WIDTH - 1] + "…" for line in lines[-LINES:]]
+
+
+def tree_size(path: Path) -> int:
+    """The bytes of every file under a folder (links are not followed)."""
+    total = 0
+    for folder, _names, files in os.walk(path):
+        for name in files:
+            with contextlib.suppress(OSError):  # (gone since the folder was listed)
+                total += os.lstat(os.path.join(folder, name)).st_size
+    return total
+
+
+def megabytes(size: float) -> str:
+    return f"{size / 2**20:,.0f} MB"
+
+
+def address_of(config: Path) -> str:
+    """Where the server answers on this computer: `http://127.0.0.1:4533` unless the configuration gives another port, or an address of this computer to listen on
+    (only an address is taken from it, never a name: what is asked is on this computer)."""
+    try:
+        server = tomllib.loads(config.read_text(encoding="utf-8")).get("server")
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        server = None
+    server = server if isinstance(server, dict) else {}
+    port = server.get("port")
+    port = port if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536 else 4533
+    host = "127.0.0.1"
+    try:
+        listening = ipaddress.ip_address(str(server.get("host", "")).strip())
+    except ValueError:
+        listening = None
+    if listening is not None and not listening.is_unspecified:
+        host = f"[{listening}]" if listening.version == 6 else str(listening)
+    return f"http://{host}:{port}"
+
+
+class Update:
+    """One run. `run`, `get`, `sleep`, `clock` and `now` are what a test replaces; nothing else of this class is."""
+
+    def __init__(
+        self, places: Places | None = None, *, run: Runner | None = None, get: Getter | None = None, sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic, now: Callable[[], float] = time.time, say: Callable[[str], None] | None = None,
+        free: Callable[[Path], int] | None = None,
+    ) -> None:
+        self.places = places or Places()
+        self._run, self._get, self._sleep, self._clock, self._now = run or run_command, get or http_get, sleep, clock, now
+        self.say = say or (lambda text: print(text, flush=True))
+        self._free = free or (lambda folder: shutil.disk_usage(folder).free)
+        self.state: dict[str, Any] = {}
+        self.tag = self.old = self.new = ""
+        self.copy: Path | None = None  # the copy of the database made in step 6
+        self.stopped = False  # the server was stopped by this run, and has not been started again
+        self.stashed = False  # `venv.previous` is a whole copy of the program as it was
+
+    # ---------------------------------------------------------------------------------------------------- what is said, and what is run
+
+    @property
+    def env(self) -> dict[str, str]:
+        return {
+            "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "HOME": str(self.places.work), "TMPDIR": str(self.places.build / "tmp"),
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_INPUT": "1", "PIP_NO_CACHE_DIR": "1", "PYTHONDONTWRITEBYTECODE": "1", "GIT_TERMINAL_PROMPT": "0",
+        }
+
+    def run(self, argv: Sequence[str], timeout: float) -> Done:
+        self.say("$ " + " ".join(argv))
+        done = self._run(list(argv), timeout, self.env)
+        for line in done.output.splitlines()[-400:]:
+            self.say("  " + line)
+        if done.code:
+            self.say(f"  (ended with {done.code})")
+        return done
+
+    def python(self, *args: str) -> list[str]:
+        return [str(self.places.venv / "bin" / "python"), *args]
+
+    def mtk(self, *args: str) -> list[str]:
+        """The program's own command, as the account the server runs as (the copies of the database are theirs)."""
+        return ["runuser", "-u", self.places.account, "--", str(self.places.venv / "bin" / "mtk"), "--config", str(self.places.config), *args]
+
+    def report(self, **fields: Any) -> None:
+        """Write what is known to the status file, whole or not at all (a program that reads it at that moment sees the one or the other)."""
+        self.state.update(fields, updated=self._now())
+        folder, final = self.places.status_dir, self.places.status
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            partial = final.with_name(final.name + ".partial")
+            partial.write_text(json.dumps(self.state, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            os.chmod(partial, 0o644)
+            os.replace(partial, final)
+        except OSError as error:  # (the update goes on: the person is told less, and the journal says all)
+            self.say(f"The status could not be written ({error.strerror or error}).")
+
+    def step(self, number: int, words: str) -> None:
+        self.say(f"[{number}/{STEPS}] {words}")
+        self.report(state="running", step=words, step_number=number)
+
+    # ---------------------------------------------------------------------------------------------------- the whole
+
+    def go(self) -> int:
+        """Do what the request asks. 0: there was nothing to do, or the server now runs the new version. 1: it did not (the status says why)."""
+        try:
+            self.tag = self.take_request()
+        except NoRequest:
+            self.say("There is no request.")
+            return 0
+        except Refused as refusal:
+            self.state = {"format": FORMAT, "started": self._now()}
+            return self.finish("refused", refusal.message, refusal.detail)
+        self.new = self.tag.removeprefix("v")
+        self.state = {"format": FORMAT, "state": "running", "tag": self.tag, "to": self.new, "started": self._now(), "step": "", "step_number": 0, "steps": STEPS}
+        self.report()
+        try:
+            self.prepare()  # 1-4, with the server running
+        except Refused as refusal:
+            self.tidy_up()
+            return self.finish("refused", refusal.message, refusal.detail)
+        except Exception as error:  # noqa: BLE001 - whatever it is, the server is still running as it was
+            self.say(f"Unexpected: {type(error).__name__}: {error}")
+            self.tidy_up()
+            return self.finish("refused", f"The update could not be started: {type(error).__name__}: {error}. Nothing was changed.")
+        try:
+            self.stop_and_copy()  # 5-6
+        except Refused as refusal:
+            return self.give_up(refusal.message, refusal.detail)
+        except Exception as error:  # noqa: BLE001
+            self.say(f"Unexpected: {type(error).__name__}: {error}")
+            return self.give_up(f"The update could not be made: {type(error).__name__}: {error}.")
+        try:
+            self.install_and_start()  # 7-8
+        except Failed as failure:
+            return self.roll_back(failure.message, failure.detail)
+        except Exception as error:  # noqa: BLE001
+            self.say(f"Unexpected: {type(error).__name__}: {error}")
+            return self.roll_back(f"Something unexpected went wrong ({type(error).__name__}: {error}).")
+        notes = self.tidy()
+        return self.finish("done", f"Updated from {self.old} to {self.new}.", notes=notes)
+
+    def finish(self, state: str, message: str, detail: Sequence[str] = (), **more: Any) -> int:
+        self.say(f"{state}: {message}")
+        self.report(state=state, message=message, detail=list(detail), finished=self._now(), **more)
+        return 0 if state == "done" else 1
+
+    # ---------------------------------------------------------------------------------------------------- 1: the request
+
+    def take_request(self) -> str:
+        """The release the request names. The request is taken away whatever it holds (a file that stayed would start this program again and again)."""
+        path = self.places.request
+        for attempt in range(3):
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)  # (not a link; and not waited for if it is a pipe)
+            except FileNotFoundError:
+                raise NoRequest from None
+            except OSError as error:
+                self.remove(path)
+                raise Refused("The request was not an ordinary file, so it was not acted on.") from error
+            try:
+                info = os.fstat(fd)
+                data = os.read(fd, REQUEST_BYTES + 1) if stat.S_ISREG(info.st_mode) else b""
+            finally:
+                os.close(fd)
+            young = self._now() - info.st_mtime < 5
+            if stat.S_ISREG(info.st_mode) and not data and young and attempt < 2:
+                self._sleep(1.0)  # (a program that makes the file and then writes to it: the file is looked at again)
+                continue
+            break
+        self.remove(path)
+        if not stat.S_ISREG(info.st_mode):
+            raise Refused("The request was not a release name, so it was not acted on.")
+        age = self._now() - info.st_mtime
+        if age > REQUEST_VALID_FOR:
+            raise Refused(f"The request was made {int(age // 60)} minutes ago, which is too long ago to be what you want now, so it was not acted on. Ask again.")
+        try:
+            text = data.decode("ascii")
+        except UnicodeDecodeError:
+            raise Refused("The request was not a release name, so it was not acted on.") from None
+        name = text[:-1] if text.endswith("\n") else text
+        if not TAG.fullmatch(name):
+            raise Refused("The request was not a release name (vNN.NN.NN), so it was not acted on.")
+        return name
+
+    def remove(self, path: Path) -> None:
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        except OSError:  # a folder (unlink says so in one way or another)
+            shutil.rmtree(path, ignore_errors=True)
+            if os.path.lexists(path):
+                self.say(f"{path} could not be removed.")
+
+    # ---------------------------------------------------------------------------------------------------- 1-4, the server running
+
+    def prepare(self) -> None:
+        places = self.places
+        self.step(1, "Checking what is asked and what there is room for")
+        self.old = self.installed()
+        self.report(**{"from": self.old})
+        if version_of(self.tag) == version_of(f"v{self.old}"):
+            raise Refused(f"Version {self.old} is already installed.")
+        if version_of(self.tag) < version_of(f"v{self.old}"):
+            raise Refused(f"Version {self.old} is installed, which is newer than {self.new}. Going back to an older version is not done from the app.")
+        shutil.rmtree(places.build, ignore_errors=True)
+        (places.build / "tmp").mkdir(parents=True, mode=0o700)
+        self.check_room()
+
+        self.step(2, f"Downloading version {self.new} from GitHub")
+        source = places.build / "source"
+        done = self.run(["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", self.tag, "--", places.repo, str(source)], CLONE_TIMEOUT)
+        if done.code:
+            raise Refused(f"Version {self.new} could not be downloaded from GitHub (is there a connection, and is there such a version?). Nothing was changed.", tail(done.output))
+        try:
+            said = VERSION_LINE.search((source / "src" / PROGRAM / "__init__.py").read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            said = None
+        if not said or said.group(1) != self.new:
+            raise Refused(f"What was downloaded as {self.tag} says it is version {said.group(1) if said else 'no version at all'}, so it was not installed. Nothing was changed.")
+
+        self.step(3, "Getting everything that version needs")
+        wheels = places.build / "wheels"
+        done = self.run(self.python("-m", "pip", "wheel", "--wheel-dir", str(wheels), str(source)), WHEELS_TIMEOUT)
+        found = sorted(wheels.glob(f"{PROGRAM}-{self.new}-*.whl")) if wheels.is_dir() else []
+        if done.code or len(found) != 1:
+            raise Refused("What version " + self.new + " needs could not be got (is there a connection?). Nothing was changed.", tail(done.output))
+
+        self.step(4, "Keeping a copy of the version that runs now")
+        shutil.rmtree(places.stash, ignore_errors=True)
+        shutil.rmtree(places.failed, ignore_errors=True)
+        done = self.run(["cp", "-a", "--", str(places.venv), str(places.stash)], COPY_TIMEOUT)
+        if done.code:
+            shutil.rmtree(places.stash, ignore_errors=True)
+            raise Refused("A copy of the version that runs now could not be made. Nothing was changed.", tail(done.output))
+        self.stashed = True
+
+    def installed(self) -> str:
+        done = self.run(self.python("-c", f"import importlib.metadata as m; print(m.version('{PROGRAM}'))"), 120)
+        found = re.fullmatch(r"(\d{1,4}\.\d{1,4}\.\d{1,4})", done.output.strip(), re.ASCII)
+        if done.code or not found:
+            raise Refused("Which version is installed could not be found out, so nothing was changed.", tail(done.output))
+        return found.group(1)
+
+    def disk_of(self, folder: Path) -> int:
+        return os.stat(folder).st_dev
+
+    def check_room(self) -> None:
+        """Room for the program twice (the copy of it kept, and the new one while the old is taken away) and for the download."""
+        places = self.places
+        size = tree_size(places.venv)
+        needs = {places.venv.parent: 2 * size + EXTRA_ROOM}
+        if self.disk_of(places.venv.parent) == self.disk_of(places.work):
+            needs[places.venv.parent] += WORK_ROOM
+        else:
+            needs[places.work] = WORK_ROOM
+        for folder, need in needs.items():
+            free = self._free(folder)
+            if free < need:
+                raise Refused(f"There is not enough room on the disk of {folder}: {megabytes(need)} are needed to update and {megabytes(free)} are free. Nothing was changed.")
+
+    # ---------------------------------------------------------------------------------------------------- 5-6, the server stopped
+
+    def stop_and_copy(self) -> None:
+        places = self.places
+        self.step(5, "Stopping the server (the music stops here)")
+        self.stopped = True
+        done = self.run(["systemctl", "stop", places.service], STOP_TIMEOUT)
+        if done.code:
+            raise Refused("The server would not stop, so nothing was changed.", tail(done.output))
+
+        self.step(6, "Copying the database")
+        began = self._now() - 2
+        done = self.run(self.mtk("backup", "now"), BACKUP_TIMEOUT)
+        if done.code:
+            raise Refused("The database could not be copied, so nothing was changed.", tail(done.output))
+        self.copy = self.find_copy(done.output, began)
+        if self.copy is None:
+            raise Refused("The copy of the database that was just made could not be found, so nothing was changed.", tail(done.output))
+        self.say(f"The copy: {self.copy}")
+
+    def find_copy(self, output: str, began: float) -> Path | None:
+        """The copy `backup now` made in the app's own folder: the first file it names, else the newest there made since the step began."""
+        folder = self.places.data / "backups"
+        for line in output.splitlines():
+            named = re.match(r"\s*(\S+/(library-\d{8}-\d{6}\.db))\s", line)
+            if named and Path(named.group(1)).parent == folder and (folder / named.group(2)).is_file():
+                return folder / named.group(2)
+        try:
+            fresh = [entry for entry in os.scandir(folder) if COPY_NAME.fullmatch(entry.name) and entry.is_file() and entry.stat().st_mtime >= began]
+        except OSError:
+            return None
+        return Path(max(fresh, key=lambda entry: (entry.stat().st_mtime, entry.name)).path) if fresh else None
+
+    # ---------------------------------------------------------------------------------------------------- 7-8, the new version
+
+    def install_and_start(self) -> None:
+        places = self.places
+        self.step(7, f"Installing version {self.new}")
+        wheels = places.build / "wheels"
+        done = self.run(
+            self.python("-m", "pip", "install", "--no-index", "--find-links", str(wheels), "--upgrade", f"{PROGRAM}=={self.new}"), INSTALL_TIMEOUT,
+        )
+        if done.code:
+            raise Failed(f"Version {self.new} could not be installed.", tail(done.output))
+        now = self.installed_after()
+        if now != self.new:
+            raise Failed(f"After the install the program says it is version {now or 'unknown'}, not {self.new}.")
+        done = self.run(["runuser", "-u", places.account, "--", str(places.venv / "bin" / "python"), "-c", f"import {PROGRAM}.web.app"], 300)
+        if done.code:
+            raise Failed(f"Version {self.new} could not be loaded by the account the server runs as.", tail(done.output))
+
+        self.step(8, f"Starting version {self.new} and waiting for it to answer")
+        done = self.run(["systemctl", "start", places.service], START_TIMEOUT)
+        if done.code:
+            raise Failed("The server would not start.", tail(done.output))
+        self.wait_for(self.new)
+
+    def installed_after(self) -> str:
+        done = self.run(self.python("-c", f"import importlib.metadata as m; print(m.version('{PROGRAM}'))"), 120)
+        return done.output.strip() if not done.code else ""
+
+    def wait_for(self, version: str) -> None:
+        """Wait until the server says it is `version` at /healthz, and goes on saying so for a few seconds."""
+        url = address_of(self.places.config) + "/healthz"
+        deadline = self._clock() + ANSWER_TIMEOUT
+        steady_since: float | None = None
+        last = "no answer"
+        while True:
+            code, body = self._get(url, 5.0)
+            answered = None
+            if code == 200:
+                try:
+                    answered = json.loads(body).get("version")
+                except (ValueError, AttributeError):
+                    answered = None
+                last = f"it said it was version {answered}" if answered else "it answered with something that was not its health"
+            elif code:
+                last = f"it answered with error {code}"
+            else:
+                last = "no answer"
+            if answered == version:
+                steady_since = steady_since if steady_since is not None else self._clock()
+                if self._clock() - steady_since >= SETTLE:
+                    return
+            else:
+                steady_since = None
+            if self._clock() >= deadline:
+                raise Failed(f"The server did not answer as version {version} within {int(ANSWER_TIMEOUT)} seconds ({last}).", self.journal())
+            self._sleep(HEALTH_EVERY)
+
+    def journal(self) -> list[str]:
+        """What the server wrote last (it says why it did not start)."""
+        done = self.run(["journalctl", "-u", self.places.service, "-n", str(LINES), "--no-pager", "-o", "cat"], 30)
+        return tail(done.output) if not done.code else []
+
+    # ---------------------------------------------------------------------------------------------------- a failure
+
+    def give_up(self, message: str, detail: Sequence[str] = ()) -> int:
+        """A step with the server stopped failed before anything was installed: the server is started again, as it was."""
+        if self.stopped:
+            started = self.run(["systemctl", "start", self.places.service], START_TIMEOUT)
+            if started.code:
+                return self.finish("broken", f"{message} The server could not be started again. Use a terminal (the guide, When something is wrong).", [*detail, *tail(started.output)])
+        self.tidy_up()
+        return self.finish("refused", message, detail)
+
+    def roll_back(self, reason: str, detail: Sequence[str] = ()) -> int:
+        """The new version did not work: the old one is put back, with the database as it was before the new one touched it, and started."""
+        places = self.places
+        self.say("Rolling back.")
+        self.report(state="running", step="Putting the previous version back", step_number=STEPS, reason=reason)
+        problems: list[str] = []
+        self.run(["systemctl", "stop", places.service], STOP_TIMEOUT)
+        try:
+            os.rename(places.venv, places.failed)
+            try:
+                os.rename(places.stash, places.venv)
+            except OSError:
+                os.rename(places.failed, places.venv)  # (put back what was there, which is better than nothing)
+                raise
+        except OSError as error:
+            return self.finish("broken", f"{reason} The previous version could not be put back ({error.strerror or error}). Use a terminal (the guide, When something is wrong).", detail)
+        restored = False
+        if self.copy is not None:
+            done = self.run(self.mtk("backup", "restore", str(self.copy), "--yes"), BACKUP_TIMEOUT)
+            restored = not done.code
+            if not restored:
+                problems.append("The database could not be put back as it was; the copy made just before the update is " + str(self.copy) + ".")
+                detail = [*detail, *tail(done.output)]
+        done = self.run(["systemctl", "start", places.service], START_TIMEOUT)
+        try:
+            if done.code:
+                raise Failed("The server would not start.", tail(done.output))
+            self.wait_for(self.old)
+        except Failed as failure:
+            return self.finish("broken", f"{reason} The previous version was put back, and it does not answer ({failure.message.rstrip('.')}). Use a terminal (the guide, When something is wrong).", [*detail, *failure.detail])
+        self.tidy_up()
+        message = f"Version {self.new} did not work, so version {self.old} was put back" + (" with the database as it was." if restored else ".") + f" {reason}"
+        return self.finish("rolled-back", message, detail, notes=problems)
+
+    # ---------------------------------------------------------------------------------------------------- after
+
+    def tidy_up(self) -> None:
+        shutil.rmtree(self.places.build, ignore_errors=True)
+        shutil.rmtree(self.places.failed, ignore_errors=True)
+        if self.stashed:
+            shutil.rmtree(self.places.stash, ignore_errors=True)
+            self.stashed = False
+
+    def tidy(self) -> list[str]:
+        """After an update that worked: this updater's own files are made the release's (an update that fixes the updater is the first to use the fix), and
+        what the update kept is taken away. A file that cannot be refreshed is told and does not undo the update."""
+        notes: list[str] = []
+        changed_unit = False
+        for name, target, mode in self.places.refresh:
+            source = self.places.build / "source" / name
+            if not source.is_file():
+                continue  # (a release that no longer has the file)
+            try:
+                new = source.read_bytes()
+                if target.is_file() and target.read_bytes() == new:
+                    continue
+                if target.name == "musictoolkit-update":
+                    compile(new, str(source), "exec")  # (a file that is not Python is not put where it would be run as root)
+                partial = target.with_name("." + target.name + ".new")
+                partial.write_bytes(new)
+                os.chmod(partial, mode)
+                os.replace(partial, target)
+                changed_unit = changed_unit or target.suffix in (".service", ".path")
+                self.say(f"Refreshed {target}")
+            except (OSError, SyntaxError, ValueError) as error:
+                notes.append(f"{target.name} could not be refreshed ({getattr(error, 'strerror', None) or error}).")
+        if changed_unit:
+            self.run(["systemctl", "daemon-reload"], 60)
+        self.tidy_up()
+        return notes
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args:
+        print("musictoolkit-update takes no arguments: it does what the request file says (see the guide, Update).", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("musictoolkit-update has to be run as root (systemd does: musictoolkit-update.path).", file=sys.stderr)
+        return 2
+    return Update().go()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

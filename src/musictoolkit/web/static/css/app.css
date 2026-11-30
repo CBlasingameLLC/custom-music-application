@@ -1465,6 +1465,20 @@ body.dropping::after {
 .jam-problem p { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 6px; }
 .jam-problem p svg { flex: none; margin-top: 2px; color: var(--warn); }
 .jam-problem .row-actions { margin: 8px 0 0; }
+
+/* Settings, Update this server */
+.server-update .update-block { margin: 12px 0 0; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg); }
+.server-update .update-block p { margin: 0 0 6px; }
+.server-update .update-block p:last-child { margin-bottom: 0; }
+.server-update .update-head { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; overflow-wrap: anywhere; }
+.server-update .update-head svg { flex: none; margin-top: 2px; }
+.server-update .update-block.ok .update-head svg { color: var(--good); }
+.server-update .update-block.busy .update-head svg { color: var(--accent); }
+.server-update .update-block.bad { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.server-update .update-block.bad .update-head svg { color: var(--warn); }
+.server-update .update-line { color: var(--text-dim); font-size: 13px; overflow-wrap: anywhere; }
+.server-update .update-progress { margin: 10px 0 0; }
+.server-update pre.line { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible; }  /* (wrapped, not scrolled sideways: a phone shows all of it, and a box that scrolls has to be reachable by the keyboard) */
 .qtext .t3.t-jam { color: var(--accent); }
 [data-layout="phone"] .jam-qr { width: 200px; height: 200px; }
 [data-layout="phone"] .jam-code { font-size: 28px; }

@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.22.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.23.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -163,7 +163,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.22.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.23.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -594,6 +594,11 @@ sudo systemctl restart smbd
 | A scan reports `1 folder(s) not found` | The same thing; the scan skips a folder that is not there or is empty while the library has songs in it |
 | `/healthz` says `"backups":"overdue"` and `degraded` | A folder has had no new copy of the database for three times `backup_hours`. `journalctl -u musictoolkit \| grep "Copy of the database"` says why for each folder, and Settings, *Data*, marks it. `the folder is not there (is the drive connected?)`: the drive is not mounted, or the name in `backup_folders` is wrong, or the folder was never made (see *Back up the database*). `Permission denied`: `mtk` cannot write there (group `music`, mode `2775`). `No space left on device`: the disk is full |
 | `Cannot start the server: [database] backup_keep must be a whole number, 1 or more.` (or `backup_hours`, `backup_folders`) | The setting is of the wrong kind; the message says which and how it should be written. The server does not start rather than go without the copies you asked for |
+| Settings says **This server cannot update itself yet** | The updater is not on this server. Install it once: *Update from the app*, the block under *Once* |
+| **Waiting for the updater to start** for more than half a minute, with *Take the request back* | systemd did not start the updater. `systemctl status musictoolkit-update.path` should say `active (waiting)`; if it does not, `sudo systemctl enable --now musictoolkit-update.path`. The request is the file `/var/lib/musictoolkit/update-request`, in the data folder that `mtk` writes in |
+| **The update did not happen** | One of steps 1 to 6 failed, the line says which, and the server runs as it did. *Version X is already installed*, or *is newer than*: the request was for the version it has or an older one. *Could not be downloaded from GitHub*: no connection, or no such release. *What version X needs could not be got*: a package could not be downloaded (the last lines of what pip said are shown). *Not enough room on the disk*: it says how much. *The server would not stop*, or *The database could not be copied* (for a folder in `backup_folders` that is not there, the drive is not connected): the server was started again |
+| **The update did not work, and the old version was put back** | The new version was installed and did not load, did not start or did not answer as itself within two minutes. The lines say why (what the server wrote last), and the database is the one from before the update. Look at `journalctl -u musictoolkit` and `journalctl -u musictoolkit-update` |
+| **The update failed, and the server may not be running**, or **The updater has said nothing for a long time** | The updater could not finish, or could not put things back, or was stopped in the middle. *If an update stopped in the middle*, above, puts the server back by hand |
 | An update says `cd: custom-music-application: No such file or directory` and then `ERROR: Directory '.' is not installable` | The commands ran in a folder that has no clone of the program (it was cloned somewhere else, or deleted: it is only needed to update). Nothing was changed, and the service was started again (the old version is running). Use the block under *Update*: it clones the release into `~/custom-music-application` when it is not there, and stops before the service is stopped if a step fails |
 
 ### The phone cannot reach the server, and the server is well
@@ -610,11 +615,78 @@ tailscale ping -c 3 NAME-OF-THE-PHONE     # "pong from ...": the Pi can reach th
 - **To tell the phone's tunnel from its lookup of the name,** open `https://100.x.y.z/` (the Pi's Tailscale address, which the Tailscale app shows) in Safari. No worker stands in front of that address, so Safari answers for itself. A certificate or secure-connection error within a few seconds means the tunnel reaches the Pi, and the name is what fails (in the Tailscale app, *Use Tailscale DNS settings* on). A page that keeps loading for half a minute means the tunnel does not.
 - **A Jam changes how it looks, not what is wrong.** While a Jam runs, Funnel makes the Pi's name public: Tailscale [sets up public DNS records for it](https://tailscale.com/blog/introducing-tailscale-funnel). A device that is not really on the tailnet then reaches Funnel's relay instead of failing at once. The Pi's log shows it: `journalctl -u tailscaled | grep handleIngress` says `got ingress conn for unconfigured "NAME.ts.net:443"; rejecting` (port 443 is the app's, and only the Jam's own port is published). That is a sign that the connection did not go through the tailnet, not a fault of the app.
 
+## Update from the app (0.23.0)
+
+From 0.23.0 the app can update the server it runs on: **Settings, Update this server** says when a newer version is out (it asks GitHub for this project's latest release, at most once an hour, and sends nothing but a plain name for itself), and one button installs it, from a phone too.
+
+The app cannot do that itself. It runs as `mtk`, which may write its data and the music and nothing else of the computer, and a button that could do more would be a way in. So the app only **asks**: it writes the number of the release, one line such as `v0.24.0`, to `/var/lib/musictoolkit/update-request`. systemd watches that file (`musictoolkit-update.path`) and starts `musictoolkit-update`, a Python program that uses nothing but Python's own library and runs as root. It does the update and reports in `/run/musictoolkit-update/status.json`, in a folder that only root can write in. It takes nothing from the request but a release name (`vNN.NN.NN`) that is **newer** than the installed version; the address it downloads from is fixed in the program (this project's page on GitHub); and it throws away a request that is more than ten minutes old or is not a small ordinary file. Whoever can sign in to the app can ask for an update, and cannot make it do anything else.
+
+### Once: put the updater on the server
+
+This is the last update that needs a terminal. The server has to be on 0.23.0 or newer (if it is not, update it with the block under *Update* below, to `v0.23.0`, first). The block is also shown in Settings, Update this server, on a server that does not have the updater yet:
+
+```bash
+cd ~/custom-music-application 2>/dev/null || { cd ~ && git clone https://github.com/CBlasingameLLC/custom-music-application.git && cd custom-music-application; }
+git fetch --tags && git checkout v0.23.0
+sudo install -m 0755 packaging/linux/musictoolkit-update /usr/local/sbin/musictoolkit-update
+sudo install -m 0644 packaging/linux/musictoolkit-update.service packaging/linux/musictoolkit-update.path /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path
+```
+
+Check it with `systemctl status musictoolkit-update.path` (it says `active (waiting)`). Every update that works afterwards refreshes these three files from the release it installs, so a fix to the updater arrives with the next update. It needs room for the program twice, about 1.2 GB free on the disk of `/opt/musictoolkit` (the program is about 210 MB), and it tells how much is needed and how much there is when there is not enough.
+
+### What it does
+
+1. **Checks** the request, which version is installed (a request for the same or an older one is refused), and that the disk has room.
+2. **Downloads** the release from GitHub (`git clone --depth 1 --branch vX.Y.Z`) and checks that the program in it says it is that version.
+3. **Gets what it needs**: the program and every package it uses are downloaded and built (`pip wheel`), and not installed.
+4. **Copies the program**: `/opt/musictoolkit/venv` to `venv.previous`.
+
+Steps 1 to 4 happen while the music goes on playing. A connection that is not there, a release that does not exist, a package that cannot be had and a full disk all end here, **with nothing changed**, and Settings says which.
+
+5. **Stops the server** (the music stops here).
+6. **Copies the database** (`mtk backup now`, as `mtk`, now that nothing writes to it). No copy, no update: the server is started again.
+7. **Installs** the new version from what step 3 got, without the network, and has the account the server runs as load it once (a package that is missing, or a file it cannot read, is found here and not after the start).
+8. **Starts the server and waits** (up to two minutes) for `/healthz` to say that it is the new version, and to go on saying so for five seconds.
+
+The music is silent from step 5 to step 8, about a minute (the install is most of it; a slow card takes longer). **A step from 7 on that fails puts everything back**: `venv.previous` takes the place of the program, the copy of the database made in step 6 is put back (the new version may have changed the layout of the database, which an old version does not know), and the old version is started. Settings then says what went wrong, with the last lines of what the program or the server said. A database that could not be put back is told, with where the copy is.
+
+The page asks for the version it was showing, and only that one is installed: a release that came out in the meantime is shown first. It refuses while a job of the app is running (a scan, an unpacking, a conversion) or a Jam is on, and says which, because an update would cut either off.
+
+### From a terminal, with the same safety
+
+```bash
+echo v0.24.0 | sudo -u mtk tee /var/lib/musictoolkit/update-request >/dev/null
+journalctl -u musictoolkit-update -f          # what it is doing, step by step
+cat /run/musictoolkit-update/status.json      # what Settings shows
+```
+
+### What it does not do
+
+It changes the program and, when an update fails, puts the database back. It does not change the service's own unit (`musictoolkit.service`), `config.toml`, the music or Tailscale: a release that needs a change to any of them says so here, under its version. It does not know what the new version does: a version that starts and answers as itself is an update that worked.
+
+### If an update stopped in the middle (the power went)
+
+The updater leaves `/opt/musictoolkit/venv.previous` for as long as an update is in the middle, and takes it away when the update has ended either way. If it is there and the server does not start, that is what the server ran before:
+
+```bash
+sudo systemctl stop musictoolkit
+ls /opt/musictoolkit                                        # venv, and venv.previous (and venv.failed, the new program as it was left)
+sudo rm -rf /opt/musictoolkit/venv && sudo mv /opt/musictoolkit/venv.previous /opt/musictoolkit/venv
+sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup list     # the newest copy is the one made just before
+sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup restore /var/lib/musictoolkit/backups/library-YYYYmmdd-HHMMSS.db --yes
+sudo systemctl start musictoolkit
+```
+
+The last two lines are for when the new version had started and changed the database; without `venv.previous`, the program is as it was, and it is the service that has to be started.
+
 ## Update
+
+From 0.23.0 on, *Update from the app* above does this from Settings, and puts the old version back if the new one does not work. This block is for the first update to 0.23.0, and for a server that does not have the updater.
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.22.0`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.23.0`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \

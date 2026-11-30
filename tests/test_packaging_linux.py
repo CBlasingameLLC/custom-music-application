@@ -7,11 +7,11 @@ import os
 import shutil
 import subprocess
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
-from musictoolkit import __version__, backup, transcode
+from musictoolkit import __version__, backup, transcode, updates
 from musictoolkit import server as server_ops
 from musictoolkit.config import load_config
 
@@ -206,3 +206,95 @@ def test_the_guides_update_block_installs_the_version_asked_for_from_the_folder_
 def test_the_guides_update_block_waits_two_seconds_between_the_ten_tries_of_the_health_check(tmp_path: Path) -> None:
     done, _ = _run_update(tmp_path, folder=True, fail="curl")
     assert [args for kind, _, args in done if kind == "sleep"] == ["2"] * 10
+
+
+# --- The updater (0.23.0): the app asks, systemd starts a program that runs as root. The two units, the program and the app's half name the same files ----------------------------
+
+
+def _updater_unit(name: str) -> configparser.ConfigParser:
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    parser.read(PACKAGING / name, encoding="utf-8")
+    return parser
+
+
+def _updater():
+    from tests.test_updater_helper import upd  # noqa: PLC0415
+
+    return upd
+
+
+def test_the_path_unit_watches_the_file_the_app_writes_in_the_data_folder_and_starts_the_service_of_the_updater() -> None:
+    unit = _updater_unit("musictoolkit-update.path")
+    watched = PurePosixPath(unit["Path"]["PathExists"])
+
+    assert unit["Path"]["Unit"] == "musictoolkit-update.service" and unit["Install"]["WantedBy"] == "multi-user.target"
+    assert watched.name == updates.REQUEST_NAME  # (what the app writes)
+    data_folder = PurePosixPath(_unit()["Service"]["ExecStart"].split()[2]).parent  # (the config's folder: the one the server may write in)
+    assert watched.parent == data_folder
+    assert any(str(data_folder) == place for place in _unit()["Service"]["ReadWritePaths"].split())
+    assert _updater().Places().request.as_posix() == str(watched)
+
+
+def test_the_service_of_the_updater_runs_once_as_root_and_gives_the_app_a_folder_to_read_what_it_says_in() -> None:
+    unit = _updater_unit("musictoolkit-update.service")
+    service = unit["Service"]
+
+    assert service["Type"] == "oneshot" and service["ExecStart"] == "/usr/local/sbin/musictoolkit-update"
+    assert "User" not in service and "Group" not in service and "Install" not in unit  # (root; and never started at boot, only by the path unit)
+    assert (service["RuntimeDirectory"], service["RuntimeDirectoryMode"], service["RuntimeDirectoryPreserve"]) == ("musictoolkit-update", "0755", "yes")
+    assert (PurePosixPath("/run") / service["RuntimeDirectory"] / "status.json").as_posix() == updates.STATUS.as_posix()  # (the app reads where the updater writes)
+    assert (service["CacheDirectory"], service["CacheDirectoryMode"]) == ("musictoolkit-update", "0700")
+    assert (PurePosixPath("/var/cache") / service["CacheDirectory"]).as_posix() == _updater().Places().work.as_posix()
+    assert service["UMask"] == "0022"  # (what pip writes is to be read by the account the server runs as)
+    assert (service["PrivateTmp"], service["ProtectHome"], service["NoNewPrivileges"]) == ("yes", "yes", "yes")
+    assert service["TimeoutStartSec"] == "45min" and updates.SILENT_FOR < 45 * 60 + 600  # (the app calls a run that has been quiet for longer than that stopped)
+
+
+def test_the_updater_updates_the_program_the_service_runs_and_the_app_looks_where_the_updater_installs() -> None:
+    upd = _updater()
+    places = upd.Places()
+    service = _unit()["Service"]
+
+    assert PurePosixPath(service["ExecStart"].split()[0]) == PurePosixPath(places.venv.as_posix()) / "bin" / "mtk"
+    assert places.data.as_posix() == str(PurePosixPath(service["ExecStart"].split()[2]).parent) and places.config.as_posix() == service["ExecStart"].split()[2]
+    assert places.service == "musictoolkit" and places.account == service["User"]
+    assert places.status.as_posix() == updates.STATUS.as_posix()
+    assert {destination.as_posix() for _, destination, _ in places.refresh} == {updates.HELPER.as_posix(), *(unit.as_posix() for unit in updates.UNITS)}
+    for source, destination, mode in places.refresh:
+        assert (PACKAGING.parent.parent / source).is_file() and PurePosixPath(source).name == destination.name
+        assert (mode & 0o111 != 0) == (destination.name == "musictoolkit-update")  # (only the program runs)
+
+
+def test_the_updater_and_the_app_agree_on_what_a_release_is_called_where_it_is_fetched_from_and_what_the_status_file_is() -> None:
+    upd = _updater()
+
+    assert (upd.TAG.pattern, upd.TAG.flags) == (updates.TAG.pattern, updates.TAG.flags)
+    assert upd.REPO == f"https://github.com/{updates.REPO}.git" and upd.FORMAT == updates.FORMAT == 1
+    assert set(updates.STATES) == {"running", "done", "refused", "rolled-back", "broken"}
+    for state in updates.STATES:  # (every state the app understands is one the updater says, and the updater says no other)
+        assert f'"{state}"' in (PACKAGING / "musictoolkit-update").read_text(encoding="utf-8")
+    assert upd.REQUEST_BYTES >= len("v9999.9999.9999\n")  # (the longest name a release can have fits in a request)
+
+
+def test_the_install_block_of_the_guide_puts_each_file_of_the_updater_where_the_program_and_the_app_expect_it() -> None:
+    guide = (PACKAGING / "README.md").read_text(encoding="utf-8")
+    block = guide.split("## Update from the app (0.23.0)\n", 1)[1].split("```bash\n", 1)[1].split("\n```", 1)[0]
+
+    assert f"sudo install -m 0755 packaging/linux/musictoolkit-update {updates.HELPER}" in block
+    for unit in updates.UNITS:
+        assert f"packaging/linux/{unit.name}" in block and unit.parent.as_posix() + "/" in block
+    assert "sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path" in block
+    for words in ("venv.previous", "journalctl -u musictoolkit-update", "/var/lib/musictoolkit/update-request", "/run/musictoolkit-update/status.json", "does not change the service's own unit"):
+        assert words in guide, words
+
+
+@pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="systemd is not installed")
+def test_systemd_finds_nothing_wrong_with_the_two_units_but_a_program_that_is_not_installed_here(tmp_path: Path) -> None:
+    for name in ("musictoolkit-update.service", "musictoolkit-update.path"):
+        shutil.copy(PACKAGING / name, tmp_path / name)
+
+    done = subprocess.run(["systemd-analyze", "verify", "--man=no", str(tmp_path / "musictoolkit-update.service"), str(tmp_path / "musictoolkit-update.path")], capture_output=True, encoding="utf-8", check=False, timeout=60)
+
+    complaints = [line for line in (done.stdout + done.stderr).splitlines() if line.strip() and "is not executable" not in line]
+    assert complaints == [], complaints  # (a directive it does not know, or a value it cannot read, would be here)

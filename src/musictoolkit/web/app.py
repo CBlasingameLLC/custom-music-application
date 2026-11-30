@@ -80,6 +80,7 @@ from musictoolkit.web.routers import (
     radio,
     releases,
     scrobbling,
+    serverupdate,
     settings,
     stats,
     system,
@@ -87,6 +88,7 @@ from musictoolkit.web.routers import (
     voice,
 )
 from musictoolkit.net.proxy import Slots
+from musictoolkit.updates import Updates
 from musictoolkit.radio.hub import RadioHub
 from musictoolkit.web import remember, tailnet
 from musictoolkit.web.backup_job import BackupSchedule
@@ -111,7 +113,7 @@ CONTENT_SECURITY_POLICY = (
 
 ROUTERS = (
     system, library, playback, playlists, settings, manage, discover, history, devices, tags, enrich, organize, duplicates, missing,
-    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam, voice, addmusic,
+    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam, voice, addmusic, serverupdate,
 )
 
 # GET routes that answer a HEAD request as well, so a monitor or a player can ask for headers only. Not these two: each opens a
@@ -185,6 +187,7 @@ def create_app(
     ctx.rescan = RescanSchedule(ctx, rescan_hours)
     ctx.backups = BackupSchedule(ctx)
     ctx.transcoder = _transcoder(ctx)
+    ctx.updates = Updates(ctx.data_dir)
     try:
         voice_found = voice_settings_of(config.voice)
     except VoiceSettingsError as error:  # (`mtk serve` has said so, and stopped, before it gets here; the desktop app starts with no voice and says it)
