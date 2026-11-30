@@ -215,6 +215,7 @@ class PodcastSite:
         self.feed_status = 200
         self.base = ""
         self.art = png_bytes()
+        self.gate: threading.Event | None = None  # when set, /slow/... answers only once the event is: an episode whose sound is on its way
         self.episodes: list[dict] = [
             {"guid": "ep-2", "title": "Second", "path": "/ep2.mp3", "date": "Tue, 03 Jun 2025 10:00:00 +0000", "duration": "0:10:00"},
             {"guid": "ep-1", "title": "First", "path": "/ep1.mp3", "date": "Tue, 27 May 2025 10:00:00 +0000", "duration": "3600"},
@@ -257,6 +258,10 @@ class PodcastSite:
                 send_audio(h, self.audio, ranges=True)
             elif path == "/ep2.mp3":
                 send_audio(h, self.audio, ranges=False)
+            elif path.startswith("/slow/"):
+                if self.gate is not None:
+                    self.gate.wait(30)
+                send_audio(h, self.audio, ranges=True)
             elif path == "/page.html":
                 body = b"<html>not audio</html>"
                 h.send_response(200)

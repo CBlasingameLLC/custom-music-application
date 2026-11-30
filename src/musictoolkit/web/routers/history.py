@@ -81,7 +81,7 @@ def _stamp(path: Path) -> tuple:
     if path.is_file():
         info = path.stat()
         return (info.st_size, info.st_mtime_ns)
-    files = list(path.rglob(spotify_import._AUDIO_HISTORY_GLOB))
+    files = list(path.rglob(spotify_import._AUDIO_HISTORY_GLOB)) + [f for f in [spotify_import.find_library(path)] if f]
     return (len(files), sum(f.stat().st_size for f in files), max((f.stat().st_mtime_ns for f in files), default=0))
 
 

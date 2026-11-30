@@ -107,6 +107,70 @@ export const IOS = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platfor
 /** The value for `behavior` when scrolling with code: smooth, unless the person asked for less motion. */
 export const scrollBehavior = () => (prefersReducedMotion() ? 'auto' : 'smooth');
 
+/**
+ * A swipe sideways across an element: it follows the finger a little, and one of a decent length, or a quick flick, is `onLeft` or `onRight`. A tap, and a drag up or down, are left to
+ * whatever is under the finger (the element needs `touch-action: pan-y` for the browser to hand the sideways drags over). Returns the props to put on the element.
+ */
+export function useSwipe({ onLeft, onRight, distance = 56 }) {
+  const start = useRef(null);
+  const swiped = useRef(false);
+  const settle = (el) => {
+    el.style.transition = 'transform 0.18s ease-out';
+    el.style.transform = '';
+  };
+  function finish(event) {
+    const s = start.current;
+    start.current = null;
+    if (!s || event.pointerId !== s.id) return;
+    const el = event.currentTarget;
+    settle(el);
+    if (!s.moved || event.type === 'pointercancel') return;
+    const dx = event.clientX - s.x;
+    const quick = Math.abs(dx) > 28 && Math.abs(dx) / Math.max(1, Date.now() - s.t) > 0.5;
+    if (Math.abs(dx) < distance && !quick) return;
+    swiped.current = true; // (the click that follows a drag is not a tap)
+    (dx < 0 ? onLeft : onRight)?.();
+  }
+  return {
+    onPointerDown(event) {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      swiped.current = false;
+      event.currentTarget.style.transition = '';
+      start.current = { id: event.pointerId, x: event.clientX, y: event.clientY, t: Date.now(), moved: false };
+    },
+    onPointerMove(event) {
+      const s = start.current;
+      if (!s || event.pointerId !== s.id) return;
+      const dx = event.clientX - s.x;
+      if (!s.moved && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(event.clientY - s.y) * 1.5) {
+        s.moved = true;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      }
+      if (s.moved) event.currentTarget.style.transform = `translateX(${Math.max(-90, Math.min(90, dx)) * 0.6}px)`;
+    },
+    onPointerUp: finish,
+    onPointerCancel: finish,
+    onClickCapture(event) {
+      if (!swiped.current) return;
+      swiped.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  };
+}
+
+/**
+ * Brings `el` into view inside `box`, and moves nothing else: scrollIntoView also moves every scroller around the element (the page, a row of pages that snap), and a page
+ * that is not showing would be brought to the front by it.
+ */
+export function revealWithin(box, el) {
+  if (!box || !el) return;
+  const room = box.getBoundingClientRect();
+  const at = el.getBoundingClientRect();
+  if (at.top < room.top) box.scrollTop += at.top - room.top;
+  else if (at.bottom > room.bottom) box.scrollTop += at.bottom - room.bottom;
+}
+
 /** The viewer's offset from UTC in minutes, east positive: what the server needs to know which day a play was on. */
 export const viewerOffset = () => -new Date().getTimezoneOffset();
 

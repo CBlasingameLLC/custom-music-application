@@ -251,7 +251,7 @@ def test_a_name_that_is_not_a_plain_name_stops_the_app_from_being_made(tmp_path:
 def test_the_cookie_a_server_gives_lasts_the_login_days_and_one_for_the_desktop_ends_with_the_window(tmp_path: Path) -> None:
     server = build_web(tmp_path / "a", None, token=TOKEN, login_days=90)
     cookie = server.client.get("/", params={"token": TOKEN}).headers["set-cookie"].lower()
-    assert "max-age=7776000" in cookie and "httponly" in cookie and "samesite=strict" in cookie and "secure" not in cookie
+    assert "max-age=7776000" in cookie and "httponly" in cookie and "samesite=lax" in cookie and "secure" not in cookie
     desktop = build_web(tmp_path / "b", None, token=TOKEN)
     cookie = desktop.client.get("/", params={"token": TOKEN}).headers["set-cookie"].lower()
     assert "max-age" not in cookie and "expires" not in cookie
@@ -286,7 +286,7 @@ def test_the_health_check_needs_no_token_but_does_need_a_known_name(tmp_path: Pa
     web = build_web(tmp_path, music_dir, token=TOKEN, allowed_hosts=["musicpi.local"])
     answer = web.client.get("/healthz")
     assert answer.status_code == 200
-    assert answer.json() == {"status": "ok", "version": __version__, "library": {"folders": 1, "available": 1}}
+    assert answer.json() == {"status": "ok", "version": __version__, "library": {"folders": 1, "available": 1}, "backups": "ok"}
     assert web.client.get("/healthz", headers={"host": "musicpi.local"}).status_code == 200
     assert web.client.get("/healthz", headers={"host": "evil.example"}).status_code == 403
     assert web.client.get("/api/about").status_code == 401  # (the rest still wants the token)
@@ -296,7 +296,7 @@ def test_the_health_check_says_degraded_when_a_library_folder_is_not_there_and_n
     web = build_web(tmp_path, music_dir)
     web.config.library.roots.append(str(tmp_path / "unplugged" / "Secret Folder"))
     answer = web.client.get("/healthz")
-    assert answer.json() == {"status": "degraded", "version": __version__, "library": {"folders": 2, "available": 1}}
+    assert answer.json() == {"status": "degraded", "version": __version__, "library": {"folders": 2, "available": 1}, "backups": "ok"}
     assert "Secret Folder" not in answer.text and str(music_dir) not in answer.text
 
 

@@ -1,5 +1,5 @@
-// Importing a Spotify "Extended streaming history" export: read it, see what is in it, add it, undo it, and send it
-// on to ListenBrainz. Nothing is added until the person has seen what the export holds.
+// Importing what Spotify sends: the "Extended streaming history" (every play) and the "Account data" (the albums saved, the songs liked, the artists followed).
+// Read it, see what is in it, add it, undo it, and send it on to ListenBrainz. Nothing is added until the person has seen what the export holds.
 import { api, fmt, html, useAsync, useEffect, useRef, useState } from '../lib.js';
 import { Icon } from '../icons.js';
 import { Button, JobBanner, PageHeader, Spinner } from '../components.js';
@@ -11,14 +11,35 @@ const KINDS = ['import-preview', 'import-spotify', 'lb-backfill'];
 function Summary({ summary }) {
   const max = Math.max(1, ...summary.top_artists.map((a) => a.plays));
   const [from, to] = summary.date_range || [];
-  return html`<div class="stat-row">
+  const hasPlays = summary.total_rows_seen > 0;
+  return html`${hasPlays && html`<div class="stat-row">
       <div class="stat"><strong>${fmt.number(summary.music_rows)}</strong><span>${summary.music_rows === 1 ? 'play' : 'plays'} of music</span></div>
       <div class="stat"><strong>${from ? new Date(from).getFullYear() : '–'}${to && new Date(to).getFullYear() !== new Date(from).getFullYear() ? `–${new Date(to).getFullYear()}` : ''}</strong><span>${from ? `${fmt.date(from)} to ${fmt.date(to)}` : 'no dates found'}</span></div>
       <div class="stat"><strong>${fmt.number(summary.podcast_rows_skipped)}</strong><span>podcast rows left out</span></div>
-    </div>
+    </div>`}
+    ${summary.library_found && html`<div class="stat-row">
+      <div class="stat"><strong>${fmt.number(summary.saved_albums)}</strong><span>${summary.saved_albums === 1 ? 'album' : 'albums'} you saved</span></div>
+      <div class="stat"><strong>${fmt.number(summary.saved_songs)}</strong><span>${summary.saved_songs === 1 ? 'song' : 'songs'} you liked</span></div>
+      <div class="stat"><strong>${fmt.number(summary.followed_artists)}</strong><span>${summary.followed_artists === 1 ? 'artist' : 'artists'} you follow</span></div>
+    </div>`}
     ${summary.top_artists.length > 0 && html`<h3 class="section-title small">Most played in this export</h3>
       <div class="bars">${summary.top_artists.map((a) => html`<div class="bar-row" key=${a.name}><span class="bar-label">${a.name}</span>
         <div class="bar-track"><div class="bar-fill" style=${{ width: (a.plays / max) * 100 + '%' }}></div></div><span class="bar-value">${fmt.number(a.plays)}</span></div>`)}</div>`}`;
+}
+
+/** What the button says it adds: the plays, what was saved, or both. */
+export function addLabel(summary) {
+  const saved = summary.library_found ? 'what you saved' : '';
+  if (summary.music_rows > 0) return `Add ${fmt.plural(summary.music_rows, 'play')}${saved ? ` and ${saved}` : ''} to my history`;
+  return 'Add what I saved on Spotify';
+}
+
+/** What an import added, in a sentence. */
+export function addedText(result) {
+  const parts = [];
+  if (result.music_rows > 0 || !result.library_found) parts.push(`Added ${fmt.plural(result.inserted, 'play')}${result.duplicates_skipped ? ` (${fmt.number(result.duplicates_skipped)} were already in your history)` : ''}. ${fmt.number(result.matched_to_library)} of them match songs you own.`);
+  if (result.library_found) parts.push(`Kept ${fmt.plural(result.saved_albums, 'saved album')}, ${fmt.plural(result.saved_songs, 'liked song')} and ${fmt.plural(result.followed_artists, 'followed artist')}.`);
+  return parts.join(' ');
 }
 
 export function ImportView() {
@@ -123,10 +144,10 @@ export function ImportView() {
       <h2><${Icon} name="download" size=${18} /> 1. Ask Spotify for your data</h2>
       <ol class="steps">
         <li>Open <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener noreferrer">your Spotify privacy page <${Icon} name="external" size=${12} /></a> and sign in.</li>
-        <li>Under “Download your data”, tick <strong>Extended streaming history</strong> (not “Account data”) and request it. Confirm by email.</li>
-        <li>Spotify sends a link, usually within a few days and at most 30. Download the ZIP file.</li>
+        <li>Under “Download your data”, tick <strong>Extended streaming history</strong> (every play you ever made) and, for <a href=${href('/discover')}>What to get</a>, <strong>Account data</strong> too (the albums you saved, the songs you liked, the artists you follow). Request them together and confirm by email.</li>
+        <li>Spotify sends a link for each, usually within a few days and at most 30. The link does not last, so download the ZIP files when they arrive, and add each one below.</li>
       </ol>
-      <p class="subtle">Music Toolkit reads only the plays and the names of the songs, artists and albums. Nothing leaves your computer unless you choose to send it to ListenBrainz below.</p>
+      <p class="subtle">Of each play, Music Toolkit keeps when it was, how long it lasted, the names of the song, artist and album, and the song’s Spotify ID; and it keeps what you saved. Nothing else in the files (your account name, addresses, devices) is kept, and nothing leaves your computer unless you choose to send it to ListenBrainz below.</p>
     </section>
 
     <section class="card-panel">
@@ -139,10 +160,10 @@ export function ImportView() {
       ${problem && html`<div class="callout warn" role="alert"><p><${Icon} name="alert" size=${16} /><span>${problem}</span></p></div>`}
       ${preview && html`<${Summary} summary=${preview.summary} />
         <div class="organize-apply">
-          <${Button} kind="primary" icon="check" onClick=${addPlays}>Add ${fmt.plural(preview.summary.music_rows, 'play')} to my history<//>
-          <span class="subtle">Plays you already have are skipped, so importing the same export twice changes nothing. You can undo an import afterwards.</span>
+          <${Button} kind="primary" icon="check" onClick=${addPlays}>${addLabel(preview.summary)}<//>
+          <span class="subtle">Plays you already have are skipped, so importing the same export twice changes nothing; what you saved replaces what an earlier import saved. You can undo an import of plays afterwards.</span>
         </div>`}
-      ${result && html`<div class="callout" role="status"><p><${Icon} name="check" size=${16} /><span>Added ${fmt.plural(result.inserted, 'play')}${result.duplicates_skipped ? ` (${fmt.number(result.duplicates_skipped)} were already in your history)` : ''}. ${fmt.number(result.matched_to_library)} of them match songs you own. <a href=${href('/history')}>See your listening history</a>.</span></p></div>`}
+      ${result && html`<div class="callout" role="status"><p><${Icon} name="check" size=${16} /><span>${addedText(result)} <a href=${href('/history')}>See your listening history</a> or <a href=${href('/discover')}>what to get next</a>.</span></p></div>`}
     </section>
 
     ${earlier && html`<section class="card-panel">

@@ -7,6 +7,10 @@ import { setFavorite } from './tracks.js';
 import { describe, isStation, isTrack } from './items.js';
 import { setStationFavorite } from './radio.js';
 import { installOpenFiles } from './openfiles.js';
+import './dj.js';
+import { loadJam } from './jam.js';
+import { loadVoice } from './voice.js';
+import { keepSignedIn } from './remember.js';
 import { MiniPlayer, MoreSheet, PlayerBar, QueueDrawer, Sidebar, TabBar, TopBar } from './views/shell.js';
 import { AlbumsView, AlbumView, ArtistsView, ArtistView, HomeView, SearchView, SongsView } from './views/library.js';
 import { PlaylistsView, PlaylistView } from './views/playlists.js';
@@ -25,6 +29,7 @@ import { DuplicatesView } from './views/duplicates.js';
 import { MissingView } from './views/missing.js';
 import { RadioView } from './views/radio.js';
 import { PodcastsView, PodcastView } from './views/podcasts.js';
+import { JamView } from './views/jam.js';
 
 function View() {
   const { parts, query } = useStore(route);
@@ -48,6 +53,7 @@ function View() {
     case 'radio': return html`<${RadioView} />`;
     case 'podcasts': return html`<${PodcastsView} />`;
     case 'podcast': return html`<${PodcastView} key=${second} id=${second} />`;
+    case 'jam': return html`<${JamView} />`;
     case 'mixes': return html`<${MixesView} />`;
     case 'mix': return html`<${MixView} key=${second} id=${second} />`;
     case 'stats': return html`<${StatsView} key=${query.range || ''} />`;
@@ -162,6 +168,15 @@ function App() {
   const dialogOpen = useStore(modals, (s) => s.stack.length > 0);
   useShortcuts();
   useEffect(() => view.current?.scrollTo(0, 0), [path]);
+  const column = useRef();
+  useEffect(() => { // the top bar has an edge once the page has been scrolled under it
+    const el = view.current;
+    if (!el) return undefined;
+    const mark = () => column.current?.toggleAttribute('data-scrolled', el.scrollTop > 2);
+    el.addEventListener('scroll', mark, { passive: true });
+    mark();
+    return () => el.removeEventListener('scroll', mark);
+  }, [path]);
   const pageName = useRouteAnnouncer(view, path);
   useEffect(() => {
     const shown = item ? describe(item, liveTitle) : null;
@@ -182,7 +197,7 @@ function App() {
     <div class="app" inert=${dialogOpen}>
       <button type="button" class="skip-link" onClick=${() => view.current?.focus()}>Skip to content</button>
       ${!phone && html`<${Sidebar} />`}
-      <div class="main-col">
+      <div class="main-col" ref=${column}>
         <${TopBar} />
         <main class="view" id="main" ref=${view} tabIndex="-1" data-route=${path}><${View} /><${MenuHost} /></main>
       </div>
@@ -202,10 +217,13 @@ root.replaceChildren();
 render(html`<${App} />`, root);
 startJobPolling();
 loadAbout().catch(() => {});
+loadJam(); // (whether this server can run a Jam, and whether one is running: it carries on if the page was opened again in the middle of one)
+loadVoice(); // (whether the DJ has a voice on this server)
 loadSettings().catch(() => {});
 loadFacets().catch(() => {});
 loadPlaylists().catch(() => {});
 restoreQueue();
+if (!window.mtk) keepSignedIn(); // (the desktop window has no sign-in to keep: its token is new at every launch)
 
 // Installed as an app (Home Screen, Dock), the page says what is wrong when the server cannot be reached (see sw.js). Not in the
 // desktop window, which has its own server on a port of its own each time and no need of it.

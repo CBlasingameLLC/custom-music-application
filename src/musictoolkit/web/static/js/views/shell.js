@@ -1,12 +1,13 @@
 // The frame around every view: sidebar, top bar, task tray, and the bottom player bar.
-import { api, fmt, html, useEffect, useLayoutEffect, useRef, useState, useStore } from '../lib.js';
+import { api, fmt, html, useEffect, useLayoutEffect, useRef, useState, useStore, useSwipe } from '../lib.js';
 import { Icon } from '../icons.js';
 import { Cover, IconButton } from '../components.js';
-import { current, next, PLAIN, player, setSpeed, setVolume, toggle, toggleMute } from '../player.js';
+import { current, next, PLAIN, player, previous, setSpeed, setVolume, toggle, toggleMute } from '../player.js';
 import { describe, isEpisode, isStation, isTrack, nextSpeed, pageOf, speedLabel } from '../items.js';
 import { QueueList } from './nowplaying.js';
 import { Heart, Seek, Transport } from './transport.js';
 import { startRadio } from '../tracks.js';
+import { jam } from '../jam.js';
 import { desktop, enc, go, href, jobs, layout, library, loadPlaylists, notifyError, route, setTheme, ui, updates } from '../state.js';
 
 // ------------------------------------------------------------ sidebar
@@ -27,6 +28,7 @@ const NAV_LISTEN = [
   { to: '/recent', icon: 'clock', label: 'Recently played' },
   { to: '/radio', icon: 'radio', label: 'Radio' },
   { to: '/podcasts', icon: 'mic', label: 'Podcasts', match: startsWithAny('/podcasts', '/podcast') },
+  { to: '/jam', icon: 'users', label: 'Jam', match: starts('/jam') }, // (only where this server can run one: see `listed`)
   { to: '/discover', icon: 'compass', label: 'Discover' },
   { to: '/stats', icon: 'chart', label: 'Stats' },
   { to: '/history', icon: 'calendar', label: 'Listening history', match: starts('/history') },
@@ -42,6 +44,9 @@ const MORE = { library: [NAV_MAIN[3], NAV_MAIN[5]], listen: NAV_LISTEN, manage: 
 
 const isActive = (item, path) => (item.match ? item.match(path) : path === item.to);
 
+/** A list of places to go, without the Jam where this app cannot run one (the desktop app has no Tailscale to publish a page with). */
+const listed = (items, jamOn) => items.filter((item) => item.to !== '/jam' || jamOn);
+
 function NavItem({ to, icon, label, match }) {
   const { path } = useStore(route);
   const active = match ? match(path) : path === to;
@@ -53,6 +58,7 @@ export function Sidebar() {
   const playlists = useStore(library, (s) => s.playlists);
   const about = useStore(library, (s) => s.about);
   const update = useStore(updates, (s) => s.status);
+  const jamOn = useStore(jam, (s) => s.available === true);
   useEffect(() => { loadPlaylists().catch(() => {}); }, []);
   return html`<nav class="sidebar" aria-label="Main">
     <a class="brand" href=${href('/')}>
@@ -63,7 +69,7 @@ export function Sidebar() {
     </div>
     <div class="nav-group" role="group" aria-labelledby="nav-listen">
       <div class="nav-label" id="nav-listen">Listen</div>
-      ${NAV_LISTEN.map((item) => html`<${NavItem} key=${item.to} ...${item} />`)}
+      ${listed(NAV_LISTEN, jamOn).map((item) => html`<${NavItem} key=${item.to} ...${item} />`)}
     </div>
     <div class="nav-group" role="group" aria-labelledby="nav-manage">
       <div class="nav-label" id="nav-manage">Manage</div>
@@ -241,11 +247,12 @@ export function MiniPlayer() {
   const liveTitle = useStore(player, (s) => s.liveTitle);
   const playing = useStore(player, (s) => s.playing);
   const loading = useStore(player, (s) => s.loading);
+  const swipe = useSwipe({ onLeft: next, onRight: previous }); // (the small player is moved aside like a card: to the left for the next song, to the right for the one before)
   if (!track) return null;
   const shown = describe(track, liveTitle);
   const song = isTrack(track);
   return html`<section class="miniplayer" aria-label="Player">
-    <a class="mini-main" href=${href('/now')} aria-label=${`Now Playing: ${shown.title}, ${shown.subtitle}`}>
+    <a class="mini-main" href=${href('/now')} aria-label=${`Now Playing: ${shown.title}, ${shown.subtitle}`} ...${swipe}>
       <span class="mini-art"><${Cover} item=${track} name=${shown.name} size=48 /></span>
       <span class="mini-text"><span class="t1">${shown.title}</span><span class="t2">${song ? track.artist : shown.subtitle}</span></span>
     </a>
@@ -285,6 +292,7 @@ export function MoreSheet() {
   const { moreOpen } = useStore(ui);
   const { path } = useStore(route);
   const about = useStore(library, (s) => s.about);
+  const jamOn = useStore(jam, (s) => s.available === true);
   const box = useRef();
   useEffect(() => { ui.set({ moreOpen: false }); }, [path]); // going to a page puts the sheet away
   useLayoutEffect(() => {
@@ -302,7 +310,7 @@ export function MoreSheet() {
       <div class="sheet-head"><h2>More</h2><${IconButton} icon="x" title="Close" onClick=${() => ui.set({ moreOpen: false })} /></div>
       <div class="more-grid">${MORE.library.map(item)}</div>
       <h3 class="more-label">Listen</h3>
-      <div class="more-grid">${MORE.listen.map(item)}</div>
+      <div class="more-grid">${listed(MORE.listen, jamOn).map(item)}</div>
       <h3 class="more-label">Manage</h3>
       <div class="more-grid">${MORE.manage.map(item)}</div>
       ${about && html`<p class="more-foot subtle">Music Toolkit v${about.version} · ${fmt.plural(about.tracks, 'song')}</p>`}

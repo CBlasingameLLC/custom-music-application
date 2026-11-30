@@ -69,7 +69,7 @@ export function PageHeader({ title, subtitle, children }) {
       <h1>${title}</h1>
       ${subtitle && html`<p class="subtle">${subtitle}</p>`}
     </div>
-    <div class="page-actions">${children}</div>
+    ${children && html`<div class="page-actions">${children}</div>`}
   </header>`;
 }
 
@@ -196,6 +196,22 @@ export function TrackCard({ track, onPlay }) {
     </div>
     <div class="card-title">${track.title}</div>
     <div class="card-sub">${track.artist}</div>
+  </button>`;
+}
+
+/** An episode on a shelf: its picture, which show it is of, and how far it has got (or that it is the new one). */
+export function EpisodeCard({ episode, onPlay }) {
+  const pct = episode.duration && episode.position > 0 ? Math.min(100, (episode.position / episode.duration) * 100) : 0;
+  const note = episode.why === 'next' ? 'New' : episode.left != null ? `${fmt.length(episode.left)} left` : 'Started';
+  return html`<button class="card episode-card" onClick=${() => onPlay(episode)} title="${episode.title} - ${episode.podcast_title}">
+    <div class="card-art">
+      <${Cover} item=${episode} name=${episode.podcast_title || episode.title} size=200 />
+      <span class="card-play static"><${Icon} name="play" size=${22} /></span>
+      ${pct > 0 && html`<div class="progress card-progress" aria-hidden="true"><div style=${{ width: pct + '%' }}></div></div>`}
+    </div>
+    <div class="card-title">${episode.title}</div>
+    <div class="card-sub">${episode.podcast_title}</div>
+    <div class="card-sub">${note}</div>
   </button>`;
 }
 
