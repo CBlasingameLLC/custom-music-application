@@ -514,10 +514,10 @@ only songs that it already knows, inside that folder. So new music goes **into t
 Every step after the copying is a button in the app, on a phone too: *Library tools, Add music*.
 
 1. **Put it on the drive without taking the drive out.** The drive is ext4 (see *Install*): Windows cannot read it and offers to *format* it, which erases it. Copy over the
-   network instead, into `/srv/music/library/_new`. From Windows, through the share below:
-   `robocopy "D:\Incoming" \\musicpi\music\library\_new /E /R:2 /W:5 /MT:8` (or let the browser save straight into the share: set its download folder to the mapped drive; the
-   half-finished file is made there, not on the PC). From any other computer: `scp -r "Album folder" you@musicpi:/srv/music/library/_new/` (your account has to be in the group
-   `music`). From a Mac: Finder, Go, Connect to Server, `smb://musicpi/music`, and drag the zips into `library/_new`. From an iPhone or iPad: Files, the three dots, Connect to Server, the same address (away from home use the Pi's name on the tailnet), then copy or move the zips into `library/_new`; a Safari download can be saved there too (Settings, Safari, Downloads, Other). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60. The app makes the folder (*Add music, Make the folder*: open to the group `music`, so that the share
+   network instead, into `/srv/music/library/_new`. From Windows, through the share below (`\\musicpi\incoming` is that folder, and nothing else of the drive):
+   `robocopy "D:\Incoming" \\musicpi\incoming /E /R:2 /W:5 /MT:8` (or let the browser save straight into the share: map it to a drive letter and set the browser's download folder to
+   that; the half-finished file is made there, not on the PC, and Add music leaves it alone until it is whole). From any other computer: `scp -r "Album folder" you@musicpi:/srv/music/library/_new/` (your account has to be in the group
+   `music`). From a Mac: Finder, Go, Connect to Server, `smb://musicpi/incoming`, and drag the zips in. From an iPhone or iPad: Files, the three dots, Connect to Server, the same address (away from home use the Pi's name on the tailnet), then copy or move the zips in; a Safari download can be saved there too (Settings, Safari, Downloads, Other). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60. The app makes the folder (*Add music, Make the folder*: open to the group `music`, so that the share
    can write into it); by hand it is `sudo install -d -o mtk -g music -m 2775 /srv/music/library/_new`.
 2. **In the app: *Library tools, Add music, Unpack*.** Every zip in `_new` is opened into a folder of its own, named after the zip, and the new songs are looked for. A zip is opened
    **whole or not at all**: if anything is wrong it is left where it was, with the reason, and what was written for it is taken away again; the other zips are done. What is
@@ -538,11 +538,12 @@ The share (once; standard Samba settings, not run on a Pi from here). Run the li
 ```bash
 sudo apt install -y samba
 sudo usermod -aG music "$USER" && sudo smbpasswd -a "$USER"
-printf '\n[music]\n   path = /srv/music\n   read only = no\n   valid users = @music\n   force group = music\n   create mask = 0664\n   directory mask = 2775\n' | sudo tee -a /etc/samba/smb.conf >/dev/null
+sudo install -d -o mtk -g music -m 2775 /srv/music/library/_new
+printf '\n[music]\n   path = /srv/music\n   read only = no\n   valid users = @music\n   force group = music\n   create mask = 0664\n   directory mask = 2775\n\n[incoming]\n   path = /srv/music/library/_new\n   read only = no\n   valid users = @music\n   force group = music\n   create mask = 0664\n   directory mask = 2775\n' | sudo tee -a /etc/samba/smb.conf >/dev/null
 sudo systemctl restart smbd
 ```
 
-Samba answers on every network the Pi is on. If the Pi is ever somewhere you do not trust, put `interfaces = lo eth0` and `bind interfaces only = yes` under `[global]`.
+`music` is the whole drive (to look at the library, or to copy the Windows library over); `incoming` is only the folder that Add music looks at, so that a download cannot end up in the wrong place. Samba answers on every network the Pi is on. If the Pi is ever somewhere you do not trust, put `interfaces = lo eth0` and `bind interfaces only = yes` under `[global]`.
 
 ## When something is wrong
 
