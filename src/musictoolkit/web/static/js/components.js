@@ -69,7 +69,7 @@ export function PageHeader({ title, subtitle, children }) {
       <h1>${title}</h1>
       ${subtitle && html`<p class="subtle">${subtitle}</p>`}
     </div>
-    <div class="page-actions">${children}</div>
+    ${children && html`<div class="page-actions">${children}</div>`}
   </header>`;
 }
 

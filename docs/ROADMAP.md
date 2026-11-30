@@ -1,6 +1,6 @@
 # Roadmap
 
-What is built, what comes next, and what is known and not known about it. Written 2026-11-29, after 0.20.0.
+What is built, what comes next, and what is known and not known about it. Written 2026-11-29, after 0.20.1.
 
 ## Built in this round
 
@@ -11,6 +11,7 @@ What is built, what comes next, and what is known and not known about it. Writte
 | 0.18.0 | **DJ**: an endless queue from your listening (started on Home, or the DJ switch above any queue) with a reason for every song, a Familiar / Mixed / New to you slider, the time of day, and skips that teach it. No model | `recommend/dj.py`, `dj.js`, `views/dj.js`, Settings > DJ |
 | 0.19.0 | **Jam**: passengers add songs to the music from their own phones. The app starts it (a code, a picture to scan, a link), publishes one small page of its own with Tailscale Funnel only while it runs, and takes it down again; the guests' songs go into the queue of the phone that plays. No terminal on the road | `jam/` (`store.py`, `gateway.py`, `funnel.py`, `manager.py`), `web/routers/jam.py`, `jam.js`, `views/jam.js`, `static/jam/`, Settings > Jam |
 | 0.20.0 | **The DJ's voice**: a few words before one song in four, built from what the DJ counted (the title, the artist and the reason), made on the server by a program of your choice (Piper, for example) and put in the queue as a clip of its own right before the song; an optional small model may put the same facts in other words and is checked, and the DJ's own sentence is said when it fails the check. Nothing waits for it | `voice/` (`words.py`, `model.py`, `speaker.py`, `settings.py`), `web/routers/voice.py`, `voice.js`, `views/voice.js`, `items.js` (kind `voice`), `player.js`, Settings > DJ voice |
+| 0.20.1 | **Home, cleaner**: the DJ, Shuffle and a Jam are one row of three light tiles instead of two tall cards with glowing buttons and a button in the page's header. A tile is one button stretched over the whole tile, so a tap anywhere on it does what it says (the round button shows it, and the keyboard's ring goes round the tile); how new the DJ's songs are is one segmented control (the same one above the queue); a tile that is running says so (the DJ: *On*; a Jam: *Running · 2 guests · 1 song waiting*). The row is one line where there is room for it, and on a phone the DJ is above two half tiles, from a 320-point screen up; a finger leaves nothing lit | `views/dj.js` (`DjStrip`, `MixChips`), `views/jam.js` (`JamStrip`), `views/library.js` (`ShuffleTile`, `HomeView`), `css/app.css` (*Home: the row of things to start*) |
 
 ## Built: 0.19, Jam (passengers add songs from their own phones)
 

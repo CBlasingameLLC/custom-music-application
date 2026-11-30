@@ -1161,13 +1161,13 @@ body.dropping::after {
 @media (prefers-contrast: more) {
   :root { --text-dim: var(--text); --text-faint: var(--text); --border: rgba(255, 255, 255, 0.45); }
   :root[data-theme="light"] { --text-dim: var(--text); --text-faint: var(--text); --border: rgba(20, 24, 45, 0.6); }
-  .btn, .chip, .chip-btn, .pill, input, select { border-color: var(--text); }
+  .btn, .chip, .chip-btn, .pill, input, select, .launch, .launch-go, .seg { border-color: var(--text); }
 }
 
 /* Windows high contrast ("contrast themes"): the system chooses the colours. What would be told apart by colour alone gets a shape. */
 @media (forced-colors: active) {
   .nav-item.active::before { background: Highlight; forced-color-adjust: none; }
-  .nav-item.active, .trow.selected, .qrow.current, .tab.active, .chip.on, .tasks-pill.busy { outline: 2px solid Highlight; outline-offset: -2px; }
+  .nav-item.active, .trow.selected, .qrow.current, .tab.active, .chip.on, .tasks-pill.busy, .launch.on { outline: 2px solid Highlight; outline-offset: -2px; }
   .tab.active { border-bottom-color: Highlight; }
   .trow.current .t1, .qrow.current .t1 { text-decoration: underline; }
   .slider::-webkit-slider-thumb { opacity: 1; background: Highlight; }
@@ -1362,17 +1362,71 @@ body.dropping::after {
   .trow .star { opacity: 0.8; }
 }
 
-/* ---------- DJ: the strip on Home, the switch above the queue, and why a song was chosen */
-.dj-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 18px; margin: 4px 0 22px; padding: 14px 16px; border-radius: var(--radius); background: var(--bg-elev); border: 1px solid var(--border); }
-.dj-art { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); }
-.dj-body { flex: 1 1 260px; min-width: 0; }
-.dj-body h2 { font-size: 17px; margin: 0; }
-.dj-body .subtle { margin: 2px 0 8px; font-size: 13px; }
-.dj-body .chip-row, .dj-switch .chip-row { margin: 0; }
-.dj-actions { display: flex; flex: none; gap: 8px; }
-.dj-error { flex-basis: 100%; display: flex; align-items: center; gap: 6px; margin: 0; color: var(--bad); font-size: 13px; }
+/* ---------- Home: the row of things to start (the DJ, shuffle, a Jam). A tile is one button (the round one, stretched over the tile) with a title, a line that says what it does or what it is doing, and, for the DJ, how new its songs are. */
+.launch-row { container: launch / inline-size; display: flex; flex-wrap: wrap; gap: 12px; margin: 2px 0 26px; }
+.launch {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon . go" "text text text"; align-content: space-between; gap: 12px 14px;
+  flex: 1 1 calc(50% - 6px); min-width: 0; padding: 14px 16px; border-radius: var(--radius); background: var(--bg-elev); border: 1px solid var(--border);
+  transition: background 0.12s, border-color 0.12s;
+}
+@media (hover: hover) {
+  .launch:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+  .launch:hover .launch-go:not(:disabled) { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
+}
+.launch:has(.launch-go:active:not(:disabled)) { background: var(--bg-elev-2); }
+.launch.on:has(.launch-go:active:not(:disabled)) { background: color-mix(in srgb, var(--accent) 24%, var(--bg-elev)); }
+.launch.on { background: var(--accent-soft); border-color: var(--accent); }
+.launch-icon { grid-area: icon; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+.launch.on .launch-icon { background: var(--accent-fill); color: var(--on-accent); }
+.launch-text { grid-area: text; min-width: 0; }
+.launch-title { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.25; }
+.launch-sub { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; color: var(--text-dim); font-size: 12.5px; line-height: 1.35; }
+.launch .live { flex: none; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: var(--good); }
+.launch-go {
+  grid-area: go; justify-self: end; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-elev-2); color: var(--text); transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.launch-go:hover { text-decoration: none; }
+.launch-go:disabled { opacity: 0.6; cursor: default; }
+.launch-go .spinner { width: 16px; height: 16px; border-width: 2px; }
+/* The tile is the target, not only the round button: its corners are stretched over the tile, and what has to stay a button of its own (the segments) sits above. */
+.launch-go::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.launch-go:focus-visible { outline: none; }
+.launch:has(.launch-go:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+@supports not selector(:has(*)) {
+  .launch-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+.launch .seg { position: relative; z-index: 1; }
+/* the DJ is the wide tile: its songs' newness under the words, and the row of three when there is room for it */
+.dj-strip { grid-template-areas: "icon text go" ". seg seg"; align-items: center; flex-basis: 100%; }
+.dj-strip .seg { grid-area: seg; justify-self: start; }
+@container launch (min-width: 800px) {
+  .launch { flex: 1 1 0; }
+  .dj-strip { flex: 2 1 0; }
+}
+/* the DJ tile holds the three segments beside its words where it is wide enough (a tile of its own from 640 px, the wider of three from 1100 px), and under them elsewhere */
+@container launch ((min-width: 640px) and (max-width: 799px)) or (min-width: 1100px) {
+  .dj-strip { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "icon text seg go"; align-content: center; }
+  .dj-strip .seg { justify-self: end; }
+}
+@container launch (max-width: 639px) {
+  .dj-strip { grid-template-areas: "icon text go" "seg seg seg"; }
+  .dj-strip .seg { justify-self: start; display: flex; width: 100%; max-width: 460px; }
+  .dj-strip .seg .chip { flex: 1; }
+}
+/* Familiar, Mixed, New to you: one control of three, not three buttons */
+.seg { flex-wrap: nowrap; gap: 2px; margin: 0; padding: 3px; width: fit-content; max-width: 100%; border-radius: 999px; background: var(--bg-hover); border: 1px solid var(--border); }
+.seg .chip { justify-content: center; height: 28px; padding: 0 12px; border: 0; background: transparent; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+@media (hover: hover) {
+  .seg .chip:hover { background: var(--bg-hover); }
+}
+.seg .chip.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* ---------- DJ: the switch above the queue, and why a song was chosen */
+.dj-error { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; color: var(--bad); font-size: 13px; }
 .dj-switch { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
-.dj-switch .dj-error { flex-basis: auto; }
+.dj-switch .chip-row { margin: 0; }
+.dj-switch .dj-error { margin: 0; }
 .dj-switch .chip { padding: 2px 9px; }
 .np-why { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-dim); font-size: 13px; }
 .np-why svg { flex: none; color: var(--accent); }
@@ -1381,11 +1435,9 @@ body.dropping::after {
 .card-panel .how { margin: 14px 0 0; font-size: 13px; color: var(--text-dim); }
 .card-panel .how summary { cursor: pointer; }
 .card-panel .how li { margin: 6px 0; }
-[data-layout="phone"] .dj-strip { padding: 12px 14px; gap: 12px 14px; align-items: flex-start; }
-[data-layout="phone"] .dj-art { width: 44px; height: 44px; border-radius: 12px; }
-[data-layout="phone"] .dj-body { flex-basis: 0; }
-[data-layout="phone"] .dj-actions { flex: 1 1 100%; }
-[data-layout="phone"] .dj-actions .btn { flex: 1; justify-content: center; }
+[data-layout="phone"] .launch { padding: 12px 14px; }
+[data-layout="phone"] .launch-icon { width: 36px; height: 36px; border-radius: 11px; }
+[data-layout="phone"] .seg .chip { height: 36px; padding: 0 14px; }
 [data-layout="phone"] .dj-switch { flex-basis: 100%; }
 
 /* ---------- Jam: passengers add songs from their own phones (the host's page, the strip on Home, the Settings card) */

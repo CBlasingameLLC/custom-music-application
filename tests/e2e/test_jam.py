@@ -119,7 +119,7 @@ def test_the_host_starts_a_jam_with_one_tap_from_the_app_and_ends_it_the_same_wa
     add_library(host, jam_live)
     host.evaluate("location.hash = '#/'")
     strip = host.locator(".jam-strip")
-    expect(strip).to_contain_text("Let the passengers add songs from their own phones")
+    expect(strip).to_contain_text("Passengers add songs")
     expect(host.locator(".sidebar").get_by_role("link", name="Jam")).to_be_visible()
     strip.get_by_role("link", name="Start a Jam").click()
 
@@ -135,7 +135,7 @@ def test_the_host_starts_a_jam_with_one_tap_from_the_app_and_ends_it_the_same_wa
     expect(host.get_by_text("Nobody yet. Show them the code.")).to_be_visible()
 
     host.evaluate("location.hash = '#/'")
-    expect(strip).to_contain_text("Jam is running: 0 guests")
+    expect(strip).to_contain_text("Running · no guests yet")
     host.reload()
     host.wait_for_selector("#main")
     host.evaluate("location.hash = '#/jam'")
@@ -379,7 +379,7 @@ def test_the_hosts_page_and_the_guests_page_fit_a_phone(browser, host_phone, jam
         expect(host_phone.get_by_role("heading", name="Waiting for your yes")).to_be_visible()
         assert overflow(phone) <= 0 and overflow(host_phone) <= 0
         host_phone.evaluate("location.hash = '#/'")
-        expect(host_phone.locator(".jam-strip")).to_contain_text("Jam is running: 1 guest")
+        expect(host_phone.locator(".jam-strip")).to_contain_text("Running · 1 guest")
         assert overflow(host_phone) <= 0
 
 
@@ -411,7 +411,7 @@ def test_the_jam_screens_pass_axe_in_both_themes(browser, jam_live, theme):
     look("the start")
     jam = start_jam(page, "ask")
     page.evaluate("location.hash = '#/'")
-    expect(page.locator(".jam-strip")).to_contain_text("is running")
+    expect(page.locator(".jam-strip")).to_contain_text("Running")
     look("Home, a Jam running")
     page.evaluate("location.hash = '#/settings'")
     expect(page.get_by_role("button", name="Try it now")).to_be_disabled()

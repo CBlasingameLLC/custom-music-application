@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.20.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.20.1 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -162,7 +162,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.20.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.20.1` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -557,7 +557,7 @@ ls -lh /var/lib/musictoolkit/cache/transcode
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.0`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.20.1`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \
