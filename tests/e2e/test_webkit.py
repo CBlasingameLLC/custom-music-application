@@ -83,6 +83,8 @@ def test_the_worker_installs_in_safaris_engine_and_a_server_that_cannot_be_reach
     context, page, problems = _device(webkit, iphone)
     page.goto(live.url)
     page.wait_for_selector(".tabbar")
+    # (WebKit says `ready` while the worker is still `activating`: under load that was read as the state, and the test failed 2 runs in 25. Wait for activated, then ask.)
+    wait_until(page, "navigator.serviceWorker.ready.then(r => r.active.state === 'activated')", 10)
     got = page.evaluate("navigator.serviceWorker.ready.then(r => ({scope: r.scope, script: r.active.scriptURL, state: r.active.state}))")
     assert got == {"scope": live.base + "/", "script": live.base + "/sw.js", "state": "activated"}
     wait_until(page, "navigator.serviceWorker.controller !== null", 10)
