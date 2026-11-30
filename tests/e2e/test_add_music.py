@@ -54,6 +54,7 @@ def test_a_folder_is_made_zips_that_turn_up_are_unpacked_and_their_songs_are_fou
     expect(waiting(page)).not_to_contain_text("Later")
     expect(page.locator(".stat", has_text="zip is waiting").locator("strong")).to_have_text("1")
     expect(page.get_by_label("When a zip has been unpacked")).to_have_value("trash")  # (the careful choice, until another is made)
+    expect(page.get_by_label("When a zip has been unpacked").locator("option")).to_have_text(["Move it to the trash", "Delete it", "Keep it in _unpacked"])  # (the careful one first)
     expect(page.get_by_text("You can get it back from the trash.")).to_be_visible()
     page.evaluate("location.hash = '#/tools'")
     expect(page.locator(".tool-card", has_text="Add music").locator(".tool-status")).to_have_text("1 zip waiting")

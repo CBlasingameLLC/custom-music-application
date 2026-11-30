@@ -13,7 +13,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from musictoolkit.ingest import unpack
-from musictoolkit.ingest.moves import NEW_FOLDER
 from musictoolkit.web.context import AppContext, get_ctx, library_root, same_path
 from musictoolkit.web.jobs import JobHandle
 from musictoolkit.web.routers.manage import submit_scan
@@ -46,9 +45,9 @@ def info(root: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
     """The library folders, and what is waiting in the folder for new music inside the one that was asked for."""
     roots = [{"path": r, "available": Path(r).is_dir()} for r in ctx.config.library.roots]
     chosen = _chosen(ctx, root)
-    folder = unpack.look(Path(chosen["path"]) / NEW_FOLDER) if chosen and chosen["available"] else None
+    folder = unpack.look(unpack.new_folder(Path(chosen["path"]))) if chosen and chosen["available"] else None
     return {
-        "roots": roots, "root": chosen["path"] if chosen else "", "name": NEW_FOLDER, "kept": unpack.KEPT_FOLDER,
+        "roots": roots, "root": chosen["path"] if chosen else "", "name": unpack.NEW_FOLDER, "kept": unpack.KEPT_FOLDER,
         "folder": folder.to_dict() if folder else None, "busy": ctx.jobs.is_busy("add-music"),
     }
 
@@ -58,7 +57,7 @@ def make_folder(body: FolderBody, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Make the folder for new music, open to the group that copies music over (see the Linux guide), where it is not there yet."""
     root = library_root(ctx, body.root)
     try:
-        folder = unpack.make_folder(root / NEW_FOLDER)
+        folder = unpack.make_folder(unpack.new_folder(root))
     except OSError as error:
         raise HTTPException(status_code=409, detail=f"The folder could not be made ({error.strerror or error}).") from None
     return {"folder": unpack.look(folder).to_dict()}
@@ -67,7 +66,7 @@ def make_folder(body: FolderBody, ctx: AppContext = Depends(get_ctx)) -> dict:
 @router.post("/unpack")
 def start(body: UnpackBody, ctx: AppContext = Depends(get_ctx)) -> dict:
     root = library_root(ctx, body.root)
-    folder = root / NEW_FOLDER
+    folder = unpack.new_folder(root)
     if not folder.is_dir():
         raise HTTPException(status_code=409, detail="There is no folder for new music yet. Make it first.")
     if ctx.jobs.is_busy("add-music"):

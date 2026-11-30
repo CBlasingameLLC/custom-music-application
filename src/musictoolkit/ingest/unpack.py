@@ -125,6 +125,11 @@ def look(folder: Path) -> Look:
     return found
 
 
+def new_folder(root: Path) -> Path:
+    """Where new music is put: `_new`, directly inside a library folder."""
+    return root / NEW_FOLDER
+
+
 def make_folder(folder: Path) -> Path:
     """Make the folder for new music, open to the group that copies music over (the guide's `music`): a folder the program makes is otherwise closed to them."""
     folder.mkdir(parents=True, exist_ok=True)

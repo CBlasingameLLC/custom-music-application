@@ -515,7 +515,7 @@ def test_what_becomes_of_a_zip_is_one_of_three_things(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="after must be one of trash, delete, keep"):
         unpack_here(tmp_path, after="burn")
     assert (tmp_path / "Aurora Vale - Northern Lights.zip").exists() and tree(tmp_path) == ["Aurora Vale - Northern Lights.zip"]  # (asked before anything was done)
-    assert unpack.NEW_FOLDER == "_new"  # (the name the guide and the tidying both know it by)
+    assert unpack.NEW_FOLDER == "_new" and unpack.new_folder(tmp_path) == tmp_path / "_new"  # (the name the guide and the tidying both know it by, inside a library folder)
 
 
 def test_a_zip_is_trashed_only_when_all_of_it_is_unpacked(tmp_path: Path) -> None:
