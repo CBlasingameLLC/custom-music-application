@@ -69,7 +69,7 @@ export function PageHeader({ title, subtitle, children }) {
       <h1>${title}</h1>
       ${subtitle && html`<p class="subtle">${subtitle}</p>`}
     </div>
-    <div class="page-actions">${children}</div>
+    ${children && html`<div class="page-actions">${children}</div>`}
   </header>`;
 }
 
@@ -199,6 +199,22 @@ export function TrackCard({ track, onPlay }) {
   </button>`;
 }
 
+/** An episode on a shelf: its picture, which show it is of, and how far it has got (or that it is the new one). */
+export function EpisodeCard({ episode, onPlay }) {
+  const pct = episode.duration && episode.position > 0 ? Math.min(100, (episode.position / episode.duration) * 100) : 0;
+  const note = episode.why === 'next' ? 'New' : episode.left != null ? `${fmt.length(episode.left)} left` : 'Started';
+  return html`<button class="card episode-card" onClick=${() => onPlay(episode)} title="${episode.title} - ${episode.podcast_title}">
+    <div class="card-art">
+      <${Cover} item=${episode} name=${episode.podcast_title || episode.title} size=200 />
+      <span class="card-play static"><${Icon} name="play" size=${22} /></span>
+      ${pct > 0 && html`<div class="progress card-progress" aria-hidden="true"><div style=${{ width: pct + '%' }}></div></div>`}
+    </div>
+    <div class="card-title">${episode.title}</div>
+    <div class="card-sub">${episode.podcast_title}</div>
+    <div class="card-sub">${note}</div>
+  </button>`;
+}
+
 /** A titled, horizontally scrolling shelf of cards. */
 export function Shelf({ title, subtitle, to, children }) {
   const ref = useRef();
@@ -244,6 +260,8 @@ export function ToastHost() {
   </div>`;
 }
 
+const SCROLL_GRACE = 250; // milliseconds after a menu opens in which a scroll event does not close it (see MenuHost)
+
 export function MenuHost() {
   const state = useStore(menu);
   const ref = useRef();
@@ -253,17 +271,22 @@ export function MenuHost() {
     if (!state.open) return undefined;
     const close = () => closeMenu();
     const onKey = (e) => e.key === 'Escape' && closeMenu({ restore: true });
+    // A menu that hangs where a row was closes when the page scrolls. A browser sends a scroll event a frame after the page scrolled,
+    // though, so one for a scroll that came before the menu opened (a click that brought its row into view, a list still settling
+    // after a fling) arrives with the menu already open, and is not a person leaving it.
+    const openedAt = performance.now();
+    const onScroll = () => performance.now() - openedAt > SCROLL_GRACE && closeMenu();
     window.addEventListener('click', close);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);
     window.addEventListener('keydown', onKey);
-    document.addEventListener('scroll', close, true);
+    document.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('click', close);
       window.removeEventListener('blur', close);
       window.removeEventListener('resize', close);
       window.removeEventListener('keydown', onKey);
-      document.removeEventListener('scroll', close, true);
+      document.removeEventListener('scroll', onScroll, true);
     };
   }, [state.open]);
 

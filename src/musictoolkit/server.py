@@ -14,7 +14,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
 
+from musictoolkit import backup, transcode
+from musictoolkit.jam.settings import JamSettingsError, Settings as JamSettings, settings_of as jam_settings_of
+from musictoolkit.voice.settings import Settings as VoiceSettings, VoiceSettingsError, settings_of as voice_settings_of
 from musictoolkit.web.hosts import clean_names
+from musictoolkit.web.tailnet import clean_logins
 
 LOOPBACK_BINDS = frozenset({"127.0.0.1", "::1", "localhost"})
 MIN_TOKEN_LENGTH = 20  # `openssl rand -base64 32` is 44 characters, token_urlsafe(32) is 43
@@ -43,6 +47,62 @@ def allowed_names(bind: str, allowed_hosts: list[str]) -> list[str]:
             'devices reach it by (for example allowed_hosts = ["musicpi.local"]); a request that names anything else is refused.'
         )
     return names
+
+
+def backup_settings(database: object) -> backup.Settings:
+    """The settings for copies of the database, checked: the server does not start with ones that would leave it without the copies the person asked for."""
+    try:
+        return backup.settings_of(database)
+    except backup.BackupError as error:
+        raise ServeError(str(error)) from None
+
+
+def transcode_settings(server: object) -> transcode.Settings:
+    """The settings for converting songs to a lower bitrate, checked: a wrong one is said, and the server does not start with it."""
+    try:
+        return transcode.settings_of(server)
+    except transcode.TranscodeError as error:
+        raise ServeError(str(error)) from None
+
+
+def jam_settings(jam: object, server_port: int) -> JamSettings:
+    """The settings for a Jam, checked: a wrong one is said, and the server does not start with it."""
+    try:
+        found = jam_settings_of(jam)
+    except JamSettingsError as error:
+        raise ServeError(str(error)) from None
+    if found.enabled and found.port == server_port:
+        raise ServeError(f"[jam] port is {found.port}, which is the port of the app itself ([server] port): the guests' page needs a port of its own.")
+    return found
+
+
+def voice_settings(voice: object) -> VoiceSettings:
+    """The settings for the DJ's voice, checked: a wrong one is said, and the server does not start with it."""
+    try:
+        return voice_settings_of(voice)
+    except VoiceSettingsError as error:
+        raise ServeError(str(error)) from None
+
+
+def tailscale_logins(bind: str, entries: object) -> list[str]:
+    """The Tailscale logins that are signed in without the token, checked. Only a server that listens on this computer alone may do that:
+    Tailscale Serve, which says whose request it is, runs here and passes the request on, and on any other address a program on the
+    network could write the same header and be anyone."""
+    if not entries:
+        return []
+    if isinstance(entries, str) or not isinstance(entries, (list, tuple)):
+        raise ServeError('[server] tailscale_logins must be a list of logins in quotes, for example tailscale_logins = ["you@example.com"].')
+    try:
+        logins = clean_logins(entries)
+    except ValueError as error:
+        raise ServeError(f"[server] tailscale_logins: {error}.") from None
+    if not is_loopback_bind(bind):
+        raise ServeError(
+            f'[server] tailscale_logins needs host = "127.0.0.1" (it would listen on {bind}): the login comes in a header that Tailscale Serve '
+            "writes on this computer, and on any other address a program on the network could write it and be anyone. Empty the list, or "
+            "listen on this computer only and reach the server through `tailscale serve`."
+        )
+    return logins
 
 
 def check_port(port: int) -> int:

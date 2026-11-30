@@ -42,12 +42,17 @@ with another build of it.
 | [pandas](https://github.com/pandas-dev/pandas), [NumPy](https://github.com/numpy/numpy) | listening statistics, audio | BSD 3-Clause (NumPy also bundles 0BSD, MIT, Zlib and CC0 parts) |
 | [requests](https://github.com/psf/requests), [certifi](https://github.com/certifi/python-certifi), [truststore](https://github.com/sethmlarson/truststore) | internet requests | Apache 2.0, MPL 2.0, MIT |
 | [defusedxml](https://github.com/tiran/defusedxml), [typer](https://github.com/fastapi/typer), [psutil](https://github.com/giampaolo/psutil), [tomli-w](https://github.com/hukkin/tomli-w) | feed reading, command line, drives, settings | PSF, MIT, BSD 3-Clause, MIT |
+| [segno](https://github.com/heuer/segno) | the picture of a Jam's code, made on the server (a server only, from version 0.19.0) | BSD 3-Clause |
 | [Preact](https://github.com/preactjs/preact) and [htm](https://github.com/developit/htm) (in `static/vendor`, with their notice) | the screens | MIT and Apache 2.0 |
 | [Electron](https://github.com/electron/electron), [electron-updater](https://github.com/electron-userland/electron-builder) | the desktop window, updates | MIT |
 | [MediaDevices](https://github.com/Bassman2/MediaDevices) (in the phone helper, its notice is in `helpers/mtp`) | phones without a drive letter | MIT |
 
 The disc helper (`helpers/disc`) uses only what Windows itself provides, and the Feather icons (MIT, https://feathericons.com) are drawn in
 `static/js/icons.js`.
+
+The DJ's voice (from version 0.20.0) runs programs that you install yourself, if you want it, and bundles none of them: a voice program such as [Piper](https://github.com/OHF-Voice/piper1-gpl) (GPL 3.0)
+and, for a small model, [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) and a model of your choosing (check its licence). Music Toolkit only runs them as separate programs
+and talks to them through their command line and a local web address.
 
 The version of each package that went into a given build is the one `pyproject.toml` allowed at the time; the licence text of each is in its
 own repository, linked above.

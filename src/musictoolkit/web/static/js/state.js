@@ -1,5 +1,6 @@
 // App-wide UI state: routing, toasts, background jobs, dialogs, context menu.
 import { api, createStore } from './lib.js';
+import { streamQuality } from './items.js';
 import { accentVars, normalizeAccent } from './appearance.js';
 
 // ------------------------------------------------------------ routing (hash based)
@@ -57,7 +58,9 @@ export const ui = createStore({
   density: prefs.density === 'compact' ? 'compact' : 'comfortable',
   queueOpen: false,
   jobsOpen: false,
+  moreOpen: false, // the sheet of every other page, on a phone
   songColumns: prefs.songColumns || null,
+  streamKbps: streamQuality(prefs.streamKbps), // what this device asks the server to stream songs at (0: as stored)
 });
 
 // How the app looks: the theme, the accent colour (and the colours derived from it) and the density go on the page, and are
@@ -68,8 +71,9 @@ function applyLook(s) {
   root.dataset.density = s.density;
   const vars = accentVars(s.accent, s.theme);
   for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', s.theme === 'light' ? '#f5f6fb' : '#0d0f14'); // the colour of the frame around the page on a phone: --bg
   try {
-    localStorage.setItem('mtk.ui.v1', JSON.stringify({ theme: s.theme, songColumns: s.songColumns, accent: s.accent, density: s.density, vars }));
+    localStorage.setItem('mtk.ui.v1', JSON.stringify({ theme: s.theme, songColumns: s.songColumns, accent: s.accent, density: s.density, streamKbps: s.streamKbps, vars }));
   } catch {
     /* storage unavailable */
   }
@@ -79,6 +83,21 @@ applyLook(ui.get());
 export const setTheme = (theme) => ui.set({ theme });
 export const setAccent = (accent) => ui.set({ accent: normalizeAccent(accent) });
 export const setDensity = (density) => ui.set({ density: density === 'compact' ? 'compact' : 'comfortable' });
+export const setStreamKbps = (kbps) => ui.set({ streamKbps: streamQuality(Number(kbps)) });
+
+// ------------------------------------------------------------ layout
+
+// A phone (or a phone on its side) gets a row of tabs at the bottom in place of the sidebar, and a small player that opens the big one.
+// The page says which it is on <html data-layout>, for the style sheet; the app reads it from here, to draw the right pieces. The
+// desktop window is never a phone, however narrow it is made: its smallest size is the one the sidebar was made for.
+const phoneQuery = window.matchMedia(window.mtk ? 'not all' : '(max-width: 720px), (max-height: 500px) and (pointer: coarse)');
+export const layout = createStore({ phone: phoneQuery.matches });
+const applyLayout = () => {
+  layout.set({ phone: phoneQuery.matches });
+  document.documentElement.dataset.layout = phoneQuery.matches ? 'phone' : 'desktop';
+};
+phoneQuery.addEventListener('change', applyLayout);
+applyLayout();
 
 // ------------------------------------------------------------ shared library data
 
@@ -97,10 +116,27 @@ export async function loadFacets() {
   library.set((s) => ({ ...s, facets }));
   return facets;
 }
+// The settings in the store come from a read (loadSettings) and from a save, which answers with all the settings as they are after it. The answer to a read that was asked
+// for before a save began, or that was still on its way when the save ended, is older than what the save gave, and is not taken: it would put what the person just turned
+// back as it was.
+let settingsChanges = 0;
+
 export async function loadSettings() {
+  const asked = settingsChanges;
   const settings = await api('/settings');
-  library.set((s) => ({ ...s, settings }));
+  if (asked === settingsChanges) library.set((s) => ({ ...s, settings }));
   return settings;
+}
+
+export async function saveSettings(patch) {
+  settingsChanges += 1;
+  try {
+    const settings = await api('/settings', { method: 'PUT', body: patch });
+    library.set((s) => ({ ...s, settings }));
+    return settings;
+  } finally {
+    settingsChanges += 1;
+  }
 }
 export async function loadAbout() {
   const about = await api('/about');

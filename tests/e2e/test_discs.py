@@ -173,6 +173,35 @@ def test_a_disc_nobody_knows_is_typed_in_by_hand_and_the_paths_follow(page, live
     assert (live.library / "My Band" / "Live in the Garage" / "01 - Warm Up.flac").exists()
 
 
+def test_what_is_typed_the_moment_the_form_is_drawn_is_not_replaced_when_the_form_is_started(page, live, world, monkeypatch) -> None:
+    """The fields are drawn as soon as the disc is read; they are given what is known about the disc a moment later. Text that goes in between
+    (a person quicker than the page, a password manager, a test) must stay. The browser's next-frame callback is held back so that the moment
+    between the two is a tenth of a second, which is how long the page waits for it at most, instead of one frame."""
+    add_library(page, live)
+    with musicbrainz(live, monkeypatch):
+        page.evaluate("""() => {
+          window.requestAnimationFrame = () => 0;  // (the page's own after-paint work then waits for its fallback timer)
+          window.typed = null;
+          new MutationObserver((_, observer) => {
+            const field = [...document.querySelectorAll('label.field')].find((l) => l.querySelector('span')?.textContent === 'Album artist');
+            if (!field) return;
+            observer.disconnect();
+            setTimeout(() => {  // the next task after the fields were drawn
+              const input = field.querySelector('input');
+              input.value = 'Typed in a hurry';
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              window.typed = true;
+            }, 0);
+          }).observe(document.getElementById('main'), { childList: true, subtree: true });
+        }""")
+        open_discs(page)
+        wait_until(page, "window.typed === true", 15)
+        page.wait_for_timeout(600)  # (the page has done what it does after painting, and MusicBrainz has said it does not know the disc)
+        expect(page.get_by_text("MusicBrainz does not know this disc")).to_be_visible()
+        expect(page.get_by_label("Album artist")).to_have_value("Typed in a hurry")
+        expect(page.get_by_label("Title of song 1")).to_have_value("Track 01")  # (and the rest of the form was started all the same)
+
+
 def test_without_a_contact_the_screen_says_how_to_find_albums_and_typing_still_works(page, live, world) -> None:
     add_library(page, live)
     assert not live.ctx.config.musicbrainz.contact
@@ -495,8 +524,12 @@ def test_a_slow_look_at_the_drives_after_a_rip_does_not_send_the_page_to_read_a_
         set_control(world, drives_delay=2.5)  # from here on the drives are slow to say what they hold, and the person is quicker than that
         expect(page.locator(".callout", has_text="Ripped 3 songs")).to_be_visible(timeout=60_000)
     assert (world / "E" / "eject.log").exists()
+    previews: list[str] = []  # (what the page asks the server to preview: a rip of a disc that is not in the drive is a 409, and the page has no business asking)
+    page.on("request", lambda r: previews.append(r.url) if r.method == "POST" and r.url.endswith("/api/discs/rip/preview") else None)
     page.get_by_role("button", name="Rip another disc").click()  # (the list of drives the page has is from before the rip: the disc it names has left the tray)
     expect(page.get_by_role("heading", name="Put an audio CD in the drive")).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(1000)
+    assert previews == [], "the page asked for a preview of a rip of the disc that was ejected"
 
 
 def test_a_rip_that_cannot_start_says_why_and_leaves_the_choices_alone(page, live, world, monkeypatch) -> None:

@@ -57,6 +57,10 @@ class SyncConfig:
 @dataclass
 class DatabaseConfig:
     path: str = field(default_factory=lambda: str(default_data_dir() / "data" / "library.db"))
+    # Copies of the database (ratings, favorites, plays, playlists live only in it): see backup.py. The app's own folder for them is `backups`, beside config.toml.
+    backup_hours: float = 24  # a copy by itself this often (0: none by itself; the button and `mtk backup now` still make one)
+    backup_keep: int = 7  # how many of the newest copies each folder keeps
+    backup_folders: list[str] = field(default_factory=list)  # more folders to put each copy in: the music drive is another device than the one the database is on
 
 
 @dataclass
@@ -100,6 +104,37 @@ class ServerConfig:
     allowed_hosts: list[str] = field(default_factory=list)  # the names this server is reached by besides the loopback ones, e.g. "musicpi.local"
     rescan_hours: int = 0  # look for new songs by itself every this many hours (0: only at the start, and when asked)
     login_days: int = 90  # how long a device that opened the link with the token stays signed in
+    tailscale_logins: list[str] = field(default_factory=list)  # Tailscale accounts signed in without the token (needs `tailscale serve`, and host = "127.0.0.1")
+    # Songs at a lower bitrate for a phone on mobile data (see transcode.py): they are converted by ffmpeg, which has to be installed (sudo apt install ffmpeg).
+    ffmpeg: str = ""  # the path of ffmpeg (empty: the one on the path)
+    transcode_cache_mb: int = 2048  # how much room the converted songs may take, in megabytes
+    transcode_jobs: int = 2  # how many songs are converted at once
+
+
+@dataclass
+class JamConfig:
+    """Jam: passengers add songs to the music from their own phones (see musictoolkit/jam). Only `mtk serve` offers it, and only on a computer that has Tailscale; the desktop app never reads this."""
+
+    enabled: bool = True  # false: no Jam can be started from this server
+    port: int = 8765  # the guests' page listens here, on this computer only, while a Jam runs; Tailscale Funnel publishes it
+    funnel_port: int = 8443  # the port it is published on (Funnel can listen on 443, 8443 and 10000; 443 is where `tailscale serve` has the app itself)
+    tailscale: str = "tailscale"  # the tailscale command: its name, or its path
+    hours: float = 12  # how long a Jam lasts when nobody ends it
+    max_guests: int = 12  # how many guests a Jam holds
+    max_waiting: int = 3  # how many songs each guest may have waiting at once
+
+
+@dataclass
+class VoiceConfig:
+    """The DJ's voice (see musictoolkit/voice): off until `speak_command` says how to make a sound from text. Settings, DJ says what is missing."""
+
+    speak_command: str = ""  # a program that reads the sentence on its standard input and writes a WAV file to {out}: Piper, for example. "" is no voice
+    model_url: str = ""  # a small model on this computer or another (llama.cpp's server): its chat address. "" is none: the DJ then says the sentences it makes itself
+    model_name: str = ""  # the name the model's server expects ("" if it takes any)
+    model_timeout: float = 20  # seconds the model has to answer before the DJ says its own sentence
+    speak_timeout: float = 60  # seconds the voice program has to make a clip
+    every: int = 4  # a word before every this many songs
+    cache_mb: int = 64  # how much room the clips may take
 
 
 @dataclass
@@ -114,6 +149,8 @@ class Config:
     app: AppConfig = field(default_factory=AppConfig)
     disc: DiscConfig = field(default_factory=DiscConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
+    jam: JamConfig = field(default_factory=JamConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
 
 
 def resolve_config_path(explicit: str | Path | None) -> Path:
@@ -187,6 +224,8 @@ def load_config(path: Path | str | None = None) -> Config:
     base_dir = resolved.absolute().parent
     database = _section(DatabaseConfig, raw.get("database", {}))
     database.path = _anchor_to(base_dir, database.path)
+    if isinstance(database.backup_folders, list):  # (a setting that is not a list is said so when the copies are made)
+        database.backup_folders = [_anchor_to(base_dir, folder) if isinstance(folder, str) and folder.strip() else folder for folder in database.backup_folders]
     logging_cfg = _section(LoggingConfig, raw.get("logging", {}))
     logging_cfg.dir = _anchor_to(base_dir, logging_cfg.dir)
 
@@ -204,6 +243,8 @@ def load_config(path: Path | str | None = None) -> Config:
         app=_section(AppConfig, raw.get("app", {})),
         disc=_section(DiscConfig, raw.get("disc", {})),
         server=_section(ServerConfig, raw.get("server", {})),
+        jam=_section(JamConfig, raw.get("jam", {})),
+        voice=_section(VoiceConfig, raw.get("voice", {})),
     )
 
 
