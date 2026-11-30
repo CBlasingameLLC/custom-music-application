@@ -17,7 +17,7 @@ you listed (see *Sign in with Tailscale*).
 | The program | `/opt/musictoolkit/venv` |
 | Its data (config, database, logs, caches, the token file) | `/var/lib/musictoolkit` (owner `mtk`). Keep it on the system disk, not on the music drive |
 | Copies of the database | `/var/lib/musictoolkit/backups` (system disk) and `/srv/music/backups` (the music drive, another device): see *Back up the database* |
-| The music drive | mounted at `/srv/music`; the library is `/srv/music/library`; copy new music into `/srv/music/inbox` and let Organize files put it in place; conversions go to `/srv/music/exports` (never inside the library) |
+| The music drive | mounted at `/srv/music`; the library is `/srv/music/library`; new music goes into the library (a folder of its own, `/srv/music/library/_new`, keeps it apart until it is tidied: see *Add new music*); conversions go to `/srv/music/exports` (never inside the library) |
 | The account it runs as | `mtk` (no login), in the group `music`, which the share that copies music over also uses |
 
 ## Install
@@ -42,7 +42,8 @@ The drive: format it ext4 (`sudo mkfs.ext4 -L music -m 0 /dev/sdX1`, which **era
 LABEL=music /srv/music ext4 defaults,noatime,nofail,x-systemd.device-timeout=30 0 2
 ```
 
-Make the mount's top folder `root:music` with mode `2775`, and create `library`, `inbox` and `exports` in it, group `music`, mode `2775`.
+Make the mount's top folder `root:music` with mode `2775`, and create `library` and `exports` in it, group `music`, mode `2775`. (Earlier copies of this guide had an
+`inbox` folder made too. The program has no inbox: it looks for music only in the library folders, so an empty `inbox` can be removed.)
 (The first one is so that the program can make the per-drive trash folder the Linux "move to trash" uses; the others so that both the
 program and whoever copies music over can write.)
 
@@ -505,6 +506,34 @@ ls -lh /var/lib/musictoolkit/cache/transcode
    kept next to it.
 4. Start the service. The first scan reports the songs as *Unchanged* when their size and time were kept; a song whose time was not is
    read again and keeps everything else.
+
+## Add new music (zips from a store, ripped CDs, folders)
+
+The program looks for music only inside the library folders it has been told about (Settings, Music folders; here `/srv/music/library`), and **Organize files** moves
+only songs that it already knows, inside that folder. So new music goes **into the library folder** and is tidied there.
+
+1. **Put it on the drive without taking the drive out.** The drive is ext4 (see *Install*): Windows cannot read it and offers to *format* it, which erases it. Copy over the
+   network instead, into a folder of its own, `/srv/music/library/_new`. From Windows, through the share below:
+   `robocopy "D:\Incoming" \\musicpi\music\library\_new /E /R:2 /W:5 /MT:8` (or let the browser save straight into the share: set its download folder to the mapped drive; the
+   half-finished file is made there, not on the PC). From any other computer: `scp -r "Album folder" you@musicpi:/srv/music/library/_new/` (your account has to be in the group
+   `music`). A gigabit cable moves about 100 MB/s (400 GB an hour), Wi-Fi 25 to 60.
+2. **Unpack the zips where they are** (on the Pi: nothing passes through the PC, and it needs room for the zip and its songs at once):
+   `cd /srv/music/library/_new && for z in *.zip; do unzip -tq "$z" && unzip -q -d "${z%.zip}" "$z" && rm "$z"; done` (`sudo apt install unzip` once). A zip that does not test whole is left alone.
+3. **In the app:** Refresh (the new songs are read), then *Library tools, Organize files* on the library folder. The preview shows only the new songs moving into your layout and the rest
+   as unchanged; apply it as one batch (Undo is there). Lyrics and cover pictures go with the songs, and the emptied `_new` folders are removed.
+4. **Check:** the number of songs and albums, and `df -h /srv/music` for the room that is left. A single drive is one copy of what you bought: keep a second one (another drive and
+   `rsync -a /srv/music/library/ /path/to/second/drive/library/` now and then, or an online backup).
+
+The share (once; standard Samba settings, not run on a Pi from here). Run the lines one at a time: a password prompt swallows lines that are pasted after it.
+
+```bash
+sudo apt install -y samba
+sudo usermod -aG music "$USER" && sudo smbpasswd -a "$USER"
+printf '\n[music]\n   path = /srv/music\n   read only = no\n   valid users = @music\n   force group = music\n   create mask = 0664\n   directory mask = 2775\n' | sudo tee -a /etc/samba/smb.conf >/dev/null
+sudo systemctl restart smbd
+```
+
+Samba answers on every network the Pi is on. If the Pi is ever somewhere you do not trust, put `interfaces = lo eth0` and `bind interfaces only = yes` under `[global]`.
 
 ## When something is wrong
 
