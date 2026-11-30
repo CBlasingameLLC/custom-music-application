@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from musictoolkit import __version__
+from musictoolkit import __version__, host
 from musictoolkit.discs import helper as disc_helper
 from musictoolkit.ingest.scanner import unavailable_reason
 from musictoolkit.sync import device_detect, mtp
@@ -208,5 +208,8 @@ def diagnostics(ctx: AppContext = Depends(get_ctx)) -> dict:
         "discs": _section(discs),
         "services": _section(services),
         "jobs": _section(jobs),
+        "host": _section(host.read),
+        "storage": _section(lambda: host.storage(list(ctx.config.library.roots))),
+        "tailscale": _section(host.tailscale),
         "settings": {"auto_update": ctx.config.app.auto_update, "rescan_on_launch": ctx.config.app.rescan_on_launch},
     }

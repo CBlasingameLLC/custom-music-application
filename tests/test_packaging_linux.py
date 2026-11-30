@@ -98,6 +98,9 @@ def test_the_install_guide_names_the_same_places_as_the_service_and_the_version_
     # The share that goes straight to the folder Add music looks at (a download saved anywhere else is not found), in the Samba settings and in every way of copying
     assert r"[incoming]\n   path = /srv/music/library/_new" in guide and r"sudo install -d -o mtk -g music -m 2775 /srv/music/library/_new" in guide
     assert r"robocopy" in guide and "\\\\musicpi\\incoming" in guide and "smb://musicpi/incoming" in guide
+    # What Settings, Diagnostics says of the computer, and what to do about each thing it says that needs a command
+    for word in ("sudo usermod -aG video mtk", "Power supply", "mounted read-only", "sudo -H -u mtk trash-empty", "the trash holds"):
+        assert word in guide, word
     assert f"--branch v{__version__} " in guide  # (the guide installs the release it came with)
     assert "mtk --config /var/lib/musictoolkit/config.toml token --url" in guide
     assert _unit()["Service"]["ExecStart"].split()[0] in guide

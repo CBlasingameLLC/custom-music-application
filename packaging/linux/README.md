@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.21.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.22.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -163,7 +163,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.21.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.22.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -586,6 +586,10 @@ sudo systemctl restart smbd
 | Settings says *This server cannot convert songs* | No ffmpeg (`sudo apt install ffmpeg`, then restart the service), or an ffmpeg without the MP3 encoder (`ffmpeg -encoders \| grep mp3lame` finds nothing: install the one of the system, not a static build without it), or `ffmpeg` in `config.toml` names a file that is not there. Songs are sent as they are stored meanwhile |
 | A quality is chosen and the songs are still big | The song is within 10% of it already, or the phone is Wi-Fi at "original", or Settings says the server cannot convert. `journalctl -u musictoolkit \| grep "sent as it is"` says why a song was not converted |
 | A song at a low quality takes several seconds to start | The first time: it is being made (Safari waits for the whole song; other browsers and apps start at once). The second time it is a file. A Pi that is busy with a scan is slower: `transcode_jobs = 1` |
+| Settings, Diagnostics says **Power supply: could not be asked: ... Permission denied** | The account the service runs as may not open the Pi's firmware, which is how the program asks about power. Run, once, `sudo usermod -aG video mtk` and `sudo systemctl restart musictoolkit` |
+| Settings, Diagnostics says **Power supply: under-voltage**, now or since it started | The Pi does not get enough power: use the official supply (5 V, 5 A for a Pi 5) and a short cable. A drive on a weak supply can disconnect, and a disconnected ext4 drive is often put back **read-only** |
+| Settings, Diagnostics says **mounted read-only** | The drive hit an error and the system fell back to read-only: nothing can be written to it, not new music and not the copies of the database. Look at its cable and power, `dmesg \| tail -n 40` for the error, then restart the server (and `sudo fsck` the drive, unmounted, if it happens again) |
+| Settings, Diagnostics says **the trash holds N GB** | Zips and other files that the app put in the trash are still on the drive, and take their room until it is emptied: `sudo du -sh /srv/music/.Trash-*` shows it, and `sudo apt install trash-cli` once, then `sudo -H -u mtk trash-empty`, empties the trash of that account on every drive. *Add music* can delete a zip instead of trashing it |
 | `/healthz` says `degraded`; "The library's drive is not available right now" | The music drive is not mounted. Songs are not forgotten: they play again when it is back |
 | A scan reports `1 folder(s) not found` | The same thing; the scan skips a folder that is not there or is empty while the library has songs in it |
 | `/healthz` says `"backups":"overdue"` and `degraded` | A folder has had no new copy of the database for three times `backup_hours`. `journalctl -u musictoolkit \| grep "Copy of the database"` says why for each folder, and Settings, *Data*, marks it. `the folder is not there (is the drive connected?)`: the drive is not mounted, or the name in `backup_folders` is wrong, or the folder was never made (see *Back up the database*). `Permission denied`: `mtk` cannot write there (group `music`, mode `2775`). `No space left on device`: the disk is full |
@@ -610,7 +614,7 @@ tailscale ping -c 3 NAME-OF-THE-PHONE     # "pong from ...": the Pi can reach th
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.21.0`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.22.0`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \
