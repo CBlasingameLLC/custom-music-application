@@ -180,7 +180,7 @@ console.log(JSON.stringify(out));
 def results(tmp_path_factory: pytest.TempPathFactory) -> dict:
     harness = tmp_path_factory.mktemp("offline") / "harness.mjs"
     harness.write_text(HARNESS, encoding="utf-8")
-    done = subprocess.run([NODE, str(harness), str(STATIC_DIR / "sw.js")], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run([NODE, str(harness), str(STATIC_DIR / "sw.js")], capture_output=True, encoding="utf-8", timeout=60, check=False)  # (utf-8, not the code page: on Windows node's "·" came back as "Â·")
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
