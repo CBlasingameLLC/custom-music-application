@@ -1,12 +1,14 @@
 // Importing what Spotify sends: the "Extended streaming history" (every play) and the "Account data" (the albums saved, the songs liked, the artists followed).
 // Read it, see what is in it, add it, undo it, and send it on to ListenBrainz. Nothing is added until the person has seen what the export holds.
-import { api, fmt, html, useAsync, useEffect, useRef, useState } from '../lib.js';
+import { api, fmt, html, sendFile, SendStopped, useAsync, useEffect, useRef, useState } from '../lib.js';
 import { Icon } from '../icons.js';
 import { Button, JobBanner, PageHeader, Spinner } from '../components.js';
-import { confirmDialog, pickFile, pickFolder } from '../dialogs.js';
-import { go, href, notifyError, onJobFinished, toast, trackJob } from '../state.js';
+import { confirmDialog, pickFile, pickFolder, promptText } from '../dialogs.js';
+import { desktop, go, href, notifyError, onJobFinished, toast, trackJob } from '../state.js';
+import { sendingLine, sendingShare } from '../sendrows.js';
 
 const KINDS = ['import-preview', 'import-spotify', 'lb-backfill'];
+const MOST_SENT = 2 * 1024 ** 3; // what the server takes at most, until it has said (musictoolkit/web/uploads.py)
 
 function Summary({ summary }) {
   const max = Math.max(1, ...summary.top_artists.map((a) => a.plays));
@@ -49,10 +51,16 @@ export function ImportView() {
   const [preview, setPreview] = useState(null); // { jobId, path, summary }
   const [result, setResult] = useState(null); // what the last import added
   const [problem, setProblem] = useState(null);
+  const [sending, setSending] = useState(null); // { name, done, total } while a file is on its way to the server
   const pendingRef = useRef(null);
   const chosenRef = useRef('');
+  const sendRef = useRef(null); // the file that is on its way, so that it can be stopped
+  const fileInput = useRef(null);
   pendingRef.current = pending;
   const refresh = () => setVersion((v) => v + 1);
+  const mostSent = earlier?.upload_limit ?? MOST_SENT;
+
+  useEffect(() => () => sendRef.current?.stop(), []); // (a page that is left does not go on sending)
 
   useEffect(() => onJobFinished((job) => {
     if (job.kind === 'import-preview' && job.id === pendingRef.current) {
@@ -93,8 +101,45 @@ export function ImportView() {
       notifyError(error);
     }
   }
-  const chooseZip = async () => read(await pickFile('Choose the ZIP file Spotify sent you', { filters: [{ name: 'Spotify export', extensions: ['zip'] }] }));
+  /** The desktop app has the file on the computer that runs the server and picks it with the system's own window; a browser sends it to the server first. */
+  const chooseZip = async () => {
+    if (desktop?.selectFile) return read(await pickFile('Choose the ZIP file Spotify sent you', { filters: [{ name: 'Spotify export', extensions: ['zip'] }] }));
+    return fileInput.current?.click();
+  };
   const chooseFolder = async () => read(await pickFolder('Choose the folder you unzipped it into'));
+  const typePath = async () => read(await promptText({
+    title: 'Where is it on the server?',
+    label: 'File or folder path',
+    placeholder: '/srv/music/my_spotify_data.zip',
+    help: 'The path of the ZIP, or of the folder it was unzipped into, on the computer that runs Music Toolkit.',
+    confirm: 'Choose',
+  }));
+
+  async function sendZip(file) {
+    if (!file) return;
+    setProblem(null);
+    setPreview(null);
+    setResult(null);
+    if (file.size > mostSent) {
+      setProblem(`That file is ${fmt.bytes(file.size)}, which is more than a Spotify export can be (the most that is taken is ${fmt.bytes(mostSent)}). Is it the right file?`);
+      return;
+    }
+    setSending({ name: file.name, done: 0, total: file.size });
+    const request = sendFile('/history/import/upload', file, { params: { name: file.name }, onProgress: (done, total) => setSending((now) => now && { ...now, done, total }) });
+    sendRef.current = request;
+    try {
+      const sent = await request.done;
+      sendRef.current = null;
+      setSending(null);
+      await read(sent.path);
+    } catch (error) {
+      if (error instanceof SendStopped) toast('Stopped. Nothing was kept on the server.', 'info', 6000);
+      else setProblem(error.message);
+    } finally {
+      sendRef.current = null;
+      setSending(null);
+    }
+  }
 
   async function addPlays() {
     try {
@@ -134,7 +179,7 @@ export function ImportView() {
     }
   }
 
-  const busy = pending !== null;
+  const busy = pending !== null || sending !== null;
   return html`
     <${PageHeader} title="Import Spotify history" subtitle="Bring your Spotify listening history in, so your statistics and recommendations start with years of data instead of none.">
       <${Button} icon="chevron-left" onClick=${() => go('/history')}>Listening history<//>
@@ -154,8 +199,16 @@ export function ImportView() {
       <h2><${Icon} name="folder" size=${18} /> 2. Choose what Spotify sent</h2>
       <div class="row-actions">
         <${Button} kind="primary" icon="upload" disabled=${busy} onClick=${chooseZip}>Choose the ZIP file…<//>
-        <${Button} icon="folder" disabled=${busy} onClick=${chooseFolder}>Choose the unzipped folder…<//>
+        ${desktop?.selectFolder
+          ? html`<${Button} icon="folder" disabled=${busy} onClick=${chooseFolder}>Choose the unzipped folder…<//>`
+          : html`<button type="button" class="link-btn" disabled=${busy} onClick=${typePath}>It is already on the server: give its path</button>`}
+        ${!desktop?.selectFile && html`<input type="file" ref=${fileInput} hidden accept=".zip,application/zip,application/x-zip-compressed" onChange=${(event) => { const file = event.target.files?.[0]; event.target.value = ''; sendZip(file); }} />`}
       </div>
+      ${!desktop?.selectFile && html`<p class="subtle">The file is sent to the computer that runs Music Toolkit (up to ${fmt.bytes(mostSent)}), read once, and deleted when the plays have been added.</p>`}
+      ${sending && html`<div class="send-line"><span>${sendingLine(sending.name, sending.done, sending.total, fmt.bytes)}</span>
+        <${Button} small icon="x" onClick=${() => sendRef.current?.stop()}>Stop<//></div>
+        <div class="progress" role="progressbar" aria-label="How much of the file has been sent" aria-valuemin="0" aria-valuemax=${sending.total} aria-valuenow=${Math.min(sending.done, sending.total)}>
+          <div style=${{ width: `${sendingShare(sending.done, sending.total)}%` }}></div></div>`}
       <${JobBanner} kinds=${KINDS} />
       ${problem && html`<div class="callout warn" role="alert"><p><${Icon} name="alert" size=${16} /><span>${problem}</span></p></div>`}
       ${preview && html`<${Summary} summary=${preview.summary} />

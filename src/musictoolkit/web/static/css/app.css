@@ -1138,6 +1138,7 @@ body.dropping::after {
 .ep-show { color: var(--accent); font-size: 13px; width: fit-content; }
 .ep-meta { font-size: 12.5px; }
 .progress.thin { height: 4px; max-width: 320px; margin: 4px 0; }
+.send-line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 10px 0 6px; font-size: 13.5px; overflow-wrap: anywhere; }
 .ep-desc { margin-top: 4px; max-width: 80ch; color: var(--text-dim); font-size: 13px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ep-desc.open { display: block; }

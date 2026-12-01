@@ -38,6 +38,34 @@ export async function api(path, { method = 'GET', body, params } = {}) {
   return response.status === 204 ? null : response.json();
 }
 
+/** What a person did to stop a file that was being sent (not an error to tell them about). */
+export class SendStopped extends Error {}
+
+/**
+ * Sends one file as the body of a request and says how far it has got (`fetch` cannot say that). Returns { done, stop }: `done` is the promise of what the server answered
+ * (an object) or of an ApiError; `stop()` ends it, and `done` is then rejected with a SendStopped.
+ */
+export function sendFile(path, file, { params, onProgress } = {}) {
+  const request = new XMLHttpRequest();
+  const url = new URL('/api' + path, location.origin);
+  for (const [key, value] of Object.entries(params || {})) url.searchParams.set(key, value);
+  const done = new Promise((resolve, reject) => {
+    request.open('POST', url);
+    request.setRequestHeader('Content-Type', 'application/octet-stream');
+    request.upload.onprogress = (event) => { if (event.lengthComputable && onProgress) onProgress(event.loaded, event.total); };
+    request.onload = () => {
+      let data = null;
+      try { data = JSON.parse(request.responseText); } catch { /* the answer was not JSON */ }
+      if (request.status >= 200 && request.status < 300 && data) resolve(data);
+      else reject(new ApiError(request.status, data && typeof data.detail === 'string' ? data.detail : request.statusText || 'The file was not accepted.'));
+    };
+    request.onerror = () => reject(new ApiError(0, 'The file did not get there: the connection to the server was lost. Try again.'));
+    request.onabort = () => reject(new SendStopped());
+    request.send(file);
+  });
+  return { done, stop: () => request.abort() };
+}
+
 // ---------------------------------------------------------------- store
 
 export function createStore(initial) {

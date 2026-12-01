@@ -89,7 +89,12 @@ def test_adding_needs_a_fresh_look_at_the_export(empty_web, tmp_path, export_zip
 
 def test_a_wrong_choice_is_refused_or_explained(empty_web, tmp_path) -> None:
     web = empty_web
-    assert web.client.post("/api/history/import/preview", json={"path": str(tmp_path / "nowhere.zip")}).status_code == 422
+    nowhere = web.client.post("/api/history/import/preview", json={"path": str(tmp_path / "nowhere.zip")})
+    assert nowhere.status_code == 422
+    assert nowhere.json()["detail"] == (
+        f"Not found: {tmp_path / 'nowhere.zip'}. A path is looked for on the computer that runs Music Toolkit, not on the device you are using. "
+        "Choose the ZIP file… sends a file from this device."
+    )
     notes = tmp_path / "notes.txt"
     notes.write_text("hello")
     assert "ZIP file Spotify sent" in web.client.post("/api/history/import/preview", json={"path": str(notes)}).json()["detail"]

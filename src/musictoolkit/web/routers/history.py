@@ -7,14 +7,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from musictoolkit.history import spotify_import
 from musictoolkit.integrations.listenbrainz_client import ListenBrainzError
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.jobs import JobHandle
 from musictoolkit.web.scrobbler import describe_failure
+from musictoolkit.web.uploads import UploadRefused, shown_name
 
 router = APIRouter(prefix="/api/history")
 
@@ -70,7 +73,7 @@ class ApplyBody(BaseModel):
 def _export_source(raw: str) -> Path:
     path = Path(raw.strip().strip('"')).expanduser()
     if not path.exists():
-        raise HTTPException(status_code=422, detail=f"Not found: {raw}")
+        raise HTTPException(status_code=422, detail=f"Not found: {raw}. A path is looked for on the computer that runs Music Toolkit, not on the device you are using. Choose the ZIP file… sends a file from this device.")
     if path.is_dir() or (path.is_file() and path.suffix.lower() == ".zip"):
         return path
     raise HTTPException(status_code=422, detail="Choose the ZIP file Spotify sent you, or the folder you unzipped it into.")
@@ -94,6 +97,38 @@ def _work_dir(ctx: AppContext) -> Iterator[Path]:
         yield Path(work)
 
 
+UPLOAD_PIECE = 1024 * 1024  # bytes that are collected before they are written: a request arrives in pieces of 64 KB, and the disk is better asked less often
+
+
+def _declared_size(request: Request) -> int | None:
+    """The size the browser said the body has, or None when it did not (or said something that is not a number)."""
+    said = request.headers.get("content-length", "")
+    return int(said) if said.isascii() and said.isdigit() else None
+
+
+@router.post("/import/upload")
+async def import_upload(request: Request, name: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
+    """The ZIP that a browser sends (the body of the request), kept in the app's data folder for `import/preview` to read. A phone cannot give the server a path of its own."""
+    waiting = bytearray()
+    try:
+        with ctx.uploads.receive(name, _declared_size(request)) as incoming:
+            async for piece in request.stream():  # (written off the event loop: the music is played from it)
+                waiting += piece
+                if len(waiting) >= UPLOAD_PIECE:
+                    await run_in_threadpool(incoming.write, bytes(waiting))
+                    waiting.clear()
+            if waiting:
+                await run_in_threadpool(incoming.write, bytes(waiting))
+            path = await run_in_threadpool(incoming.finish)
+    except UploadRefused as refused:
+        raise HTTPException(status_code=refused.status, detail=refused.message) from None
+    except ClientDisconnect:
+        raise HTTPException(status_code=400, detail="The upload was stopped before the whole file arrived.") from None
+    except OSError as error:
+        raise HTTPException(status_code=507, detail=f"The file could not be written on the server ({error.strerror or error}).") from None
+    return {"path": str(path), "name": shown_name(name), "bytes": incoming.size}
+
+
 @router.post("/import/preview")
 def import_preview(body: ExportBody, ctx: AppContext = Depends(get_ctx)) -> dict:
     """Read a Spotify export and report what is in it. Nothing is added to the history yet."""
@@ -105,6 +140,7 @@ def import_preview(body: ExportBody, ctx: AppContext = Depends(get_ctx)) -> dict
             try:
                 summary = spotify_import.preview(source, work)
             except ValueError as exc:
+                ctx.uploads.discard(source)  # (a file that was sent and is not an export is of no use to anyone)
                 raise RuntimeError(str(exc)) from None
         result = summary.to_dict()
         ctx.previews["spotify-import"] = {"job_id": handle.id, "path": str(source), "stamp": _stamp(source)}
@@ -137,6 +173,7 @@ def import_apply(body: ApplyBody, ctx: AppContext = Depends(get_ctx)) -> dict:
             except ValueError as exc:
                 raise RuntimeError(str(exc)) from None
         ctx.previews.pop("spotify-import", None)
+        ctx.uploads.discard(source)  # (a file that was sent has been used: it holds an address for every play)
         return summary.to_dict()
 
     return {"job": ctx.jobs.submit("import-spotify", "Importing your Spotify history", run).to_dict()}
@@ -168,6 +205,7 @@ def imports(ctx: AppContext = Depends(get_ctx)) -> dict:
         ],
         "unsent": unsent,
         "can_send": bool(cfg.enabled and cfg.user_token.strip()),
+        "upload_limit": ctx.uploads.limit,  # (the most a browser may send for an import, so that the page can say so before sending)
     }
 
 

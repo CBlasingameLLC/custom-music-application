@@ -34,6 +34,7 @@ class AppContext:
     jam: Any = None  # starts and ends a Jam, where this is a server that can (set up by create_app)
     voice: Any = None  # makes the clips the DJ says between songs, where [voice] says how (set up by create_app)
     updates: Any = None  # looks for a newer version, and asks the server to install it where the updater is installed (set up by create_app)
+    uploads: Any = None  # keeps the ZIP that a browser sends to be imported, until it has been used (set up by create_app)
     stats_cache: dict[Any, Any] = field(default_factory=dict)  # worked-out statistics, kept while the listening history is unchanged
     mixes_cache: dict[Any, Any] = field(default_factory=dict)  # the shelf of mixes, kept while the library and history are unchanged
 
