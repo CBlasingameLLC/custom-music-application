@@ -281,12 +281,35 @@ def test_the_install_block_of_the_guide_puts_each_file_of_the_updater_where_the_
     guide = (PACKAGING / "README.md").read_text(encoding="utf-8")
     block = guide.split("## Update from the app (0.23.0)\n", 1)[1].split("```bash\n", 1)[1].split("\n```", 1)[0]
 
-    assert f"sudo install -m 0755 packaging/linux/musictoolkit-update {updates.HELPER}" in block
+    assert f"sudo install -m 0755 packaging/linux/musictoolkit-update {updates.HELPER.as_posix()}" in block  # (a path of the server, on whatever system this is run)
     for unit in updates.UNITS:
         assert f"packaging/linux/{unit.name}" in block and unit.parent.as_posix() + "/" in block
     assert "sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path" in block
     for words in ("venv.previous", "journalctl -u musictoolkit-update", "/var/lib/musictoolkit/update-request", "/run/musictoolkit-update/status.json", "does not change the service's own unit"):
         assert words in guide, words
+
+
+def complaints_about_the_units(output: str) -> list[str]:
+    """What `systemd-analyze verify` says about these two units. It also says things about the system's own units that the unit files it was given pull in (a runner's
+    xfs_scrub_all.service that still has CPUAccounting=, for one), which are not ours; and that the program is not there, which it is not on a computer that is not a server."""
+    return [line for line in output.splitlines() if "musictoolkit-update" in line and "is not executable" not in line]
+
+
+def test_only_what_systemd_says_about_our_own_units_is_a_complaint() -> None:
+    said = "\n".join([
+        "/usr/lib/systemd/system/xfs_scrub_all.service:26: Support for option CPUAccounting= has been removed and it is ignored",  # (what a CI runner said, and it is not ours)
+        "/usr/lib/systemd/system/system-xfs_scrub.slice:15: Support for option CPUAccounting= has been removed and it is ignored",
+        "/tmp/x/musictoolkit-update.service: Command /usr/local/sbin/musictoolkit-update is not executable: No such file or directory",
+        "/tmp/x/musictoolkit-update.service:12: Unknown key name 'Foo' in section 'Service', ignoring.",
+        "/tmp/x/musictoolkit-update.path:7: Failed to parse boolean value, ignoring: maybe",
+        "",
+    ])
+
+    assert complaints_about_the_units(said) == [
+        "/tmp/x/musictoolkit-update.service:12: Unknown key name 'Foo' in section 'Service', ignoring.",
+        "/tmp/x/musictoolkit-update.path:7: Failed to parse boolean value, ignoring: maybe",
+    ]
+    assert complaints_about_the_units("") == []
 
 
 @pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="systemd is not installed")
@@ -296,5 +319,5 @@ def test_systemd_finds_nothing_wrong_with_the_two_units_but_a_program_that_is_no
 
     done = subprocess.run(["systemd-analyze", "verify", "--man=no", str(tmp_path / "musictoolkit-update.service"), str(tmp_path / "musictoolkit-update.path")], capture_output=True, encoding="utf-8", check=False, timeout=60)
 
-    complaints = [line for line in (done.stdout + done.stderr).splitlines() if line.strip() and "is not executable" not in line]
+    complaints = complaints_about_the_units(done.stdout + done.stderr)
     assert complaints == [], complaints  # (a directive it does not know, or a value it cannot read, would be here)
