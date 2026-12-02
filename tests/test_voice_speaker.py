@@ -552,6 +552,73 @@ def test_only_as_many_clips_go_as_it_takes_to_be_within_the_size(make) -> None:
     assert sorted(p.name for p in voice.dir.glob("*.wav")) == ["b.wav", "c.wav"]
 
 
+IN_USE = PermissionError(32, "The process cannot access the file because it is being used by another process")  # (what Windows says of a file that is open)
+
+
+def open_elsewhere(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """Files that may not be removed while something has them open, as on Windows: the ones with these names."""
+    real = Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self.name in names:
+            raise IN_USE
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+
+def test_a_clip_whose_note_is_open_stays_whole_and_the_next_older_ones_go_instead(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    voice = make(settings(cache_mb=1))  # (1 048 576 bytes: four clips of 400 000 are over it by two clips)
+    for name, age in (("a", 400), ("b", 300), ("c", 200), ("d", 100)):
+        write_clip(voice.dir, name, 400_000, age)
+    open_elsewhere(monkeypatch, "a.json")
+
+    assert voice.prune() == 2
+
+    assert sorted(p.name for p in voice.dir.iterdir()) == ["a.json", "a.wav", "d.json", "d.wav"], "the one that is open is whole, the two after it went, the newest stays"
+
+
+def test_a_clip_whose_sound_is_open_loses_its_note_and_goes_with_the_next_look_that_needs_the_room(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    voice = make(settings(cache_mb=1))
+    for name, age in (("a", 400), ("b", 300), ("c", 200), ("d", 100)):
+        write_clip(voice.dir, name, 400_000, age)
+    with monkeypatch.context() as inside:
+        open_elsewhere(inside, "a.wav")
+        assert voice.prune() == 2
+    assert (voice.dir / "a.wav").is_file() and not (voice.dir / "a.json").exists() and voice.path("a") is None, "a sound with no note is no clip"
+    write_clip(voice.dir, "e", 400_000, 10)
+
+    assert voice.prune() == 1  # (it is not open now: it is the oldest, and it is the one that goes: 1 200 000 bytes are over the size by one clip)
+
+    assert sorted(p.name for p in voice.dir.iterdir()) == ["d.json", "d.wav", "e.json", "e.wav"]
+
+
+def test_a_half_made_file_that_cannot_be_removed_is_not_a_crash(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    voice = make()
+    voice.dir.mkdir(parents=True)
+    old = voice.dir / "a.part.wav"
+    old.write_bytes(b"x")
+    stamp = time.time() - 7200
+    os.utime(old, (stamp, stamp))
+    open_elsewhere(monkeypatch, "a.part.wav")
+
+    assert voice.prune() == 0 and old.exists()
+
+
+def test_a_clip_that_was_made_is_ready_though_an_old_one_cannot_be_thrown_away(make, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FAKE_SPEAK_SECONDS", "6")  # (96 000 bytes)
+    voice = make(settings(cache_mb=1))
+    for name, age in (("old", 400), ("older", 300), ("oldest", 200)):
+        write_clip(voice.dir, name, 400_000, age)
+    open_elsewhere(monkeypatch, "old.json")  # (the oldest is open: before, throwing it away failed the clip that had just been made)
+
+    clip = voice.prepare(GLACIER, seed=5)["id"]
+    voice.close()  # (the worker finishes what it was asked for, and ends)
+
+    assert voice.path(clip) is not None
+    assert voice._jobs == {}, "a clip that was made is not left as failed because an old one could not be thrown away (a test that waits for the jobs to be done would wait for ever)"
+
+
 def test_a_clip_that_goes_while_it_is_being_looked_at_is_not_a_crash(make, monkeypatch: pytest.MonkeyPatch) -> None:
     voice = make(settings(cache_mb=1))
     write_clip(voice.dir, "a", 400_000, 300)

@@ -237,13 +237,20 @@ class Speaker:
         for old in clips[:-1]:
             if total <= limit:
                 break
-            total -= old.stat().st_size
-            old.unlink(missing_ok=True)
-            old.with_suffix(".json").unlink(missing_ok=True)
+            try:
+                size = old.stat().st_size
+                old.with_suffix(".json").unlink(missing_ok=True)  # (the note first: a sound with no note is no clip, and the next look throws it away)
+                old.unlink(missing_ok=True)
+            except OSError:  # (Windows will not remove a file that is open, a clip that is being read or played: it stays, the next older one goes instead, and the clip that was just made is not failed by it)
+                continue
+            total -= size
             gone += 1
         for leftover in self.dir.glob("*.part.wav"):
-            if time.time() - leftover.stat().st_mtime > 3600:
-                leftover.unlink(missing_ok=True)
+            try:
+                if time.time() - leftover.stat().st_mtime > 3600:
+                    leftover.unlink(missing_ok=True)
+            except OSError:
+                continue
         return gone
 
     def status(self) -> dict[str, Any]:
