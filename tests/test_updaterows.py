@@ -29,6 +29,7 @@ const out = {};
 out.ago = Object.fromEntries([0, 89, 90, 3599, 3600, 86399, 86400, 172799, 172800, 400000].map((s) => [s, ago(s)]));
 out.constants = { FRESH_FOR, WAITING_FOR, STARTING_FOR };
 out.setup = setupCommands('0.23.0');
+out.guide_setup = setupCommands(process.argv[3]);  // (for the version of this program: the guide has to say it)
 
 out.none = updateCard(null);
 out.unsupported = updateCard({ ...base, supported: false, installed: false });
@@ -102,7 +103,7 @@ console.log(JSON.stringify(out));
 def card(tmp_path_factory: pytest.TempPathFactory) -> dict:
     harness = tmp_path_factory.mktemp("updaterows") / "harness.mjs"
     harness.write_text(HARNESS, encoding="utf-8")
-    done = subprocess.run([NODE or "node", str(harness), str(STATIC_DIR / "js" / "updaterows.js")], capture_output=True, encoding="utf-8", timeout=60, check=False)
+    done = subprocess.run([NODE or "node", str(harness), str(STATIC_DIR / "js" / "updaterows.js"), __version__], capture_output=True, encoding="utf-8", timeout=60, check=False)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
@@ -133,9 +134,9 @@ def test_the_times_of_the_card_are_the_ones_the_server_checks_with(card: dict) -
 def test_the_commands_for_the_updater_are_the_guides_for_the_version_this_server_is(card: dict) -> None:
     guide = (Path(__file__).resolve().parent.parent / "packaging" / "linux" / "README.md").read_text(encoding="utf-8")
 
-    assert card["setup"] in guide
-    assert "git checkout v0.23.0" in card["setup"] and "sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path" in card["setup"]
-    assert card["setup"].count("sudo") == 4  # (two installs, the reload, the enable)
+    assert card["guide_setup"] in guide
+    assert f"git checkout v{__version__}\n" in card["guide_setup"] and "git checkout v0.23.0\n" in card["setup"] and "sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path" in card["setup"]
+    assert card["setup"].count("sudo") == 4 and card["guide_setup"].count("sudo") == 4  # (two installs, the reload, the enable)
 
 
 def test_the_commands_in_the_guide_are_for_the_version_of_the_program_that_has_them() -> None:

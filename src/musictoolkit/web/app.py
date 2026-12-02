@@ -89,6 +89,7 @@ from musictoolkit.web.routers import (
 )
 from musictoolkit.net.proxy import Slots
 from musictoolkit.updates import Updates
+from musictoolkit.web.uploads import Uploads
 from musictoolkit.radio.hub import RadioHub
 from musictoolkit.web import remember, tailnet
 from musictoolkit.web.backup_job import BackupSchedule
@@ -188,6 +189,7 @@ def create_app(
     ctx.backups = BackupSchedule(ctx)
     ctx.transcoder = _transcoder(ctx)
     ctx.updates = Updates(ctx.data_dir)
+    ctx.uploads = Uploads(ctx.data_dir / "tmp" / "uploads")
     try:
         voice_found = voice_settings_of(config.voice)
     except VoiceSettingsError as error:  # (`mtk serve` has said so, and stopped, before it gets here; the desktop app starts with no voice and says it)

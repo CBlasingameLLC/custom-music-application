@@ -14,6 +14,7 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
+from musictoolkit import __version__
 from musictoolkit.updates import CheckError, Release, Updates
 from tests.e2e.conftest import api
 from tests.e2e.test_accessibility import settled, violations
@@ -202,7 +203,7 @@ def test_a_server_without_the_updater_says_so_and_shows_the_commands_that_put_it
 
 
 def test_the_commands_that_are_shown_are_the_commands_of_the_guide(page, live, tmp_path: Path) -> None:
-    Updater(live, tmp_path, installed=False)
+    Updater(live, tmp_path, installed=False).now_runs(__version__)  # (a server that runs this program: the guide has the commands for the release it is of)
     guide = (Path(__file__).resolve().parents[2] / "packaging" / "linux" / "README.md").read_text(encoding="utf-8")
 
     card = open_card(page)
