@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.25.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.26.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -163,7 +163,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.25.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.26.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -526,7 +526,7 @@ Every step after the copying is a button in the app, on a phone too: *Library to
    that is not a song, a picture, a lyrics or cue file, a PDF or a text file: a store's zip holds no program, and one that does has it left out. Nothing is written over: a folder that is
    there already makes the new one `Name (2)`. Zips that are still being copied (`.part`, `.crdownload`, `.tmp`) are left alone, and the page notices a zip by itself once its copy is done. If the power goes in the middle of an unpacking, the folder it was writing carries a hidden mark (`.unpacking`) and is taken away the next time, with the zip still where it was (a zip is put in the trash only after its folder is whole).
    What becomes of a zip once all of it is unpacked is your choice: *Move it to the trash* (the first time), *Delete it*, or *Keep it in _unpacked*.
-   **The trash of this server is on the drive**: a zip in it still takes its room, in `/srv/music/.Trash-<number>` (`sudo du -sh /srv/music/.Trash-*` says how much) until it is emptied.
+   **The trash of this server is on the drive**: a zip in it still takes its room, in `/srv/music/.Trash-<number>` until it is emptied. From 0.26.0 *Add music* says how much it holds (and `sudo du -sh /srv/music/.Trash-*` still does) and has **Empty the trash…**: type `delete` and what is in the trash of that drive is deleted for good (only that: the `files` and `info` inside a folder called `.Trash-<number>` at the top of the drive of a library folder; a link in it is removed, never followed; what this account may not remove is left and told).
    On a drive that is filling up choose *Delete it* once the first batch has been checked: a zip is deleted only after every song in it has been written and checked.
 3. **Fix albums** (*Library tools*), when an album shows up as many (one per guest, one per disc, or one per song): *Look for albums to fix* shows, for each album, what would be written to which songs. Tick the ones that are right and **Write**: it is one batch, undone with one tap (the *Updated tags* message, or *Recent changes* on that page). It joins what the files say belongs together (the artist that most songs have, one spelling of the name, a disc in the name) and writes "Various Artists" for a compilation (songs of one folder that share an album and have no artist in common, most of them with a track number). Songs whose Album is empty or only their own title (a store's single, a download from a video site) are *suggested* an album from your Spotify listening history (import it first: *History, Import Spotify history*), unticked until you tick them. An album whose songs have the same disc and track number twice is left alone, and told.
 4. **Organize files** (*Library tools*) on the library folder. The preview shows only the new songs moving into your layout and the rest as unchanged; apply it as one batch (Undo is
@@ -620,15 +620,15 @@ tailscale ping -c 3 NAME-OF-THE-PHONE     # "pong from ...": the Pi can reach th
 
 From 0.23.0 the app can update the server it runs on: **Settings, Update this server** says when a newer version is out (it asks GitHub for this project's latest release, at most once an hour, and sends nothing but a plain name for itself), and one button installs it, from a phone too.
 
-The app cannot do that itself. It runs as `mtk`, which may write its data and the music and nothing else of the computer, and a button that could do more would be a way in. So the app only **asks**: it writes the number of the release, one line such as `v0.25.0`, to `/var/lib/musictoolkit/update-request`. systemd watches that file (`musictoolkit-update.path`) and starts `musictoolkit-update`, a Python program that uses nothing but Python's own library and runs as root. It does the update and reports in `/run/musictoolkit-update/status.json`, in a folder that only root can write in. It takes nothing from the request but a release name (`vNN.NN.NN`) that is **newer** than the installed version; the address it downloads from is fixed in the program (this project's page on GitHub); and it throws away a request that is more than ten minutes old or is not a small ordinary file. Whoever can sign in to the app can ask for an update, and cannot make it do anything else.
+The app cannot do that itself. It runs as `mtk`, which may write its data and the music and nothing else of the computer, and a button that could do more would be a way in. So the app only **asks**: it writes the number of the release, one line such as `v0.26.0`, to `/var/lib/musictoolkit/update-request`. systemd watches that file (`musictoolkit-update.path`) and starts `musictoolkit-update`, a Python program that uses nothing but Python's own library and runs as root. It does the update and reports in `/run/musictoolkit-update/status.json`, in a folder that only root can write in. It takes nothing from the request but a release name (`vNN.NN.NN`) that is **newer** than the installed version; the address it downloads from is fixed in the program (this project's page on GitHub); and it throws away a request that is more than ten minutes old or is not a small ordinary file. Whoever can sign in to the app can ask for an update, and cannot make it do anything else.
 
 ### Once: put the updater on the server
 
-This is the last update that needs a terminal. The server has to be on 0.23.0 or newer (if it is not, update it with the block under *Update* below, to `v0.25.0`, first). The block is also shown in Settings, Update this server, on a server that does not have the updater yet:
+This is the last update that needs a terminal. The server has to be on 0.23.0 or newer (if it is not, update it with the block under *Update* below, to `v0.26.0`, first). The block is also shown in Settings, Update this server, on a server that does not have the updater yet:
 
 ```bash
 cd ~/custom-music-application 2>/dev/null || { cd ~ && git clone https://github.com/CBlasingameLLC/custom-music-application.git && cd custom-music-application; }
-git fetch --tags && git checkout v0.25.0
+git fetch --tags && git checkout v0.26.0
 sudo install -m 0755 packaging/linux/musictoolkit-update /usr/local/sbin/musictoolkit-update
 sudo install -m 0644 packaging/linux/musictoolkit-update.service packaging/linux/musictoolkit-update.path /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path
@@ -657,7 +657,7 @@ The page asks for the version it was showing, and only that one is installed: a 
 ### From a terminal, with the same safety
 
 ```bash
-echo v0.25.0 | sudo -u mtk tee /var/lib/musictoolkit/update-request >/dev/null
+echo v0.26.0 | sudo -u mtk tee /var/lib/musictoolkit/update-request >/dev/null
 journalctl -u musictoolkit-update -f          # what it is doing, step by step
 cat /run/musictoolkit-update/status.json      # what Settings shows
 ```
@@ -687,7 +687,7 @@ From 0.23.0 on, *Update from the app* above does this from Settings, and puts th
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.25.0`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.26.0`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \

@@ -2,8 +2,9 @@
 import { api, fmt, html, useAsync, useEffect, useState, useStore } from '../lib.js';
 import { Icon } from '../icons.js';
 import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js';
-import { addMusicFolder, confirmDialog } from '../dialogs.js';
+import { addMusicFolder, confirmDialog, typedConfirm } from '../dialogs.js';
 import { href, jobs, library, notifyError, onJobFinished, toast, trackJob } from '../state.js';
+import { confirmText, doneLine, problemLine, trashLine, worthTelling } from '../trashrows.js';
 
 const AFTER = [
   { id: 'trash', label: 'Move it to the trash', note: 'You can get it back from the trash. The room it uses is not given back until the trash is emptied.' },
@@ -54,6 +55,41 @@ function Outcome({ job, onDismiss }) {
       <ul class="problem-list" aria-label="Left alone">${problems.slice(0, SHOWN).map((p) => html`<li key=${p.zip}><code>${p.zip}</code> <span class="subtle">${p.reason}</span></li>`)}</ul>`}
     ${unpacked.length > 0 && html`<p><${Icon} name="info" size=${16} /><span>Next: <a href=${href('/tools/organize')}>Organize files</a> puts the new songs in Artist / Album folders. You see every move first, and can undo it.</span></p>`}
     <p><button class="link" onClick=${onDismiss}>Dismiss</button></p>
+  </div>`;
+}
+
+/** What the trash of the drive holds (a zip that was unpacked is put there and keeps its room), and the button that empties it. */
+function TrashLine({ root, busy }) {
+  const rev = useStore(library, (s) => s.rev);
+  const { items: jobItems } = useStore(jobs);
+  const [version, setVersion] = useState(0);
+  const { data } = useAsync(() => api('/tools/add-music/trash', { params: root ? { root } : {} }).catch(() => null), [root, version, busy, rev]);
+  const emptying = jobItems.some((j) => j.kind === 'trash' && (j.status === 'running' || j.status === 'queued'));
+  useEffect(() => onJobFinished((job) => {
+    if (job.kind !== 'trash') return;
+    setVersion((v) => v + 1);
+    if (job.status !== 'done' || !job.result) return;
+    toast(doneLine(job.result, fmt.bytes), job.result.problems_total ? 'info' : 'success', 10000);
+    if (job.result.problems_total) toast(job.result.problems.slice(0, 2).map(problemLine).join(' · ') + (job.result.problems_total > 2 ? ' …' : ''), 'error', 14000);
+  }), []);
+  const trash = data?.trash;
+  if (!worthTelling(trash)) return null;
+
+  async function empty() {
+    const ok = await typedConfirm(confirmText(trash, fmt.bytes));
+    if (!ok) return;
+    try {
+      const { job } = await api('/tools/add-music/trash/empty', { method: 'POST', body: { root, confirm: 'DELETE' } });
+      trackJob(job);
+    } catch (err) {
+      notifyError(err);
+      setVersion((v) => v + 1);
+    }
+  }
+
+  return html`<div class="callout" role="status" aria-label="The trash of this drive">
+    <p><${Icon} name="trash" size=${16} /><span>${trashLine(trash, fmt.bytes)}</span></p>
+    <p><${Button} icon="trash" kind="danger-ghost" disabled=${busy || emptying} onClick=${empty}>Empty the trash…<//></p>
   </div>`;
 }
 
@@ -159,8 +195,9 @@ export function AddMusicView() {
           <code>${folder.folder}</code>
         </div>
         <p class="subtle">Copy or download the zips into it, from this computer or over your network. Folders of songs can go in it too: they are found as they are. Nothing is touched until you press Unpack.</p>
-        <${JobBanner} kinds=${['add-music', 'scan']} />
+        <${JobBanner} kinds=${['add-music', 'scan', 'trash']} />
         ${last && html`<${Outcome} job=${last} onDismiss=${() => setDismissed((s) => new Set([...s, last.id]))} />`}
+        <${TrashLine} root=${where} busy=${busy} />
         <div class="stat-row">
           <div class="stat"><strong>${fmt.number(zips.length)}</strong><span>${zips.length === 1 ? 'zip is' : 'zips are'} waiting</span></div>
           <div class="stat"><strong>${fmt.bytes(size)}</strong><span>to unpack: about that much room again</span></div>

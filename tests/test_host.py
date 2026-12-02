@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from musictoolkit import host
+from musictoolkit import emptytrash, host
 from musictoolkit.jam.funnel import FunnelError
 
 Partition = namedtuple("Partition", "device mountpoint fstype opts")
@@ -171,6 +171,18 @@ def test_the_trash_of_a_drive_is_counted_for_every_account_that_has_one(tmp_path
     got = host.trash(str(mount))
 
     assert got == {"folders": [".Trash-1001", ".Trash-1002"], "bytes": 305, "files": 3, "partial": False}
+
+
+def test_only_a_folder_called_trash_and_a_number_is_a_trash_and_what_is_told_is_what_emptying_takes(tmp_path: Path) -> None:
+    mount = tmp_path / "music"
+    put(mount, ".Trash-1001/files/Album.zip", b"z" * 10)
+    for name in (".Trash-abc", ".Trash-", ".Trash-1001x", "Trash-1001", ".Trash", "x.Trash-1001"):
+        put(mount, f"{name}/files/x", b"x" * 7)  # (they only look like one: they are not counted, and emptying does not touch them)
+
+    got = host.trash(str(mount))
+
+    assert got == {"folders": [".Trash-1001"], "bytes": 10, "files": 1, "partial": False}
+    assert [os.path.basename(path) for path in emptytrash.folders(str(mount))] == got["folders"]
 
 
 def test_a_drive_with_no_trash_and_a_drive_that_cannot_be_read_have_none(tmp_path: Path) -> None:
