@@ -12,6 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from musictoolkit import emptytrash, host
 from musictoolkit.ingest import unpack
 from musictoolkit.web.context import AppContext, get_ctx, library_root, same_path
 from musictoolkit.web.jobs import JobHandle
@@ -22,6 +23,10 @@ router = APIRouter(prefix="/api/tools/add-music")
 
 class FolderBody(BaseModel):
     root: str
+
+
+class EmptyBody(FolderBody):
+    confirm: str = ""
 
 
 class UnpackBody(FolderBody):
@@ -86,3 +91,40 @@ def start(body: UnpackBody, ctx: AppContext = Depends(get_ctx)) -> dict:
         return out
 
     return {"job": ctx.jobs.submit("add-music", f"Unpacking {_plural(len(waiting.zips), 'zip')}", run).to_dict()}
+
+
+def _drive_of(root: Path) -> dict[str, Any]:
+    """The drive that a library folder is on: its mount point and what its trash holds."""
+    return host.storage([str(root)])[0]
+
+
+@router.get("/trash")
+def trash_of(root: str = "", ctx: AppContext = Depends(get_ctx)) -> dict:
+    """What the trash of the drive of a library folder holds (a zip that was unpacked is put there, and takes its room until the trash is emptied)."""
+    chosen = _chosen(ctx, root)
+    if not chosen or not chosen["available"]:
+        return {"mount": "", "trash": None}
+    drive = _drive_of(Path(chosen["path"]))
+    return {"mount": drive.get("mount", ""), "trash": drive.get("trash")}
+
+
+@router.post("/trash/empty")
+def empty_trash(body: EmptyBody, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Empties the trash of the drive of a library folder, for good. Only that trash: see emptytrash.py for what it never touches."""
+    if body.confirm != "DELETE":
+        raise HTTPException(status_code=422, detail="Type DELETE to empty the trash")
+    root = library_root(ctx, body.root)
+    drive = _drive_of(root)
+    if not drive.get("mount") or drive.get("trash") is None:
+        raise HTTPException(status_code=409, detail="There is nothing in the trash of that drive")
+    if ctx.jobs.is_busy("add-music") or ctx.jobs.is_busy("trash"):
+        raise HTTPException(status_code=409, detail="Zips are being unpacked, or the trash is being emptied. Try again when that is done.")
+    mount = drive["mount"]
+
+    def run(handle: JobHandle) -> dict[str, Any]:
+        def progress(done: int, total: int) -> None:
+            handle.update(done=done, total=total, message=f"{done:,} of {_plural(total, 'thing')} removed")
+
+        return emptytrash.empty(mount, progress=progress, check=handle.check).to_dict()
+
+    return {"job": ctx.jobs.submit("trash", f"Emptying the trash of {mount}", run).to_dict()}

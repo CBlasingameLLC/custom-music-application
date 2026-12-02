@@ -19,6 +19,8 @@ from typing import Any
 
 import psutil
 
+from musictoolkit import emptytrash
+
 logger = logging.getLogger("musictoolkit")
 
 # What `vcgencmd get_throttled` says, bit by bit (the Raspberry Pi firmware's own list): what is so now, and what has been so since the Pi started.
@@ -128,10 +130,7 @@ def _inside(path: str, mount: str) -> bool:
 def trash(mount: str) -> dict[str, Any] | None:
     """What the Linux trash on this drive holds (`.Trash-<number>` at the top of it, one for each account that has put something there): the room it takes until somebody empties
     it. None when there is none. A very large trash is not counted to the end: `partial` says the figure is at least that."""
-    try:
-        folders = sorted(entry.path for entry in os.scandir(mount) if entry.name.startswith(".Trash-") and entry.is_dir(follow_symlinks=False))
-    except OSError:
-        return None
+    folders = emptytrash.folders(mount)  # (the folders that emptying takes, and no others: what is told is what is given back)
     if not folders:
         return None
     size = files = looked = 0
