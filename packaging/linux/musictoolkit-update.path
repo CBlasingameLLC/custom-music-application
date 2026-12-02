@@ -1,0 +1,12 @@
+# Starts musictoolkit-update.service when the app asks for an update (Settings, Update). Install: see packaging/linux/README.md, "Update from the app".
+[Unit]
+Description=Update Music Toolkit when the app asks for it
+Documentation=https://github.com/CBlasingameLLC/custom-music-application
+
+[Path]
+# The app writes the request (one line, such as v0.24.0) under another name and renames it into place, so that this never starts for half of one.
+PathExists=/var/lib/musictoolkit/update-request
+Unit=musictoolkit-update.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+# Updates Music Toolkit. Started by musictoolkit-update.path when the app asks for it (Settings, Update); not at boot, and not by hand.
+# It runs as root: /usr/local/sbin/musictoolkit-update says what it does and what it will not. Install: see packaging/linux/README.md, "Update from the app".
+[Unit]
+Description=Update Music Toolkit (what Settings, Update asked for)
+Documentation=https://github.com/CBlasingameLLC/custom-music-application
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/musictoolkit-update
+# Root's own folder for what it tells the app: everyone can read it, nobody else can write in it. It stays after the program has ended, so that the app can say how
+# the update ended.
+RuntimeDirectory=musictoolkit-update
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+# What it downloads is kept on the disk (not in /tmp, which may be memory) and taken away when it is done.
+CacheDirectory=musictoolkit-update
+CacheDirectoryMode=0700
+# What pip writes is to be read by the account the server runs as.
+UMask=0022
+TimeoutStartSec=45min
+Nice=10
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
