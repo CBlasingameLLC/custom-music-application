@@ -1,0 +1,450 @@
+"""Fix albums over HTTP: looking, the list of what would be written, writing what is chosen (as the one undoable batch of tag edits that Edit tags makes), and what is refused."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import json
+import threading
+
+import mutagen
+import pytest
+
+from musictoolkit.ingest import tagwrite
+from musictoolkit.web.routers import fixalbums
+from tests.conftest import build_web, make_track, scan
+from tests.test_albumfix_library import build_library, library_albums
+
+URL = "/api/tools/albums"
+HISTORY = (
+    "INSERT INTO play_history (track_id, source, played_at_epoch, ms_played, raw_artist_name, raw_track_name, raw_album_name) VALUES (NULL, 'spotify_import', 1700000000, 200000, "
+    "'Dead Kennedys', 'Life Sentence', 'Give Me Convenience or Give Me Death')"
+)
+
+
+def finished(web, response) -> dict:
+    assert response.status_code == 200, response.text
+    job = web.ctx.jobs.wait(response.json()["job"]["id"], timeout=60)
+    assert job.status == "done", job.error
+    return job.result
+
+
+def look(web) -> dict:
+    """Looks at the library; the answer is the job's result and the job id the list is held under."""
+    response = web.client.post(f"{URL}/scan")
+    result = finished(web, response)
+    return {**result, "job_id": response.json()["job"]["id"]}
+
+
+def album_tags(path: Path) -> dict[str, str]:
+    audio = mutagen.File(path, easy=True)
+    return {key: audio.tags[key][0] for key in audio.tags.keys()}
+
+
+@pytest.fixture
+def library(tmp_path: Path):
+    files = build_library(tmp_path / "music")
+    web = build_web(tmp_path, tmp_path / "music")
+    scan(web)
+    with web.ctx.db() as conn:
+        conn.execute(HISTORY)
+        conn.commit()
+    return web, files
+
+
+def fix_ids(web, job_id: str) -> dict[str, int]:
+    items = web.client.get(f"{URL}/fixes/{job_id}", params={"limit": 100}).json()["items"]
+    return {item["album"]: item["id"] for item in items}
+
+
+# ============================================================================================================================== looking
+
+
+def test_before_a_look_the_page_is_told_the_albums_the_history_and_that_there_is_no_list(library) -> None:
+    web, _ = library
+
+    info = web.client.get(f"{URL}/info").json()
+
+    assert info == {"has_folders": True, "albums": 12, "one_song": 9, "history": {"plays": 1, "with_album": 1}, "batches": [], "scan": None}
+
+
+def test_a_look_tells_what_it_found_and_runs_as_its_own_kind_of_job(library) -> None:
+    web, _ = library
+
+    response = web.client.post(f"{URL}/scan")
+    job = web.ctx.jobs.wait(response.json()["job"]["id"], timeout=60)
+
+    assert (job.kind, job.title, job.status) == ("albums-scan", "Looking for albums in pieces", "done")
+    assert job.result == {
+        "songs": 15, "albums_before": 12, "albums_after": 5, "one_song_before": 9, "one_song_after": 1, "unwritable": 0, "fixes": 4, "edited_songs": 11, "named_songs": 1,
+        "left": 0, "kinds": {"join": 2, "compilation": 1, "names": 1}, "history": {"plays": 1, "with_album": 1},
+    }
+
+
+def test_the_look_is_kept_for_the_page_to_come_back_to(library) -> None:
+    web, _ = library
+    seen = look(web)
+
+    info = web.client.get(f"{URL}/info").json()
+
+    assert info["scan"] == {"job_id": seen["job_id"], **{key: value for key, value in seen.items() if key != "job_id"}}
+
+
+def test_a_look_is_refused_when_there_is_no_music_folder(tmp_path: Path) -> None:
+    web = build_web(tmp_path, None)
+
+    refused = web.client.post(f"{URL}/scan")
+
+    assert refused.status_code == 409 and refused.json()["detail"] == "Add a music folder first"
+    assert web.client.get(f"{URL}/info").json()["has_folders"] is False
+
+
+def test_it_needs_the_token_like_everything_else(tmp_path: Path) -> None:
+    web = build_web(tmp_path, None, token="secret")
+
+    assert web.client.get(f"{URL}/info").status_code == 401
+    assert web.client.get(f"{URL}/info", headers={"x-mtk-token": "secret"}).status_code == 200
+    assert web.client.post(f"{URL}/scan").status_code == 401
+
+
+# ============================================================================================================================== the list
+
+
+def test_the_list_has_the_albums_in_the_order_of_their_kind_with_what_will_be_written(library) -> None:
+    web, _ = library
+    job_id = look(web)["job_id"]
+
+    page = web.client.get(f"{URL}/fixes/{job_id}").json()
+
+    assert page["total"] == 4
+    assert [(item["id"], item["kind"], item["album"], item["artist"], item["songs"], item["changed"]) for item in page["items"]] == [
+        (0, "join", "The Wall", "Pink Floyd", 4, 4), (1, "join", "Late Registration", "Kanye West", 4, 3), (2, "compilation", "Now 54", "Various Artists", 3, 3),
+        (3, "names", "Give Me Convenience or Give Me Death", "Dead Kennedys", 3, 1),
+    ]
+    late = page["items"][1]
+    assert late["artist_set"] == 3 and late["album_set"] == 0 and late["named"] == 0 and late["folders"] == ["Late Registration"]
+    assert {(source["credit"], source["songs"]) for source in late["sources"]} == {("Kanye West feat. Adam Levine", 1), ("Kanye West feat. Lupe Fiasco", 1), ("Kanye West feat. Jamie Foxx", 1)}
+    assert [(row["title"], row["artist_from"], row["artist_to"]) for row in late["rows"]] == [
+        ("Heard 'Em Say", "Kanye West feat. Adam Levine", "Kanye West"), ("Touch the Sky", "Kanye West feat. Lupe Fiasco", "Kanye West"), ("Gold Digger", "Kanye West feat. Jamie Foxx", "Kanye West"),
+    ]
+    named = page["items"][3]["rows"][0]
+    assert (named["title"], named["album_from"], named["album_to"], named["plays"], named["also"]) == ("Life Sentence", "Life Sentence", "Give Me Convenience or Give Me Death", 1, [])
+
+
+def test_the_list_is_cut_into_pages_and_can_be_narrowed_to_a_kind(library) -> None:
+    web, _ = library
+    job_id = look(web)["job_id"]
+
+    first = web.client.get(f"{URL}/fixes/{job_id}", params={"limit": 3}).json()
+    rest = web.client.get(f"{URL}/fixes/{job_id}", params={"offset": 3, "limit": 3}).json()
+    joined = web.client.get(f"{URL}/fixes/{job_id}", params={"kind": "join"}).json()
+    nothing = web.client.get(f"{URL}/fixes/{job_id}", params={"offset": 99}).json()
+
+    assert (first["total"], len(first["items"]), len(rest["items"]), rest["items"][0]["id"]) == (4, 3, 1, 3)
+    assert (joined["total"], [item["id"] for item in joined["items"]]) == (2, [0, 1])
+    assert nothing == {"total": 4, "items": []}
+    assert len(web.client.get(f"{URL}/fixes/{job_id}", params={"limit": 0}).json()["items"]) == 1  # (at least one)
+    assert web.client.get(f"{URL}/fixes/{job_id}", params={"kind": "other"}).status_code == 422
+
+
+def test_every_album_of_the_list_is_told_in_a_few_figures_so_that_a_choice_can_be_counted(library) -> None:
+    web, _ = library
+    job_id = look(web)["job_id"]
+
+    index = web.client.get(f"{URL}/index/{job_id}").json()
+
+    assert index == {"items": [{"id": 0, "kind": "join", "changed": 4}, {"id": 1, "kind": "join", "changed": 3}, {"id": 2, "kind": "compilation", "changed": 3}, {"id": 3, "kind": "names", "changed": 1}]}
+
+
+def test_a_list_that_is_not_the_last_look_is_out_of_date(library) -> None:
+    web, _ = library
+    first = look(web)["job_id"]
+    second = look(web)["job_id"]
+
+    old = web.client.get(f"{URL}/fixes/{first}")
+
+    assert old.status_code == 409 and old.json()["detail"] == "That list is out of date. Look again."
+    assert web.client.get(f"{URL}/fixes/{second}").status_code == 200
+    assert web.client.get(f"{URL}/left/{first}").status_code == 409
+    assert web.client.get(f"{URL}/index/{first}").status_code == 409
+    assert web.client.get(f"{URL}/fixes/nothing").status_code == 409
+
+
+def test_what_was_left_alone_is_listed_with_the_reason(tmp_path: Path) -> None:
+    folder = tmp_path / "music" / "Hits"
+    for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+        make_track(folder, f"{number}.mp3", title=f"Song {number}", artist=artist, album="Hits", tracknumber=1 if number != 2 else 2)
+    web = build_web(tmp_path, tmp_path / "music")
+    scan(web)
+    job_id = look(web)["job_id"]
+
+    left = web.client.get(f"{URL}/left/{job_id}").json()
+
+    assert left == {"total": 1, "items": [{"album": "Hits", "songs": 4, "why": "two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice"}]}
+    assert web.client.get(f"{URL}/fixes/{job_id}").json() == {"total": 0, "items": []}
+
+
+# ============================================================================================================================== writing
+
+
+def test_the_albums_that_are_chosen_are_written_and_the_others_are_not(library) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    ids = fix_ids(web, job_id)
+
+    response = web.client.post(f"{URL}/apply", json={"job_id": job_id, "ids": [ids["Late Registration"]]})
+    job = web.ctx.jobs.wait(response.json()["job"]["id"], timeout=60)
+
+    assert (job.kind, job.title, job.status) == ("tags", "Writing album tags to 3 songs", "done")
+    assert (job.result["edited"], job.result["unchanged"], job.result["errors"], job.result["albums"], job.result["stale"]) == (3, 0, [], 1, 0)
+    assert album_tags(files["Gold Digger"])["albumartist"] == "Kanye West"
+    assert "albumartist" not in album_tags(files["Song B"])  # (the compilation was not chosen)
+    assert album_tags(files["Hey You"])["album"] == "The Wall [Disc 2]"
+    with web.ctx.db() as conn:
+        assert library_albums(conn) == (9, 5)
+
+
+def test_what_is_written_is_one_batch_that_the_tag_undo_puts_back(library) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    before = {title: album_tags(path) for title, path in files.items()}
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True}))
+
+    assert done["edited"] == 11 and done["albums"] == 4
+    batches = web.client.get(f"{URL}/info").json()["batches"]
+    assert [(batch["batch_id"], batch["tracks"], batch["fields"]) for batch in batches] == [(done["batch_id"], 11, ["album", "albumartist", "discnumber"])]
+    undone = finished(web, web.client.post("/api/tags/undo", json={"batch_id": done["batch_id"]}))
+    assert undone["undo"] is True and undone["edited"] == 11
+    assert {title: album_tags(path) for title, path in files.items()} == before
+    with web.ctx.db() as conn:
+        assert library_albums(conn) == (12, 9)
+
+
+def test_everything_of_one_kind_can_be_chosen(library) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True, "kind": "compilation"}))
+
+    assert (done["edited"], done["albums"]) == (3, 1)
+    assert album_tags(files["Song A"])["albumartist"] == "Various Artists" and "albumartist" not in album_tags(files["Heard 'Em Say"])
+
+
+def test_the_list_that_was_shown_is_used_up_by_writing(library) -> None:
+    web, _ = library
+    job_id = look(web)["job_id"]
+    finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True}))
+
+    again = web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True})
+
+    assert again.status_code == 409 and web.client.get(f"{URL}/info").json()["scan"] is None
+
+
+def test_an_album_that_is_not_what_was_shown_any_more_is_skipped_and_told_not_written_in_another_form(library) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    ids = fix_ids(web, job_id)
+    with web.ctx.db() as conn:  # (another song of the album is changed after the look)
+        conn.execute("UPDATE tracks SET artist = 'Kanye West feat. Common' WHERE file_path LIKE '%Wake Up%'")
+        conn.commit()
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "ids": [ids["Late Registration"], ids["Now 54"]]}))
+
+    assert (done["albums"], done["stale"], done["edited"]) == (1, 1, 3)
+    assert album_tags(files["Song B"])["albumartist"] == "Various Artists"
+    assert "albumartist" not in album_tags(files["Gold Digger"])
+
+
+def test_a_song_that_cannot_be_written_is_told_and_the_rest_are_written(library, monkeypatch: pytest.MonkeyPatch) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    real = tagwrite.apply_changes
+
+    def refuse_one(path, changes):
+        if path == files["Gold Digger"]:
+            raise tagwrite.TagWriteError("The file is read-only or in use by another program")
+        return real(path, changes)
+
+    monkeypatch.setattr(tagwrite, "apply_changes", refuse_one)
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True, "kind": "join"}))
+
+    assert done["edited"] == 6 and [(error["title"], error["error"]) for error in done["errors"]] == [("Gold Digger", "The file is read-only or in use by another program")]
+    assert "albumartist" not in album_tags(files["Gold Digger"]) and album_tags(files["Heard 'Em Say"])["albumartist"] == "Kanye West"
+
+
+# ============================================================================================================================== what is refused
+
+
+@pytest.mark.parametrize("body", [{}, {"ids": [0], "everything": True}, {"ids": []}, {"ids": [99]}, {"ids": [0, 99]}, {"everything": True, "kind": "other"}])
+def test_a_choice_that_is_not_one_is_refused_and_nothing_is_written(library, body: dict) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    before = {title: album_tags(path) for title, path in files.items()}
+
+    refused = web.client.post(f"{URL}/apply", json={"job_id": job_id, **body})
+
+    assert refused.status_code == 422, refused.text
+    assert {title: album_tags(path) for title, path in files.items()} == before
+    assert web.client.get(f"{URL}/info").json()["scan"] is not None
+
+
+def test_a_kind_that_has_no_album_in_the_list_is_nothing_to_choose(tmp_path: Path) -> None:
+    make_track(tmp_path / "music" / "A", "1.mp3", title="One", artist="A", albumartist="A", album="Fine", tracknumber=1)
+    web = build_web(tmp_path, tmp_path / "music")
+    scan(web)
+    job_id = look(web)["job_id"]
+
+    refused = web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True})
+
+    assert refused.status_code == 422 and refused.json()["detail"] == "Choose albums, or everything"
+
+
+def test_a_choice_from_another_list_is_refused(library) -> None:
+    web, _ = library
+    look(web)
+
+    refused = web.client.post(f"{URL}/apply", json={"job_id": "an-old-one", "everything": True})
+
+    assert refused.status_code == 409 and refused.json()["detail"] == "That list is out of date. Look again."
+
+
+def test_nothing_is_written_while_other_songs_are_being_written_or_moved(library, monkeypatch: pytest.MonkeyPatch) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    before = {title: album_tags(path) for title, path in files.items()}
+
+    for kind in ("tags", "organize", "organize-undo", "dedupe", "dedupe-restore", "dedupe-purge"):
+        monkeypatch.setattr(web.ctx.jobs, "is_busy", lambda asked=None, busy=kind: asked == busy)
+        refused = web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True})
+
+        assert refused.status_code == 409, kind
+        assert refused.json()["detail"] == "Songs are already being written or moved. Try again when that is done."
+    assert {title: album_tags(path) for title, path in files.items()} == before
+    assert web.client.get(f"{URL}/info").json()["scan"] is not None  # (what was shown is still there)
+
+
+# ============================================================================================================================== what was added after the mutation checks
+
+
+@pytest.fixture
+def many(tmp_path: Path):
+    """Twenty-two albums that each have a guest on one song: twenty-two albums to fix."""
+    for album in range(22):
+        for number, artist in enumerate([f"Artist {album:02d}", f"Artist {album:02d} feat. Guest"], start=1):
+            make_track(tmp_path / "music" / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=artist, album=f"Album {album:02d}", tracknumber=number)
+    web = build_web(tmp_path, tmp_path / "music")
+    scan(web)
+    return web
+
+
+def test_a_page_of_the_list_is_twenty_albums_unless_more_or_fewer_are_asked_for(many) -> None:
+    job_id = look(many)["job_id"]
+
+    first = many.client.get(f"{URL}/fixes/{job_id}").json()
+    rest = many.client.get(f"{URL}/fixes/{job_id}", params={"offset": 20}).json()
+
+    assert (first["total"], len(first["items"]), [item["id"] for item in rest["items"]]) == (22, 20, [20, 21])
+    assert fixalbums.PAGE == 20 and len(many.client.get(f"{URL}/fixes/{job_id}", params={"limit": 21}).json()["items"]) == 21
+
+
+def test_the_biggest_page_is_a_hundred_albums_and_a_negative_start_is_the_start(many, monkeypatch: pytest.MonkeyPatch) -> None:
+    job_id = look(many)["job_id"]
+    assert fixalbums.MAX_PAGE == 100
+    monkeypatch.setattr(fixalbums, "MAX_PAGE", 3)
+
+    page = many.client.get(f"{URL}/fixes/{job_id}", params={"limit": 50, "offset": -4}).json()
+
+    assert [item["id"] for item in page["items"]] == [0, 1, 2]
+
+
+def test_the_albums_that_were_left_alone_are_listed_up_to_a_limit_and_all_are_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for album in ("One", "Two", "Three"):
+        for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+            make_track(tmp_path / "music" / album, f"{number}.mp3", title=f"{album} {number}", artist=artist, album=album, tracknumber=1 if number != 2 else 2)
+    web = build_web(tmp_path, tmp_path / "music")
+    scan(web)
+    job_id = look(web)["job_id"]
+    assert fixalbums.LEFT_SHOWN == 200
+    monkeypatch.setattr(fixalbums, "LEFT_SHOWN", 2)
+
+    left = web.client.get(f"{URL}/left/{job_id}").json()
+
+    assert left["total"] == 3 and len(left["items"]) == 2
+
+
+def test_the_same_album_asked_for_twice_is_written_once(library) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    ids = fix_ids(web, job_id)
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "ids": [ids["Now 54"], ids["Now 54"]]}))
+
+    assert (done["edited"], done["albums"], done["unchanged"]) == (3, 1, 0)
+
+
+def test_an_album_that_is_whole_by_the_time_of_writing_is_skipped(library) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    ids = fix_ids(web, job_id)
+    with web.ctx.db() as conn:  # (made whole by something else after the look: it is not in a new look at all)
+        conn.execute("UPDATE tracks SET artist = 'Kanye West' WHERE album = 'Late Registration'")
+        conn.commit()
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "ids": [ids["Late Registration"]]}))
+
+    assert (done["albums"], done["stale"], done["edited"]) == (0, 1, 0)
+    assert "albumartist" not in album_tags(files["Gold Digger"])
+
+
+def test_only_the_five_latest_changes_are_told_to_the_page(library) -> None:
+    web, _ = library
+    with web.ctx.db() as conn:
+        for number in range(6):
+            conn.execute("INSERT INTO tag_edits (batch_id, track_id, before_json, after_json, edited_at) VALUES (?, 1, '{}', ?, ?)", (f"batch{number}", json.dumps({"album": "x"}), f"2026-12-0{number + 1}T10:00:00+00:00"))
+        conn.commit()
+
+    batches = web.client.get(f"{URL}/info").json()["batches"]
+
+    assert [batch["batch_id"] for batch in batches] == ["batch5", "batch4", "batch3", "batch2", "batch1"]
+
+
+def test_a_look_does_not_wait_behind_the_jobs_that_write(library) -> None:
+    web, _ = library
+    release = threading.Event()
+    web.ctx.jobs.submit("blocker", "Writing something long", lambda handle: release.wait(30), lane="main")
+    try:
+        response = web.client.post(f"{URL}/scan")
+        job = web.ctx.jobs.wait(response.json()["job"]["id"], timeout=10)  # (the other job is still running: it is not waited for)
+
+        assert job.status == "done" and job.result["fixes"] == 4
+    finally:
+        release.set()
+
+
+def test_writing_waits_its_turn_behind_the_jobs_that_write(library) -> None:
+    web, files = library
+    job_id = look(web)["job_id"]
+    release = threading.Event()
+    web.ctx.jobs.submit("blocker", "Writing something long", lambda handle: release.wait(30), lane="main")
+    try:
+        response = web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True, "kind": "compilation"})
+        job = web.ctx.jobs.get(response.json()["job"]["id"])
+
+        assert job.status in ("queued", "running") and "albumartist" not in album_tags(files["Song B"])
+    finally:
+        release.set()
+    assert web.ctx.jobs.wait(response.json()["job"]["id"], timeout=30).status == "done"
+    assert album_tags(files["Song B"])["albumartist"] == "Various Artists"
+
+
+def test_a_song_that_cannot_be_found_is_not_in_the_albums_that_are_counted(library) -> None:
+    web, _ = library
+    with web.ctx.db() as conn:
+        conn.execute("UPDATE tracks SET is_missing = 1 WHERE title = 'Untouched'")  # (the only song of its album)
+        conn.commit()
+
+    info = web.client.get(f"{URL}/info").json()
+
+    assert (info["albums"], info["one_song"]) == (11, 8)

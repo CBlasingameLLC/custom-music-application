@@ -1,0 +1,371 @@
+"""Albums that the library holds in pieces, and what to write into the files so that each is one album again.
+
+The library makes an album of the songs that have the same **Album artist and Album**, and where a song has no Album artist it uses the song's **Artist** instead. A store's files
+often have no Album artist, and the Artist of a song names the guests: "Kanye West", "Kanye West, Rihanna", "Kanye West, JAY-Z" on one album are three albums to the library,
+and Organize files then puts them in three folders. The same album with its name spelt two ways ("Graduation", "graduation "), or with the disc in its name ("The Wall [Disc 1]",
+"The Wall [Disc 2]"), is two albums as well. A compilation whose songs each have their own Artist and no Album artist is an album for every song.
+
+What this does is look at what the files say and propose the smallest change that joins them, written into the files so that every other program groups them the same way. It does
+not guess at anything the files do not say:
+
+- Songs are one album when their Album names are the same (case, accents, spaces and punctuation aside, and a disc in the name taken out). "Graduation (Deluxe)" is another album
+  than "Graduation".
+- **The Album artist** is one of the names that the songs already carry: the one that most songs have (alone, or among guests, or before a "feat."), and at least 70 percent of them
+  have it. A song whose credits do not name that artist at all is left alone (it may be another album of the same name).
+- **A compilation**: when no artist is on enough of the songs, the songs of one folder that have the same Album, at least three of them and most of them with a track number (a
+  folder of single songs has none), become "Various Artists". Songs that are in other folders are never joined to them.
+- **Discs**: "The Wall [Disc 2]" becomes "The Wall", with disc number 2 where the song had none.
+- Two songs of one album that have the same disc and track number mean that this is more than one album of that name (or a song twice): it is left alone, and told.
+- A song with no Album tag is never joined to anything. (The listening history may name it: see albumnames.)
+- Nothing is proposed for an album that the library already has as one album.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from musictoolkit.ingest import tagwrite
+from musictoolkit.ingest.albumnames import Name, tidy
+from musictoolkit.recommend.planner import NOT_AN_ARTIST, fold
+
+VARIOUS = "Various Artists"
+SHARE = 70  # percent of an album's songs that have to carry the artist for it to be the album's
+MIN_COMPILATION = 3  # songs of one folder that have to share an Album for them to be a compilation
+SHOWN_SONGS = 6  # how many of an album's songs a fix lists
+SHOWN_SOURCES = 6  # how many of the different credits that were replaced a fix lists
+SHOWN_FOLDERS = 3
+KINDS = ("join", "compilation", "names")  # in the order they are listed
+_SEPARATORS = re.compile(r"\s*(?:,|;|/|&|\+|\bfeat\b|\bft\b|\bfeaturing\b|\bwith\b|\band\b|\bx\b|\bvs\b)\s*", re.IGNORECASE)  # (a dot after one is taken away with the punctuation)
+_BRACKETS = re.compile(r"[()\[\]]")
+_GUESTS = re.compile(r"\s*[(\[]?\s*\b(?:feat|ft|featuring|with)\b", re.IGNORECASE)
+_DISC = re.compile(
+    r"(?:\s*[(\[]\s*(?:disc|disk|cd)\s*0*(?P<bracketed>[1-9]\d?)\s*[)\]]|(?:\s*[-–—:,]\s*|\s+)(?:disc|disk|cd)\s*0*(?P<plain>[1-9]\d?))\s*$", re.IGNORECASE
+)
+
+
+@dataclass(frozen=True)
+class Song:
+    id: int
+    path: str
+    title: str
+    artist: str  # as the file says it
+    album_artist: str
+    album: str
+    track: int
+    disc: int
+    writable: bool = True
+
+    @property
+    def raw_credit(self) -> str:
+        """What the library files the song under: the Album artist, or without one the Artist (exactly as written, which is how it groups)."""
+        return self.album_artist or self.artist
+
+    @property
+    def credit(self) -> str:
+        return tidy(self.raw_credit)
+
+    @property
+    def name(self) -> str:
+        return tidy(self.album)
+
+
+@dataclass(frozen=True)
+class _Entry:
+    song: Song
+    album: str  # its album as it is joined with others: no disc in the name, or the album the history names
+    disc: int  # its own disc number, or the one its album's name carried
+    named: Name | None = None
+
+
+@dataclass
+class Fix:
+    """What is written to the songs of one album (or of the part of it that one folder holds) so that the library has it as one album."""
+
+    key: str
+    album: str  # the name the album is given (the commonest spelling)
+    artist: str  # the Album artist it is given ("" when only names from the history are written)
+    kind: str  # one of KINDS
+    songs: int  # how many songs the album has
+    changed: int  # how many of them are written to
+    artist_set: int  # songs that get the Album artist
+    album_set: int  # songs whose Album is written (the spelling, or the disc taken out of the name)
+    disc_set: int  # songs that get a disc number from their album's name
+    named: int  # songs that get their Album from the listening history
+    sources: list[tuple[str, int]]  # what the songs that get a new Album artist had, commonest first (credit, songs)
+    folders: list[str]
+    rows: list[dict[str, Any]]
+    edits: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
+    id: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id, "album": self.album, "artist": self.artist, "kind": self.kind, "songs": self.songs, "changed": self.changed, "artist_set": self.artist_set,
+            "album_set": self.album_set, "disc_set": self.disc_set, "named": self.named, "folders": self.folders, "rows": self.rows,
+            "sources": [{"credit": credit, "songs": n} for credit, n in self.sources],
+        }
+
+
+@dataclass
+class Left:
+    album: str
+    songs: int
+    why: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"album": self.album, "songs": self.songs, "why": self.why}
+
+
+@dataclass
+class Report:
+    songs: int = 0
+    albums_before: int = 0
+    albums_after: int = 0
+    one_song_before: int = 0
+    one_song_after: int = 0
+    unwritable: int = 0  # songs that would be written to but whose format cannot be
+    fixes: list[Fix] = field(default_factory=list)
+    left: list[Left] = field(default_factory=list)
+
+    @property
+    def edited_songs(self) -> int:
+        return sum(fix.changed for fix in self.fixes)
+
+    @property
+    def named_songs(self) -> int:
+        return sum(fix.named for fix in self.fixes)
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "songs": self.songs, "albums_before": self.albums_before, "albums_after": self.albums_after, "one_song_before": self.one_song_before,
+            "one_song_after": self.one_song_after, "unwritable": self.unwritable, "fixes": len(self.fixes), "edited_songs": self.edited_songs,
+            "named_songs": self.named_songs, "left": len(self.left), "kinds": {kind: sum(1 for fix in self.fixes if fix.kind == kind) for kind in KINDS},
+        }
+
+
+# ------------------------------------------------------------ names
+
+
+@lru_cache(maxsize=1 << 16)
+def pieces(credit: str) -> tuple[str, ...]:
+    """The names in a credit ("A, B feat. C" is A, B and C), each folded. "Tyler, The Creator" is two pieces, which is why one credit is only ever compared with another
+    as a run of whole pieces."""
+    return tuple(name for name in (fold(part) for part in _SEPARATORS.split(_BRACKETS.sub(",", credit))) if name)
+
+
+def has_credit(credit: str, artist: str) -> bool:
+    """Does the credit name the artist, alone or among others (as a run of whole names, never as part of one)?"""
+    wanted, have = pieces(artist), pieces(credit)
+    if not wanted:
+        return False
+    return any(have[start:start + len(wanted)] == wanted for start in range(len(have) - len(wanted) + 1))
+
+
+def lead(credit: str) -> str:
+    """The artist before the guests: "A feat. B", "A (with B)" and "A ft B" are A. A credit that is only guests gives nothing."""
+    return _GUESTS.split(credit, 1)[0].strip(" ,;&+/-")
+
+
+def split_disc(album: str) -> tuple[str, int]:
+    """("The Wall", 2) for "The Wall [Disc 2]", "The Wall (CD 2)" and "The Wall - Disc 2"; an album that does not name a disc, or is nothing but one, is (album, 0)."""
+    name = tidy(album)
+    found = _DISC.search(name)
+    if found is None:
+        return name, 0
+    base = name[:found.start()]
+    if not fold(base):
+        return name, 0
+    return base, int(found.group("bracketed") or found.group("plain"))
+
+
+def _commonest(strings: Iterable[str]) -> str:
+    """The spelling most songs use; of equals the one that is not all in capitals or all in small letters, then the first in alphabetical order."""
+    counts = Counter(strings)
+    return min(counts, key=lambda text: (-counts[text], text.islower() or text.isupper(), text))
+
+
+def _artist_of(credits: list[str]) -> str | None:
+    """The artist that the songs' credits have in common (one of the credits themselves, or what one has before its guests), or None when no artist is on enough of them."""
+    needed = max(2, -(-SHARE * len(credits) // 100))  # ceil(SHARE percent of them), and at least two
+    best: str | None = None
+    best_rank = (0, 0)
+    for candidate in sorted(set(credits) | {lead(credit) for credit in credits}):
+        if fold(candidate) in NOT_AN_ARTIST:  # (a name that is nothing but separators is not found on any song, so it never has enough)
+            continue
+        support = sum(1 for credit in credits if has_credit(credit, candidate))
+        if support < needed:
+            continue
+        rank = (support, sum(1 for credit in credits if credit == candidate))  # the most songs, then the credit that is exactly it
+        if best is None or rank > best_rank:
+            best, best_rank = candidate, rank
+    return best
+
+
+def _groups(songs: list[Song], applied: Mapping[int, Mapping[str, Any]]) -> tuple[int, int]:
+    """How many albums the songs make as the albums list groups them (once `applied` is written), and how many of those have one song only."""
+    sizes: Counter[tuple[str, str]] = Counter()
+    for song in songs:
+        change = applied.get(song.id, {})
+        sizes[(change.get("album_artist") or song.raw_credit or "Unknown Artist", change.get("album") or song.album or "Unknown Album")] += 1
+    return len(sizes), sum(1 for n in sizes.values() if n == 1)
+
+
+# ------------------------------------------------------------ the plan
+
+
+def _entry(song: Song, name: Name | None) -> _Entry:
+    if name is not None:
+        return _Entry(song, tidy(name.album), song.disc, name)
+    base, disc = split_disc(song.album)
+    return _Entry(song, base, song.disc or disc)
+
+
+def _credits(entries: list[_Entry]) -> list[str]:
+    return [entry.song.credit for entry in entries if entry.song.credit]
+
+
+def _clash(entries: list[_Entry]) -> bool:
+    """Do two songs of the album have the same disc and track number? (Songs that the history names are not counted: their numbers are those of the single they came from.)"""
+    numbered = Counter((entry.disc or 1, entry.song.track) for entry in entries if entry.named is None and entry.song.track > 0)
+    return any(n > 1 for n in numbered.values())
+
+
+def _folders(entries: list[_Entry]) -> list[tuple[str, list[_Entry]]]:
+    held: dict[str, list[_Entry]] = defaultdict(list)
+    for entry in entries:
+        held[str(Path(entry.song.path).parent)].append(entry)
+    return list(held.items())
+
+
+def _row(entry: _Entry, changes: Mapping[str, Any]) -> dict[str, Any]:
+    song = entry.song
+    return {
+        "id": song.id, "title": song.title or Path(song.path).name, "file": Path(song.path).name,
+        "artist_from": song.raw_credit, "artist_to": changes.get("album_artist") or song.raw_credit,
+        "album_from": song.album, "album_to": changes.get("album") or song.album,
+        "disc_to": changes.get("disc_number") or 0,
+        "plays": entry.named.plays if entry.named else 0,
+        "also": [{"album": album, "plays": plays} for album, plays in entry.named.others] if entry.named else [],
+    }
+
+
+def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, clash: bool = False) -> Fix | None:
+    """The fix for the songs of one album (or the part of it that one folder holds), or None when nothing is to be written. What is left alone is told in the report.
+    `artist` is the one that is on enough of the songs, if there is one; `clash` says that the songs clash in numbers with those of another folder that has the same album."""
+    members = group if artist is None else [entry for entry in group if has_credit(entry.song.credit, artist)]  # (the songs that are, or may be, the album's)
+    voters = [entry for entry in members if entry.named is None] or members
+    clash = clash or _clash(members)
+    numbered = sum(1 for entry in voters if entry.song.track > 0)
+    compilation = artist is None and len(voters) >= MIN_COMPILATION and 3 * numbered >= 2 * len(voters)  # (a clash is told by `joined`)
+    if compilation:
+        artist = VARIOUS
+    joined = artist is not None and not clash
+    name = _commonest(entry.album for entry in voters)
+    split = len({(entry.song.raw_credit, entry.song.album) for entry in voters}) > 1  # (the library holds the songs in more than one piece as they are)
+    if split and not joined:
+        if clash:
+            why = "two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice"
+        elif len(voters) >= MIN_COMPILATION:
+            why = "most of the songs have no track number, so this may be a folder of single songs and not one album"
+        else:
+            why = f"fewer than {MIN_COMPILATION} songs of this folder have this name and no artist is on enough of them, so they may be more than one album"
+        report.left.append(Left(name, len(voters), why))
+
+    edits: list[tuple[_Entry, dict[str, Any]]] = []
+    for entry in group:
+        song = entry.song
+        fits = joined and (compilation or has_credit(song.credit, artist))
+        changes: dict[str, Any] = {}
+        if fits and (split or entry.named):
+            if compilation:
+                if song.album_artist != VARIOUS:
+                    changes["album_artist"] = VARIOUS
+            elif song.raw_credit != artist:
+                changes["album_artist"] = artist
+            if entry.disc != song.disc:
+                changes["disc_number"] = entry.disc
+        if (entry.named or (fits and split)) and song.album != name:
+            changes["album"] = name
+        if not changes:
+            continue
+        if not song.writable:
+            report.unwritable += 1
+            continue
+        edits.append((entry, changes))
+    if not edits:
+        return None
+
+    artist_set = sum(1 for _, changes in edits if "album_artist" in changes)
+    named = sum(1 for entry, _ in edits if entry.named)
+    album_set = sum(1 for entry, changes in edits if entry.named is None and "album" in changes)
+    disc_set = sum(1 for _, changes in edits if "disc_number" in changes)
+    kind = "names" if not (artist_set or album_set) else "compilation" if compilation else "join"
+    ordered = sorted(edits, key=lambda item: (item[0].song.track <= 0, item[0].disc or 1, item[0].song.track, item[0].song.title.casefold(), item[0].song.id))  # (the numbered by disc and track, then the rest by title)
+    sources = Counter(entry.song.credit for entry, changes in edits if "album_artist" in changes)
+    return Fix(
+        key=f"{fold(name)}|{fold(artist or '')}|{scope}", album=name, artist=(artist or "") if joined else "", kind=kind, songs=len(group), changed=len(edits),
+        artist_set=artist_set, album_set=album_set, disc_set=disc_set, named=named, sources=sources.most_common(SHOWN_SOURCES),
+        folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry in group))[:SHOWN_FOLDERS],
+        rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_SONGS]], edits=[(entry.song.id, changes) for entry, changes in edits],
+    )
+
+
+def _cluster(entries: list[_Entry], report: Report) -> list[Fix]:
+    """The fixes for the songs that have one album name. When an artist is on enough of all of them they are one album; when none is, each folder is looked at by itself."""
+    artist = _artist_of(_credits(entries))
+    if artist is not None:
+        fix = _part(entries, "", artist, report)
+        return [fix] if fix is not None else []
+    folders = [(scope, group, _artist_of(_credits(group))) for scope, group in _folders(entries)]
+    bare = [(scope, group) for scope, group, found in folders if found is None and sum(1 for entry in group if entry.named is None) >= MIN_COMPILATION]
+    # (two folders that would each become the compilation of that name are one album to the library: they must not clash with each other)
+    together = _clash([entry for _, group in bare for entry in group])
+    fixes = []
+    for scope, group, found in folders:
+        fix = _part(group, scope, found, report, clash=together and any(scope == taken for taken, _ in bare))
+        if fix is not None:
+            fixes.append(fix)
+    return fixes
+
+
+def analyze(songs: Iterable[Song], names: Mapping[int, Name] | None = None) -> Report:
+    """What to write so that the albums the library holds in pieces become whole. `names` are the albums that the listening history gives to songs that have none of their own."""
+    songs = list(songs)
+    names = names or {}
+    report = Report(songs=len(songs))
+    clusters: dict[str, list[_Entry]] = defaultdict(list)
+    for song in songs:
+        entry = _entry(song, names.get(song.id))
+        if fold(entry.album):
+            clusters[fold(entry.album)].append(entry)
+
+    applied: dict[int, dict[str, Any]] = {}
+    for entries in clusters.values():
+        for fix in _cluster(entries, report):
+            report.fixes.append(fix)
+            applied.update(fix.edits)
+    report.albums_before, report.one_song_before = _groups(songs, {})
+    report.albums_after, report.one_song_after = _groups(songs, applied)
+    report.fixes.sort(key=lambda fix: (KINDS.index(fix.kind), -fix.changed, fix.key))
+    for number, fix in enumerate(report.fixes):
+        fix.id = number
+    report.left.sort(key=lambda left: (-left.songs, left.album.casefold()))
+    return report
+
+
+def load(conn: sqlite3.Connection) -> list[Song]:
+    """Every song in the library that can be found, as the albums list sees it."""
+    rows = conn.execute(
+        "SELECT id, file_path, title, artist, album_artist, album, track_number, disc_number FROM tracks WHERE is_missing = 0 ORDER BY id"
+    ).fetchall()
+    return [
+        Song(row["id"], row["file_path"], row["title"] or "", row["artist"] or "", row["album_artist"] or "", row["album"] or "", row["track_number"] or 0,
+             row["disc_number"] or 0, tagwrite.can_write(row["file_path"]))
+        for row in rows
+    ]
