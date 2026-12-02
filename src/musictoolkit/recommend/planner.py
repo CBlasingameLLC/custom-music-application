@@ -102,7 +102,7 @@ def album_key(album: Any) -> str:
 
 
 @lru_cache(maxsize=1 << 18)
-def _artist_keys(name: str) -> tuple[str, ...]:
+def artist_keys(name: str) -> tuple[str, ...]:
     """The artist a song is filed under in the library, and the one before "feat." or a comma: files say "A feat. B" where the history says "A"."""
     keys = {artist_key(name), artist_key(_FEATURING.split(name, 1)[0])}
     return tuple(sorted(key for key in keys if key and key not in NOT_AN_ARTIST))
@@ -226,7 +226,7 @@ def read_library(conn: sqlite3.Connection) -> tuple[set[tuple[str, str]], set[tu
         for artist, album_artist, album, title in conn.execute("SELECT artist, album_artist, album, title FROM tracks WHERE is_missing = 0").fetchall():
             what, which = title_key(title), album_key(album)
             for name in (artist, album_artist):
-                for who in _artist_keys(str(name or "")):
+                for who in artist_keys(str(name or "")):
                     if what:
                         songs.add((who, what))
                     if which:

@@ -27,6 +27,7 @@ import { AddMusicView } from './views/addmusic.js';
 import { OrganizeView } from './views/organize.js';
 import { ConvertView } from './views/convert.js';
 import { DuplicatesView } from './views/duplicates.js';
+import { FixAlbumsView } from './views/fixalbums.js';
 import { MissingView } from './views/missing.js';
 import { RadioView } from './views/radio.js';
 import { PodcastsView, PodcastView } from './views/podcasts.js';
@@ -62,6 +63,7 @@ function View() {
     case 'tools':
       if (second === 'enrich') return html`<${EnrichView} />`;
       if (second === 'add-music') return html`<${AddMusicView} />`;
+      if (second === 'albums') return html`<${FixAlbumsView} />`;
       if (second === 'organize') return html`<${OrganizeView} />`;
       if (second === 'convert') return html`<${ConvertView} />`;
       if (second === 'duplicates') return html`<${DuplicatesView} />`;

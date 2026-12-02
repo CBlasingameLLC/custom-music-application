@@ -134,6 +134,7 @@ function summarize(job) {
   if (job.kind === 'scan') return `${r.added || 0} added · ${r.updated || 0} changed · ${r.unchanged || 0} unchanged${r.missing ? ` · ${r.missing} missing` : ''}${r.offline_roots?.length ? ` · ${r.offline_roots.length} folder(s) not found` : ''}`;
   if (job.kind === 'tags') return `${r.edited || 0} updated${r.unchanged ? ` · ${r.unchanged} already matched` : ''}${r.errors?.length ? ` · ${r.errors.length} failed` : ''}`;
   if (job.kind === 'add-music') return `${fmt.plural((r.unpacked || []).length, 'zip')} unpacked · ${fmt.plural(r.files || 0, 'file')}${(r.problems || []).length ? ` · ${r.problems.length} left alone` : ''}`;
+  if (job.kind === 'albums-scan') return `${r.fixes || 0} ${r.fixes === 1 ? 'album' : 'albums'} to fix \u00b7 ${r.edited_songs || 0} ${r.edited_songs === 1 ? 'song' : 'songs'} to write to`;
   if (job.kind === 'organize-preview') return `${r.moves || 0} to move · ${r.unchanged || 0} already in place${r.collisions ? ` · ${r.collisions} names taken` : ''}`;
   if (job.kind === 'organize') return `${r.moved || 0} moved${r.skipped ? ` · ${r.skipped} left alone` : ''}${r.tidied_folders ? ` · ${r.tidied_folders} empty folders removed` : ''}`;
   if (job.kind === 'organize-undo') return `${r.moved || 0} put back${r.skipped ? ` · ${r.skipped} could not be restored` : ''}`;

@@ -1,0 +1,463 @@
+"""Fix albums in the browser: the card on the tools page, a look, the albums with what will be written, writing what is ticked, undo, and what the page does at a phone's width."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import mutagen
+import pytest
+from playwright.sync_api import expect
+
+from tests.conftest import make_track
+from tests.e2e.conftest import add_library, api, wait_until
+from tests.e2e.test_accessibility import settled, violations
+
+expect.set_options(timeout=15_000)
+
+HISTORY = (
+    "INSERT INTO play_history (track_id, source, played_at_epoch, ms_played, raw_artist_name, raw_track_name, raw_album_name) VALUES (NULL, 'spotify_import', 1700000000, 200000, "
+    "'Dead Kennedys', 'Life Sentence', 'Give Me Convenience or Give Me Death')"
+)
+
+
+def tags_of(path: Path) -> dict:
+    tags = mutagen.File(path, easy=True).tags or {}
+    return {key: tags[key][0] for key in tags.keys()}
+
+
+def mess(live) -> dict[str, Path]:
+    """Added to the test library: an album whose guests split it, discs that are in the name, a compilation, and a single that has lost its album (the history knows it)."""
+    root, found = live.library, {}
+    for number, (title, artist) in enumerate(
+        [("Wake Up Mr. West", "Kanye West"), ("Heard 'Em Say", "Kanye West feat. Adam Levine"), ("Touch the Sky", "Kanye West feat. Lupe Fiasco"), ("Gold Digger", "Kanye West feat. Jamie Foxx")], start=1
+    ):
+        found[title] = make_track(root / "Kanye West" / "Late Registration", f"{number:02d} - {title}.mp3", title=title, artist=artist, album="Late Registration", tracknumber=number)
+    for disc, titles in ((1, ["In the Flesh?", "The Thin Ice"]), (2, ["Hey You", "Comfortably Numb"])):
+        for number, title in enumerate(titles, start=1):
+            found[title] = make_track(root / "Pink Floyd" / f"Disc {disc}", f"{number:02d} - {title}.mp3", title=title, artist="Pink Floyd", albumartist="Pink Floyd", album=f"The Wall [Disc {disc}]", tracknumber=number)
+    for number, (title, artist) in enumerate([("Song A", "Ed Sheeran"), ("Song B", "Adele"), ("Song C", "Dua Lipa")], start=1):
+        found[title] = make_track(root / "Now 54", f"{number:02d} - {title}.mp3", title=title, artist=artist, album="Now 54", tracknumber=number)
+    for number, title in enumerate(["Kill the Poor", "Too Drunk to Fuck"], start=1):
+        found[title] = make_track(root / "Dead Kennedys" / "GCOGMD", f"{number:02d} - {title}.mp3", title=title, artist="Dead Kennedys", albumartist="Dead Kennedys", album="Give Me Convenience or Give Me Death", tracknumber=number)
+    found["Life Sentence"] = make_track(root / "Dead Kennedys" / "Singles", "Life Sentence.mp3", title="Life Sentence", artist="Dead Kennedys", album="Life Sentence", tracknumber=1)
+    return found
+
+
+def with_mess(page, live) -> dict[str, Path]:
+    files = mess(live)
+    add_library(page, live)
+    with live.ctx.db() as conn:
+        conn.execute(HISTORY)
+        conn.commit()
+    return files
+
+
+def open_page(page) -> None:
+    page.evaluate("location.hash = '#/tools/albums'")
+    expect(page.get_by_role("heading", name="Fix albums", level=1)).to_be_visible()
+
+
+def look(page) -> None:
+    page.get_by_role("button", name="Look for albums to fix").click()
+    expect(page.locator(".fix-look")).to_be_visible()
+
+
+def cards(page):
+    return page.locator(".fix-card")
+
+
+def card(page, album: str):
+    return page.locator(".fix-card", has=page.locator(".fix-title strong", has_text=album))
+
+
+def write(page, songs: int) -> None:
+    page.get_by_role("button", name=f"Write to {songs} songs").click()
+    page.locator(".modal").get_by_role("button", name=f"Write to {songs} songs").click()
+
+
+# ============================================================================================================================== the tools page
+
+
+def test_the_tools_page_has_a_card_that_says_how_many_albums_have_one_song_and_opens_the_page(page, live) -> None:
+    with_mess(page, live)
+
+    page.evaluate("location.hash = '#/tools'")
+    tool = page.locator(".tool-card", has_text="Fix albums")
+
+    expect(tool).to_be_visible()
+    expect(tool.locator("h2")).to_have_text("Fix albums")
+    expect(tool.locator(".tool-status")).to_have_text("9 albums with one song")
+    tool.click()
+    expect(page.get_by_role("heading", name="Fix albums", level=1)).to_be_visible()
+
+
+def test_the_page_tells_the_albums_and_how_many_have_one_song_and_what_the_history_can_do(page, live) -> None:
+    with_mess(page, live)
+
+    open_page(page)
+
+    stats = page.locator(".stat-row .stat")
+    expect(stats.nth(0)).to_contain_text("15")
+    expect(stats.nth(0)).to_contain_text("albums in your library")
+    expect(stats.nth(1)).to_contain_text("9")
+    expect(stats.nth(1)).to_contain_text("albums have one song")
+    expect(page.locator(".hint-card")).to_contain_text("named from your listening history (1 play)")
+    expect(cards(page)).to_have_count(0)
+
+
+def test_with_no_history_the_page_says_so_and_points_to_the_import(page, live) -> None:
+    mess(live)
+    add_library(page, live)
+
+    open_page(page)
+
+    expect(page.locator(".hint-card")).to_contain_text("listening history is not imported on this server")
+    page.locator(".hint-card").get_by_role("link", name="Import your history").click()
+    expect(page.get_by_role("heading", name="Import Spotify history", level=1)).to_be_visible()
+
+
+# ============================================================================================================================== a look
+
+
+def test_a_look_shows_each_album_with_what_will_be_written_and_the_history_s_suggestion_unticked(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".fix-look")).to_have_text("11 songs would be written to, in 4 albums. That makes 15 albums into 8, and the albums with one song from 9 to 1.")
+    expect(cards(page)).to_have_count(4)
+    late = card(page, "Late Registration")
+    expect(late.locator(".fix-title")).to_contain_text("Kanye West")
+    expect(late.locator(".fix-says")).to_have_text("The Album artist “Kanye West” is written to 3 songs.")
+    expect(late.locator(".fix-from")).to_contain_text("Kanye West feat. Adam Levine (1)")
+    expect(late.locator(".fix-row")).to_have_count(3)
+    expect(late.locator(".fix-row").first).to_contain_text("Heard 'Em Say")
+    expect(late.locator(".fix-row").first.locator(".fix-change")).to_contain_text("Filed under")
+    expect(late.locator(".fix-row").first.locator(".fix-change s")).to_have_text("Kanye West feat. Adam Levine")
+    expect(late.locator(".fix-row").first.locator(".fix-change b")).to_have_text("Kanye West")
+    expect(late.get_by_text("3 of 4 songs written to")).to_be_visible()
+    wall = card(page, "The Wall")
+    expect(wall.locator(".fix-says li")).to_have_text(["The album name “The Wall” is written to 4 songs.", "The disc number is written to 4 songs."])
+    expect(wall.locator(".fix-row").nth(2)).to_contain_text("The Wall [Disc 2]")
+    expect(wall.locator(".fix-row").nth(2).locator(".fix-change")).to_have_text(["AlbumThe Wall [Disc 2]The Wall", "Disc2"])
+    now = card(page, "Now 54")
+    expect(now.locator(".fix-title")).to_contain_text("Various Artists")
+    expect(now.locator(".fix-says")).to_have_text("“Various Artists” is written as the Album artist of 3 songs.")
+    named = card(page, "Give Me Convenience or Give Me Death")
+    expect(named.locator(".fix-says")).to_have_text("1 song is given the album “Give Me Convenience or Give Me Death” from your listening history.")
+    expect(named.locator(".fix-notes")).to_have_text("Played 1 time on this album in your history.")
+    expect(named.locator("input[type=checkbox]")).not_to_be_checked()
+    for album in ("Late Registration", "The Wall", "Now 54"):
+        expect(card(page, album).locator("input[type=checkbox]")).to_be_checked()
+    expect(page.locator(".fix-chosen")).to_have_text("3 albums ticked")
+    expect(page.get_by_role("button", name="Write to 10 songs")).to_be_enabled()
+
+
+def test_the_kinds_can_be_shown_one_at_a_time_and_each_kind_says_what_it_is(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+    chips = page.locator(".chip-row[aria-label='Which albums'] button")
+    expect(chips).to_have_text(["All 4", "Albums in pieces 2", "Compilations 1", "Named from your listening history 1"])
+    expect(chips.first).to_have_attribute("aria-pressed", "true")
+
+    chips.nth(2).click()
+
+    expect(cards(page)).to_have_count(1)
+    expect(card(page, "Now 54")).to_be_visible()
+    expect(chips.nth(2)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".dup-help")).to_contain_text("share an album name and have no artist in common")
+    chips.nth(3).click()
+    expect(cards(page)).to_have_count(1)
+    expect(page.locator(".dup-help")).to_contain_text("These are suggestions, so they start unticked.")
+    chips.nth(0).click()
+    expect(cards(page)).to_have_count(4)
+    expect(page.locator(".dup-help")).to_have_count(0)
+
+
+def test_a_new_look_starts_with_all_the_albums_shown_whatever_kind_was_shown_before(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+    chips = page.locator(".chip-row[aria-label='Which albums'] button")
+    chips.nth(2).click()
+    expect(cards(page)).to_have_count(1)
+
+    page.get_by_role("button", name="Look again").click()
+
+    expect(cards(page)).to_have_count(4)
+    expect(chips.first).to_have_attribute("aria-pressed", "true")
+
+
+def test_unticking_an_album_and_ticking_the_suggestion_change_what_is_written(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+
+    card(page, "The Wall").locator("input[type=checkbox]").uncheck()
+    card(page, "Give Me Convenience or Give Me Death").locator("input[type=checkbox]").check()
+
+    expect(page.locator(".fix-chosen")).to_have_text("3 albums ticked")
+    expect(card(page, "The Wall")).to_have_class("fix-card off")
+    expect(page.get_by_role("button", name="Write to 7 songs")).to_be_enabled()
+
+
+def test_all_of_a_kind_can_be_ticked_and_unticked_at_once(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+    chips = page.locator(".chip-row[aria-label='Which albums'] button")
+
+    page.get_by_role("button", name="Untick all", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("No album is ticked")
+    expect(page.get_by_role("button", name="Write to 0 songs")).to_be_disabled()
+    chips.nth(3).click()
+    page.get_by_role("button", name="Tick all of this kind", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("1 album ticked")  # (only the kind that is shown)
+    expect(page.get_by_role("button", name="Write to 1 song", exact=True)).to_be_enabled()
+    chips.nth(1).click()
+    page.get_by_role("button", name="Tick all of this kind", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("3 albums ticked")
+    expect(page.get_by_role("button", name="Write to 8 songs", exact=True)).to_be_enabled()
+    page.get_by_role("button", name="Untick all of this kind", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("1 album ticked")  # (the other kinds stay as they were)
+    expect(page.get_by_role("button", name="Write to 1 song", exact=True)).to_be_enabled()
+    chips.nth(0).click()
+    page.get_by_role("button", name="Tick all", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("4 albums ticked")
+    expect(page.get_by_role("button", name="Write to 11 songs", exact=True)).to_be_enabled()
+
+
+def test_a_look_that_finds_nothing_says_every_album_is_whole(page, live) -> None:
+    add_library(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.get_by_role("heading", name="Every album is whole")).to_be_visible()
+    expect(cards(page)).to_have_count(0)
+    expect(page.locator(".fix-chosen")).to_have_count(0)
+
+
+def test_what_was_left_alone_is_listed_with_the_reason(page, live) -> None:
+    for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+        make_track(live.library / "Hits", f"{number}.mp3", title=f"Hit {number}", artist=artist, album="Hits", tracknumber=1 if number != 2 else 2)
+    add_library(page, live)
+    open_page(page)
+
+    look(page)
+
+    left = page.locator(".fix-left")
+    expect(left.locator("summary")).to_have_text("Left alone (1)")
+    left.locator("summary").click()
+    expect(left.locator("li")).to_have_text("Hits 4 songs: two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice.")
+
+
+def test_a_long_list_is_shown_a_page_at_a_time(page, live) -> None:
+    for album in range(22):
+        for number, artist in enumerate(["Artist", "Artist feat. G"], start=1):
+            make_track(live.library / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=f"{artist} {album}" if number == 1 else f"Artist {album} feat. G", album=f"Album {album:02d}", tracknumber=number)
+    add_library(page, live)
+    open_page(page)
+    look(page)
+
+    expect(cards(page)).to_have_count(20)
+    page.get_by_role("button", name="Show more (2 left)").click()
+
+    expect(cards(page)).to_have_count(22)
+    expect(page.get_by_role("button", name="Show more")).to_have_count(0)
+
+
+# ============================================================================================================================== writing
+
+
+def test_the_ticked_albums_are_written_to_the_files_the_page_looks_again_and_the_suggestion_waits(page, live) -> None:
+    files = with_mess(page, live)
+    open_page(page)
+    look(page)
+
+    write(page, 10)
+
+    expect(page.get_by_text("Updated tags on 10 songs")).to_be_visible()
+    assert tags_of(files["Gold Digger"])["albumartist"] == "Kanye West"
+    assert tags_of(files["Hey You"])["album"] == "The Wall" and tags_of(files["Hey You"])["discnumber"] == "2"
+    assert tags_of(files["Song B"])["albumartist"] == "Various Artists"
+    assert tags_of(files["Life Sentence"])["album"] == "Life Sentence"  # (the suggestion was not ticked)
+    expect(cards(page)).to_have_count(1)
+    expect(card(page, "Give Me Convenience or Give Me Death")).to_be_visible()
+    expect(page.locator(".fix-look")).to_have_text("1 song would be written to, in 1 album. That makes 9 albums into 8, and the albums with one song from 2 to 1.")
+    expect(page.locator(".stat-row .stat").nth(0)).to_contain_text("9")
+
+
+def test_the_suggestion_is_written_when_it_is_ticked(page, live) -> None:
+    files = with_mess(page, live)
+    open_page(page)
+    look(page)
+    card(page, "Give Me Convenience or Give Me Death").locator("input[type=checkbox]").check()
+
+    write(page, 11)
+
+    expect(page.get_by_text("Updated tags on 11 songs")).to_be_visible()
+    assert tags_of(files["Life Sentence"])["album"] == "Give Me Convenience or Give Me Death"
+    expect(page.get_by_role("heading", name="Every album is whole")).to_be_visible()
+
+
+def test_it_can_be_undone_from_the_message_and_the_albums_come_back(page, live) -> None:
+    files = with_mess(page, live)
+    before = {title: tags_of(path) for title, path in files.items()}
+    open_page(page)
+    look(page)
+    write(page, 10)
+    expect(page.get_by_text("Updated tags on 10 songs")).to_be_visible()
+
+    page.get_by_role("button", name="Undo", exact=True).first.click()
+
+    expect(page.get_by_text("Undone: 10 songs restored")).to_be_visible()
+    assert {title: tags_of(path) for title, path in files.items()} == before
+    expect(cards(page)).to_have_count(4)  # (the page looked again: the albums are in pieces again)
+
+
+def test_it_can_be_undone_later_from_the_recent_changes_of_the_page(page, live) -> None:
+    files = with_mess(page, live)
+    before = {title: tags_of(path) for title, path in files.items()}
+    open_page(page)
+    look(page)
+    write(page, 10)
+    expect(page.get_by_text("Updated tags on 10 songs")).to_be_visible()
+    page.evaluate("location.hash = '#/tools'")
+    page.evaluate("location.hash = '#/tools/albums'")
+
+    recent = page.locator(".batch-row")
+    expect(recent).to_have_count(1)
+    expect(recent).to_contain_text("10 songs · album, album artist, disc")
+    recent.get_by_role("button", name="Undo").click()
+
+    expect(page.get_by_text("Undone: 10 songs restored")).to_be_visible()
+    assert {title: tags_of(path) for title, path in files.items()} == before
+    expect(page.locator(".batch-row")).to_have_count(0)
+
+
+def test_an_album_that_changed_after_the_look_is_skipped_and_told_and_the_rest_is_written(page, live) -> None:
+    files = with_mess(page, live)
+    open_page(page)
+    look(page)
+    with live.ctx.db() as conn:  # (a song of the album is changed by something else after the look)
+        conn.execute("UPDATE tracks SET artist = 'Kanye West feat. Common' WHERE title = 'Wake Up Mr. West'")
+        conn.commit()
+
+    write(page, 10)
+
+    expect(page.get_by_text("1 album changed since you looked and was skipped. Look again to see it.")).to_be_visible()
+    expect(page.get_by_text("Updated tags on 7 songs")).to_be_visible()
+    assert "albumartist" not in tags_of(files["Gold Digger"])
+    assert tags_of(files["Song B"])["albumartist"] == "Various Artists"
+    expect(card(page, "Late Registration")).to_contain_text("4 songs")  # (the new look has the album as it is now: four songs to write to)
+
+
+def test_a_look_is_kept_when_the_page_is_left_and_come_back_to(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+    card(page, "The Wall").locator("input[type=checkbox]").uncheck()
+
+    page.evaluate("location.hash = '#/songs'")
+    page.evaluate("location.hash = '#/tools/albums'")
+
+    expect(cards(page)).to_have_count(4)
+    expect(page.locator(".fix-look")).to_contain_text("11 songs would be written to")
+    expect(page.locator(".fix-chosen")).to_have_text("3 albums ticked")  # (the choice starts again: the ticks are the page's)
+    expect(page.get_by_role("button", name="Write to 10 songs", exact=True)).to_be_enabled()
+
+
+def test_the_task_list_says_what_a_look_found(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+
+    page.get_by_role("button", name="Background tasks").click()
+
+    task = page.locator(".tasks-popover .task", has_text="Looking for albums in pieces")
+    expect(task).to_contain_text("4 albums to fix · 11 songs to write to")
+
+
+def test_a_look_is_a_job_of_its_own_kind_with_its_own_title(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+
+    look(page)
+
+    jobs = [job for job in api(page, "/jobs")["jobs"] if job["kind"] == "albums-scan"]
+    assert [(job["title"], job["status"]) for job in jobs] == [("Looking for albums in pieces", "done")]
+
+
+# ============================================================================================================================== a phone and axe
+
+
+def test_the_page_does_not_run_over_the_edge_of_a_phone(phone, live) -> None:
+    with_mess(phone, live)
+    open_page(phone)
+    look(phone)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 4")
+
+    assert phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    for box in phone.locator(".fix-card").all():
+        edge = box.bounding_box()
+        assert edge is not None and edge["x"] >= 0 and edge["x"] + edge["width"] <= 391
+    expect(phone.get_by_role("button", name="Write to 10 songs")).to_be_visible()
+
+
+def test_a_long_album_name_stays_on_the_row_of_its_tick_box_on_a_phone(phone, live) -> None:
+    with_mess(phone, live)
+    open_page(phone)
+    look(phone)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 4")
+
+    head = card(phone, "Give Me Convenience or Give Me Death").locator(".fix-head")
+    box, name = head.locator("input[type=checkbox]").bounding_box(), head.locator(".fix-title").bounding_box()
+
+    assert box is not None and name is not None
+    assert box["x"] < name["x"]
+    assert name["y"] < box["y"] + box["height"] and box["y"] < name["y"] + name["height"]  # (one row: the box is not left alone above the name)
+
+
+def test_the_bar_that_stays_on_the_screen_is_one_row_on_a_phone_and_holds_only_the_choice_and_the_write_button(phone, live) -> None:
+    with_mess(phone, live)
+    open_page(phone)
+    look(phone)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 4")
+
+    bar = phone.locator(".fix-bar")
+    box = bar.bounding_box()
+    assert box is not None and box["height"] < 80  # (the bar is stuck to the top while the albums are scrolled: three rows of it would take a fifth of a phone's screen)
+    expect(bar.locator(".fix-chosen")).to_have_text("3 albums ticked")
+    expect(bar.get_by_role("button")).to_have_text(["Write to 10 songs"])
+    expect(phone.locator(".fix-ticks").get_by_role("button")).to_have_text(["Tick all", "Untick all"])
+    assert phone.evaluate("getComputedStyle(document.querySelector('.fix-bar')).position") == "sticky"
+    assert phone.evaluate("getComputedStyle(document.querySelector('.fix-ticks')).position") == "static"
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("state", ["before", "found", "open-kind", "left", "whole"])
+def test_every_state_of_the_page_passes_axe_in_both_themes(page, live, state: str, theme: str) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    if state == "whole":
+        add_library(page, live)
+    else:
+        if state == "left":
+            for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+                make_track(live.library / "Hits", f"{number}.mp3", title=f"Hit {number}", artist=artist, album="Hits", tracknumber=1 if number != 2 else 2)
+        with_mess(page, live)
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
+    open_page(page)
+    if state != "before":
+        look(page)
+    if state == "open-kind":
+        page.locator(".chip-row[aria-label='Which albums'] button").nth(3).click()
+        expect(cards(page)).to_have_count(1)
+    if state == "left":
+        page.locator(".fix-left summary").click()
+        expect(page.locator(".fix-left li")).to_have_count(1)
+    settled(page)
+
+    assert violations(page) == []

@@ -22,6 +22,13 @@ const TOOLS = [
     status: (d) => (d.enrich ? (d.enrich.pending ? `${fmt.plural(d.enrich.pending, 'match', 'matches')} to review` : d.enrich.to_look_up ? `${fmt.plural(d.enrich.to_look_up, 'song')} to look up` : 'Nothing needs fixing') : ''),
   },
   {
+    path: '/tools/albums',
+    icon: 'disc',
+    title: 'Fix albums',
+    blurb: 'Songs of one album that are filed under different artists, a compilation that is an album for every song, discs in the name, singles with no album. They become one album. You see every change first, and a whole batch can be undone.',
+    status: (d) => (d.albums ? (d.albums.scan ? (d.albums.scan.fixes ? `${fmt.plural(d.albums.scan.fixes, 'album')} to fix` : 'Nothing to fix') : `${fmt.plural(d.albums.one_song, 'album')} with one song`) : ''),
+  },
+  {
     path: '/tools/organize',
     icon: 'folder',
     title: 'Organize files',
@@ -54,12 +61,13 @@ const TOOLS = [
 export function ToolsView() {
   const rev = useStore(library, (s) => s.rev);
   const { data: enrich } = useAsync(() => api('/tools/enrich/summary'), [rev]);
+  const { data: albums } = useAsync(() => api('/tools/albums/info').catch(() => null), [rev]);
   const { data: organize } = useAsync(() => api('/tools/organize/batches'), [rev]);
   const { data: convert } = useAsync(() => api('/tools/convert/batches'), [rev]);
   const { data: duplicates } = useAsync(() => api('/tools/duplicates/info'), [rev]);
   const { data: missing } = useAsync(() => api('/tools/missing/summary'), [rev]);
   const { data: addMusic } = useAsync(() => api('/tools/add-music/info').catch(() => null), [rev]);
-  const data = { addMusic, enrich, organize, convert, duplicates, missing };
+  const data = { addMusic, enrich, albums, organize, convert, duplicates, missing };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">
