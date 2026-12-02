@@ -174,27 +174,42 @@ def test_songs_with_no_artist_or_no_album_are_in_the_albums_the_library_calls_un
 # ============================================================================================================================== real files
 
 
+FORBIDDEN_IN_A_FILE_NAME = '\\/:*?"<>|'  # (what Windows does not allow: a title such as "In the Flesh?" is the song's, and not what its file is called)
+
+
+def file_name(number: int, title: str) -> str:
+    return f"{number:02d} - {''.join(ch for ch in title if ch not in FORBIDDEN_IN_A_FILE_NAME)}.mp3"
+
+
 def build_library(root: Path) -> dict[str, Path]:
     found: dict[str, Path] = {}
     here = root / "Kanye West" / "Late Registration"
     for number, (title, artist) in enumerate([("Wake Up Mr. West", "Kanye West"), ("Heard 'Em Say", "Kanye West feat. Adam Levine"), ("Touch the Sky", "Kanye West feat. Lupe Fiasco"),
                                                ("Gold Digger", "Kanye West feat. Jamie Foxx")], start=1):
-        found[title] = make_track(here, f"{number:02d} - {title}.mp3", title=title, artist=artist, album="Late Registration", tracknumber=number)
+        found[title] = make_track(here, file_name(number, title), title=title, artist=artist, album="Late Registration", tracknumber=number)
     wall = root / "Pink Floyd" / "The Wall"
     for disc, titles in ((1, ["In the Flesh?", "The Thin Ice"]), (2, ["Hey You", "Comfortably Numb"])):
         for number, title in enumerate(titles, start=1):
-            found[title] = make_track(wall / f"Disc {disc}", f"{number:02d} - {title}.mp3", title=title, artist="Pink Floyd", albumartist="Pink Floyd", album=f"The Wall [Disc {disc}]",
+            found[title] = make_track(wall / f"Disc {disc}", file_name(number, title), title=title, artist="Pink Floyd", albumartist="Pink Floyd", album=f"The Wall [Disc {disc}]",
                                       tracknumber=number)
     now = root / "Now 54"
     for number, (title, artist) in enumerate([("Song A", "Ed Sheeran"), ("Song B", "Adele"), ("Song C", "Dua Lipa")], start=1):
-        found[title] = make_track(now, f"{number:02d} - {title}.mp3", title=title, artist=artist, album="Now 54", tracknumber=number)
+        found[title] = make_track(now, file_name(number, title), title=title, artist=artist, album="Now 54", tracknumber=number)
     kennedys = root / "Dead Kennedys"
     for number, title in enumerate(["Kill the Poor", "Too Drunk to Fuck"], start=1):
-        found[title] = make_track(kennedys / "Give Me Convenience or Give Me Death", f"{number:02d} - {title}.mp3", title=title, artist="Dead Kennedys", albumartist="Dead Kennedys",
+        found[title] = make_track(kennedys / "Give Me Convenience or Give Me Death", file_name(number, title), title=title, artist="Dead Kennedys", albumartist="Dead Kennedys",
                                   album="Give Me Convenience or Give Me Death", tracknumber=number)
     found["Life Sentence"] = make_track(kennedys / "Singles", "Life Sentence.mp3", title="Life Sentence", artist="Dead Kennedys", album="Life Sentence", tracknumber=1)
     found["Untouched"] = make_track(root / "Mara Quinn", "01 - Untouched.mp3", title="Untouched", artist="Mara Quinn", albumartist="Mara Quinn", album="Static Hearts", tracknumber=1)
     return found
+
+
+def test_no_file_of_the_test_library_has_a_name_that_a_system_does_not_allow(tmp_path: Path) -> None:
+    """The library of these tests is made of real files, and they are also made on Windows (a title with a question mark broke 31 tests there, in 0.25.0's first run of CI)."""
+    files = build_library(tmp_path / "music")
+
+    assert files["In the Flesh?"].name == "01 - In the Flesh.mp3"
+    assert [path for path in (tmp_path / "music").rglob("*") if set(path.name) & set(FORBIDDEN_IN_A_FILE_NAME)] == []
 
 
 def tags(path: Path) -> dict[str, str]:
