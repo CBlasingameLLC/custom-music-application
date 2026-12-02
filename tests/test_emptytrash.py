@@ -20,7 +20,7 @@ def put(root: Path, name: str, data: bytes | str = b"x") -> Path:
 
 
 def tree(root: Path) -> list[str]:
-    return sorted(str(path.relative_to(root)) for path in root.rglob("*"))
+    return sorted(path.relative_to(root).as_posix() for path in root.rglob("*"))  # (with slashes on any system)
 
 
 @pytest.fixture
@@ -195,7 +195,7 @@ def test_a_folder_that_cannot_be_read_is_told_by_its_name(drive: Path, monkeypat
     real = os.listdir
 
     def listing(path):
-        if str(path).endswith(".Trash-1000/files"):
+        if Path(path).as_posix().endswith(".Trash-1000/files"):
             raise PermissionError(13, "Permission denied")
         return real(path)
 
