@@ -3,6 +3,7 @@ import { api, fmt, html, useAsync, useEffect, useState, useStore } from '../lib.
 import { Icon } from '../icons.js';
 import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js';
 import { href, jobs, library, loadSettings, notifyError, onJobFinished, toast, trackJob } from '../state.js';
+import { cardStatus as namesStatus } from '../namerows.js';
 
 // ------------------------------------------------------------ hub
 
@@ -20,6 +21,13 @@ const TOOLS = [
     title: 'Fix missing tags',
     blurb: 'Songs with no title, artist or album are looked up on MusicBrainz. You approve each match before anything is written.',
     status: (d) => (d.enrich ? (d.enrich.pending ? `${fmt.plural(d.enrich.pending, 'match', 'matches')} to review` : d.enrich.to_look_up ? `${fmt.plural(d.enrich.to_look_up, 'song')} to look up` : 'Nothing needs fixing') : ''),
+  },
+  {
+    path: '/tools/names',
+    icon: 'edit',
+    title: 'Fill in from file names',
+    blurb: 'Songs with no title, track number, artist or album get them from the names of their files and folders, such as 02 - The Thin Ice.mp3. Only blanks are filled. You see every change first, and a whole batch can be undone.',
+    status: (d) => namesStatus(d.names),
   },
   {
     path: '/tools/albums',
@@ -62,12 +70,13 @@ export function ToolsView() {
   const rev = useStore(library, (s) => s.rev);
   const { data: enrich } = useAsync(() => api('/tools/enrich/summary'), [rev]);
   const { data: albums } = useAsync(() => api('/tools/albums/info').catch(() => null), [rev]);
+  const { data: names } = useAsync(() => api('/tools/names/info').catch(() => null), [rev]);
   const { data: organize } = useAsync(() => api('/tools/organize/batches'), [rev]);
   const { data: convert } = useAsync(() => api('/tools/convert/batches'), [rev]);
   const { data: duplicates } = useAsync(() => api('/tools/duplicates/info'), [rev]);
   const { data: missing } = useAsync(() => api('/tools/missing/summary'), [rev]);
   const { data: addMusic } = useAsync(() => api('/tools/add-music/info').catch(() => null), [rev]);
-  const data = { addMusic, enrich, albums, organize, convert, duplicates, missing };
+  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">

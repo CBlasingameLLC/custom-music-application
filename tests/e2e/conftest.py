@@ -173,6 +173,39 @@ def wait_until(page, expression: str, timeout: float = 10.0):
     raise AssertionError(f"timed out after {timeout}s waiting for {expression!r} (last value {last!r})")
 
 
+class Kept:
+    """One answer that the test keeps back from the page, while the page goes on to something else. With `now` the server answers at once (so that what it says is what was true then) and the page hears it
+    when the test lets it; without, the request itself is kept, and the server is asked when the test lets it go (by then it may say something else: a tool that keeps only its last look says that the list
+    is out of date)."""
+
+    def __init__(self, page, pattern: str, *, which: int, now: bool) -> None:
+        self.page, self.which, self.now, self.seen, self.kept = page, which, now, 0, []
+        page.route(pattern, self.handle)
+
+    def handle(self, route) -> None:
+        number, self.seen = self.seen, self.seen + 1
+        if number != self.which:
+            route.continue_()
+        else:
+            self.kept.append((route, route.fetch() if self.now else None))
+
+    def arrived(self) -> None:
+        for _ in range(200):
+            if self.kept:
+                return
+            self.page.wait_for_timeout(50)
+        raise AssertionError("the page never asked")
+
+    def let_go(self) -> None:
+        route, answer = self.kept[0]
+        with self.page.expect_response(lambda response: response.request == route.request):
+            if answer is None:
+                route.continue_()
+            else:
+                route.fulfill(response=answer)
+        self.page.wait_for_timeout(500)  # (what the page does with what it heard)
+
+
 def touch_swipe(page, box: dict, distance: int, fast: bool = False, up: int = 0, hold: int = 0) -> None:
     """A finger drawn across the middle of `box` (a locator's bounding box), `distance` pixels sideways (negative: to the left) and `up` pixels upwards, as the browser takes a real one:
     touch events, and so its own scrolling and snapping. `fast` is a brisk swipe; `hold` is how many milliseconds the finger rests at the end before it lifts (a drag that is let go of, with no speed left).
