@@ -15,13 +15,14 @@ import { staticFetch, TrackTable } from '../tracks.js';
 
 // ------------------------------------------------------------ playing from a list
 
-/** Queue every song matching `params` (the same filters the list shows) starting at `index`. */
-export async function playMatching(params, index = 0, { shuffle, source } = {}) {
+/** Queue every song matching `params` (the same filters the list shows) starting at `index`, the row that was pressed; `null` for the whole list (a Play or Shuffle button), which a
+ *  shuffle starts at any song of. */
+export async function playMatching(params, index, { shuffle, source } = {}) {
   try {
     const { ids } = await api('/tracks/ids', { params });
     if (!ids.length) return toast('Nothing to play here yet');
     const { items } = await api('/tracks/by-ids', { method: 'POST', body: { ids } });
-    await playQueue(items, Math.min(index, items.length - 1), { shuffle, source });
+    await playQueue(items, Number.isInteger(index) ? Math.min(index, items.length - 1) : null, { shuffle, source });
   } catch (error) {
     notifyError(error);
   }
@@ -40,7 +41,7 @@ export async function addMatchingToBurnList(params) {
 }
 
 export async function playAlbum(key, options = {}) {
-  return playMatching({ album: key, sort: 'artist' }, 0, { source: 'Album', ...options });
+  return playMatching({ album: key, sort: 'artist' }, null, { source: 'Album', ...options });
 }
 
 /** `level` is the level of its heading: 1 when it is the whole page, 2 under a page's title. */
@@ -70,7 +71,7 @@ function ShuffleTile({ songs }) {
       <p class="launch-title">Shuffle</p>
       <p class="launch-sub" id="shuffle-strip-sub">All ${fmt.plural(songs, 'song')}</p>
     </div>
-    <button type="button" class="launch-go" aria-label="Shuffle everything" aria-describedby="shuffle-strip-sub" title="Shuffle everything" onClick=${() => playMatching({ sort: 'artist' }, 0, { shuffle: true, source: 'Library' })}><${Icon} name="play" size=${16} /></button>
+    <button type="button" class="launch-go" aria-label="Shuffle everything" aria-describedby="shuffle-strip-sub" title="Shuffle everything" onClick=${() => playMatching({ sort: 'artist' }, null, { shuffle: true, source: 'Library' })}><${Icon} name="play" size=${16} /></button>
   </div>`;
 }
 
@@ -147,8 +148,8 @@ export function SongsView({ preset }) {
   const filtered = debouncedQ || (rules?.rules.length ?? 0) > 0;
   return html`
     <${PageHeader} title=${titles[preset] || 'Songs'} subtitle=${total === null ? '' : filtered ? `${fmt.plural(total, 'matching song')}` : fmt.plural(total, 'song')}>
-      <${Button} kind="primary" icon="play" disabled=${!total} onClick=${() => playMatching(params, 0, { source: titles[preset] || 'Songs' })}>Play<//>
-      <${Button} icon="shuffle" disabled=${!total} onClick=${() => playMatching(params, 0, { shuffle: true, source: titles[preset] || 'Songs' })}>Shuffle<//>
+      <${Button} kind="primary" icon="play" disabled=${!total} onClick=${() => playMatching(params, null, { source: titles[preset] || 'Songs' })}>Play<//>
+      <${Button} icon="shuffle" disabled=${!total} onClick=${() => playMatching(params, null, { shuffle: true, source: titles[preset] || 'Songs' })}>Shuffle<//>
     <//>
     <${FilterBar} q=${q} onQ=${setQ} filters=${filters} onFilters=${setFilters} placeholder="Search songs, artists, albums" rulesForSave=${rules} />
     <${TrackTable}
@@ -212,7 +213,7 @@ export function AlbumView({ albumKey }) {
   if (error) return html`<${Empty} icon="disc" title="Album not found" level=${1}>${error.message}<//>`;
   if (!album) return html`<${Spinner} />`;
   const fetchPage = useCallback(staticFetch(album.tracks), [album]);
-  const play = (index, shuffle) => playQueue(album.tracks, index, { shuffle, source: `Album: ${album.album}` });
+  const play = (index, shuffle) => playQueue(album.tracks, index, { shuffle, source: `Album: ${album.album}` }); // (a Play or Shuffle button gives `null` for the index: no song in particular)
   return html`
     <div class="hero">
       <${Cover} albumKey=${album.key} name=${album.album} size=232 class="hero-art" />
@@ -221,8 +222,8 @@ export function AlbumView({ albumKey }) {
         <h1>${album.album}</h1>
         <p><a href=${href(`/artist/${enc(album.artist)}`)}>${album.artist}</a>${album.year ? ` · ${album.year}` : ''}${album.genres.length ? ` · ${album.genres.join(', ')}` : ''} · ${fmt.plural(album.tracks.length, 'song')}, ${fmt.duration(album.duration)}</p>
         <div class="hero-actions">
-          <${Button} kind="primary" icon="play" onClick=${() => play(0, false)}>Play<//>
-          <${Button} icon="shuffle" onClick=${() => play(0, true)}>Shuffle<//>
+          <${Button} kind="primary" icon="play" onClick=${() => play(null, false)}>Play<//>
+          <${Button} icon="shuffle" onClick=${() => play(null, true)}>Shuffle<//>
           <${Button} icon="queue" onClick=${() => { addToQueue(album.tracks); toast(`Added "${album.album}" to the queue`); }}>Add to queue<//>
           <${Button} icon="cd" onClick=${() => addToBurnList(album.tracks)}>Add to burn list<//>
           <${Button} icon="edit" onClick=${() => openTagEditor(album.tracks.map((t) => t.id))}>Edit tags<//>
@@ -265,8 +266,8 @@ export function ArtistView({ name }) {
         <h1>${artist.name}</h1>
         <p>${fmt.plural(artist.albums.length, 'album')} · ${fmt.plural(artist.tracks, 'song')}</p>
         <div class="hero-actions">
-          <${Button} kind="primary" icon="play" onClick=${() => playMatching({ artist: artist.name }, 0, { source: artist.name })}>Play<//>
-          <${Button} icon="shuffle" onClick=${() => playMatching({ artist: artist.name }, 0, { shuffle: true, source: artist.name })}>Shuffle<//>
+          <${Button} kind="primary" icon="play" onClick=${() => playMatching({ artist: artist.name }, null, { source: artist.name })}>Play<//>
+          <${Button} icon="shuffle" onClick=${() => playMatching({ artist: artist.name }, null, { shuffle: true, source: artist.name })}>Shuffle<//>
           <${Button} icon="list" onClick=${() => go(`/songs?artist=${enc(artist.name)}`)}>All songs<//>
         </div>
       </div>

@@ -162,7 +162,8 @@ def build(conn: sqlite3.Connection, mix_id: str, now: datetime | None = None, of
     ids = _ids(conn, chosen, size, daily_seed(now) if seed is None else seed)
     if not ids:
         return None
-    return {"id": chosen.id, "title": chosen.title, "subtitle": chosen.subtitle, "tracks": tracks_by_ids(conn, ids)}
+    # `ordered`: the songs are in an order of their own (what you keep coming back to, what is new); otherwise they are the day's draw, in no order that means anything
+    return {"id": chosen.id, "title": chosen.title, "subtitle": chosen.subtitle, "ordered": chosen.order is not None, "tracks": tracks_by_ids(conn, ids)}
 
 
 def genre_id(genre: str) -> str:

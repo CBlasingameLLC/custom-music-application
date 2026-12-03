@@ -59,7 +59,7 @@ export function trackMenu(tracks, { playNow, onPatched, onRemove, removeLabel = 
   const allFavorite = tracks.every((t) => t.favorite);
   const label = single ? '' : ` (${tracks.length})`;
   const items = [
-    { label: `Play${label}`, icon: 'play', action: () => (playNow ? playNow() : playQueue(tracks, 0)) },
+    { label: `Play${label}`, icon: 'play', action: () => (playNow ? playNow() : playQueue(tracks)) },
     { label: 'Play next', icon: 'chevron-right', action: () => enqueue(tracks, true) },
     { label: 'Add to queue', icon: 'queue', action: () => enqueue(tracks, false) },
     ...(single ? [{ label: 'Start radio', icon: 'radio', action: () => startRadio(single) }] : []),
@@ -482,7 +482,7 @@ export function TrackTable({
   return html`<div class="ttable" ref=${root}>
     ${selected.size > 1 && html`<div class="selection-bar" role="toolbar" aria-label="Selected songs" style=${{ height: HEADER_HEIGHT + 'px', marginBottom: -HEADER_HEIGHT + 'px' }}>
         <strong>${fmt.plural(selected.size, 'song')} selected</strong>
-        <button class="chip-btn" onClick=${() => playQueue(selectedTracks, 0)}><${Icon} name="play" size=${14} /> Play</button>
+        <button class="chip-btn" onClick=${() => playQueue(selectedTracks)}><${Icon} name="play" size=${14} /> Play</button>
         <button class="chip-btn" onClick=${() => enqueue(selectedTracks, false)}><${Icon} name="queue" size=${14} /> Queue</button>
         <button class="chip-btn" onClick=${() => openAddToPlaylist(selectedTracks)}><${Icon} name="plus" size=${14} /> Playlist</button>
         <button class="chip-btn" onClick=${() => openTagEditor(selectedTracks.map((t) => t.id))}><${Icon} name="edit" size=${14} /> Edit tags</button>

@@ -8,11 +8,12 @@ import { playQueue } from '../player.js';
 import { go, href, library, loadPlaylists, notifyError, toast } from '../state.js';
 import { staticFetch, TrackTable } from '../tracks.js';
 
-/** Queue a mix in its own order (or shuffled). */
-export async function playMix(id, { shuffle = false } = {}) {
+/** Queue a mix from its card. One with an order of its own (what you keep coming back to, what is new) is played in it. One that is only the day's draw has no order that means anything,
+ *  and is played shuffled, so that it does not open with the same song all day. */
+export async function playMix(id) {
   try {
     const mix = await api(`/mixes/${id}`, { params: { tz: viewerOffset() } });
-    await playQueue(mix.tracks, 0, { shuffle, source: `Mix: ${mix.title}` });
+    await playQueue(mix.tracks, null, { shuffle: !mix.ordered, source: `Mix: ${mix.title}` });
   } catch (error) {
     notifyError(error);
   }
@@ -56,7 +57,7 @@ export function MixView({ id }) {
   if (!mix) return html`<${Spinner} />`;
 
   const seconds = mix.tracks.reduce((sum, t) => sum + (t.duration || 0), 0);
-  const play = (index, shuffle = false) => playQueue(mix.tracks, index, { shuffle, source: `Mix: ${mix.title}` });
+  const play = (index, shuffle = false) => playQueue(mix.tracks, index, { shuffle, source: `Mix: ${mix.title}` }); // (the page shows the list: Play plays it as it shows, and `null` is no song in particular)
 
   async function saveAsPlaylist() {
     const name = await promptText({ title: 'Save as playlist', label: 'Name', value: mix.title, confirm: 'Save' });
@@ -81,8 +82,8 @@ export function MixView({ id }) {
         <p>${mix.subtitle}</p>
         <p class="subtle">${fmt.plural(mix.tracks.length, 'song')}, ${fmt.duration(seconds)}</p>
         <div class="hero-actions">
-          <${Button} kind="primary" icon="play" onClick=${() => play(0)}>Play<//>
-          <${Button} icon="shuffle" onClick=${() => play(0, true)}>Shuffle<//>
+          <${Button} kind="primary" icon="play" onClick=${() => play(null)}>Play<//>
+          <${Button} icon="shuffle" onClick=${() => play(null, true)}>Shuffle<//>
           <${Button} icon="plus" onClick=${saveAsPlaylist}>Save as playlist<//>
         </div>
       </div>

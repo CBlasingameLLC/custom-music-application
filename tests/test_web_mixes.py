@@ -20,6 +20,7 @@ def test_a_mix_opens_with_songs_in_play_order_and_an_unknown_one_is_a_clear_404(
     opened = web.client.get("/api/mixes/favorites").json()
 
     assert opened["title"] == "Your favorites" and sorted(t["title"] for t in opened["tracks"]) == ["Drift", "Glacier", "Polar Night"]
+    assert opened["ordered"] is False, "a draw: the page plays it shuffled"
     missing = web.client.get("/api/mixes/no-such-mix")
     assert missing.status_code == 404 and "no such mix" in missing.json()["detail"]
     assert web.client.get("/api/mixes/unheard", params={"size": 2}).json()["tracks"].__len__() == 2
