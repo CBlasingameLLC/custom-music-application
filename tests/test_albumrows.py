@@ -51,6 +51,9 @@ CASES = {
         [fix(kind="names", artist_set=0, named=3, album="LP!")],
         [fix(artist_set=1, album_set=1, disc_set=1, named=1)],
         [fix(artist_set=0)],
+        [fix(artist_set=1, copies=1)],
+        [fix(artist_set=0, album_set=2, copies=3, album="The Wall")],
+        [fix(artist_set=0, copies=0)],
     ],
     "replaced": [[fix()], [fix(sources=[])], [{"sources": None}], [fix(sources=[{"credit": "A", "songs": 1200}])]],
     "rowChanges": [
@@ -141,6 +144,15 @@ def test_what_is_written_is_said_for_each_thing_that_is_written(said: dict) -> N
         "1 song is given the album “Late Registration” from your listening history.",
     ]
     assert written[9] == []
+    assert written[10] == [
+        "The Album artist “Kanye West” is written to 1 song.",
+        "1 song is a copy of another song of this album (the same disc, number and title). It is joined with the album too; Find duplicates can move the extra copy away.",
+    ]
+    assert written[11] == [
+        "The album name “The Wall” is written to 2 songs.",
+        "3 songs are a copy of another song of this album (the same disc, number and title). They are joined with the album too; Find duplicates can move the extra copies away.",
+    ]
+    assert written[12] == []
 
 
 def test_what_is_replaced_is_listed_with_how_many_songs_had_it(said: dict) -> None:

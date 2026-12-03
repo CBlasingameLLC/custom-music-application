@@ -832,6 +832,7 @@ input.mono { font-size: 13.5px; }
 .fix-title { font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
 .fix-says { margin: 0; padding: 10px 14px 4px 32px; font-size: 13.5px; line-height: 1.5; }
 .fix-from { margin: 0; padding: 4px 14px 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.fix-says-one { margin: 0; padding: 10px 14px; font-size: 13.5px; line-height: 1.5; }
 .fix-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .fix-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 4px 14px; padding: 8px 14px; font-size: 13px; }
 .fix-row + .fix-row { border-top: 1px solid var(--border); }

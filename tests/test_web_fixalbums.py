@@ -180,7 +180,7 @@ def test_what_was_left_alone_is_listed_with_the_reason(tmp_path: Path) -> None:
 
     left = web.client.get(f"{URL}/left/{job_id}").json()
 
-    assert left == {"total": 1, "items": [{"album": "Hits", "songs": 4, "why": "two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice"}]}
+    assert left == {"total": 1, "items": [{"album": "Hits", "songs": 4, "why": "two of the songs have the same disc and track number and are not the same song, so this may be two albums with one name"}]}
     assert web.client.get(f"{URL}/fixes/{job_id}").json() == {"total": 0, "items": []}
 
 

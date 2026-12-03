@@ -21,7 +21,7 @@ PLAYER = "import('/static/js/player.js')"
 ROUTES = [
     "/", "/songs", "/albums", "/artists", "/playlists", "/favorites", "/recent", "/radio", "/podcasts", "/discover", "/stats",
     "/history", "/history/import", "/tools", "/tools/add-music", "/tools/enrich", "/tools/names", "/tools/albums", "/tools/organize", "/tools/convert", "/tools/duplicates",
-    "/tools/missing", "/discs", "/devices", "/settings", "/mixes", "/search/Aurora", "/now",
+    "/tools/missing", "/tools/unplayable", "/discs", "/devices", "/settings", "/mixes", "/search/Aurora", "/now",
 ]
 
 # What sticks out of the page's width: the page itself, or something in it that nothing above it clips (a shelf of cards that is

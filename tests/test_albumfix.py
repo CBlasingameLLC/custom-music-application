@@ -374,7 +374,69 @@ def test_two_songs_with_one_disc_and_track_number_mean_more_than_one_album_so_no
     assert report.fixes == []
     assert len(report.left) == 1
     assert report.left[0].album == "Hits" and report.left[0].songs == 4
-    assert report.left[0].why == "two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice"
+    assert report.left[0].why == "two of the songs have the same disc and track number and are not the same song, so this may be two albums with one name"
+
+
+def test_the_same_song_twice_is_a_copy_and_not_a_clash_so_the_album_is_joined_with_its_copies() -> None:
+    songs = [song("A", "Hits", title=f"Tune {n}", track=n) for n in (1, 2, 3)] + [song("A feat. B", "Hits", title="Tune 2", track=2), song("A", "Hits", title="TUNE 3!", track=3)]
+
+    report = analyze(songs)
+
+    assert report.left == [] and len(report.fixes) == 1
+    fix = report.fixes[0]
+    assert (fix.album, fix.artist, fix.songs, fix.changed, fix.copies) == ("Hits", "A", 5, 1, 2), "the album is joined, and two songs are told to be copies"
+    assert fix.to_dict()["copies"] == 2
+
+
+def test_two_different_songs_with_one_number_are_still_a_clash_though_a_copy_is_there_too() -> None:
+    songs = [song("A", "Hits", title="One", track=1), song("A feat. B", "Hits", title="Other", track=1), song("A", "Hits", title="One", track=1), song("A", "Hits", title="Two", track=2)]
+
+    report = analyze(songs)
+
+    assert report.fixes == [] and len(report.left) == 1 and "are not the same song" in report.left[0].why
+
+
+def test_three_different_songs_with_one_number_are_a_clash_too() -> None:
+    songs = [song("A", "Hits", title=title, track=1) for title in ("One", "Other", "Another")] + [song("A feat. B", "Hits", title="Two", track=2)]
+
+    report = analyze(songs)
+
+    assert report.fixes == [] and len(report.left) == 1 and "are not the same song" in report.left[0].why
+
+
+def test_the_copies_of_an_album_are_told_only_by_a_fix_that_joins_it() -> None:
+    owned = [song("A", "Hits", title=f"Tune {n}", track=n, album_artist="A") for n in (1, 2, 3)] + [song("A", "Hits", title="Tune 2", track=2, album_artist="A")]
+    weak = song("A", "Single", title="Single")
+
+    report = analyze(owned + [weak], {weak.id: Name("Hits", 3)})
+
+    assert [(fix.kind, fix.copies) for fix in report.fixes] == [("names", 0)], "the fix names a song; it does not join the copies, so it does not tell them"
+
+
+def test_two_songs_that_have_no_title_and_one_number_may_be_one_song_or_two_and_clash() -> None:
+    songs = [song("A", "Hits", title="", track=1), song("A feat. B", "Hits", title="", track=1), song("A", "Hits", title="Two", track=2)]
+
+    report = analyze(songs)
+
+    assert report.fixes == [] and len(report.left) == 1
+
+
+def test_a_copy_on_another_disc_or_with_another_number_is_no_copy() -> None:
+    songs = [song("A", "Hits", title="Tune", track=1, disc=1), song("A feat. B", "Hits", title="Tune", track=1, disc=2), song("A", "Hits", title="Tune", track=2, disc=1)]
+
+    report = analyze(songs)
+
+    assert len(report.fixes) == 1 and report.fixes[0].copies == 0
+
+
+def test_an_album_that_was_downloaded_twice_into_two_folders_is_one_album_with_a_copy_of_each_song() -> None:
+    first = [song("A", "Hits", title=f"Tune {n}", track=n, folder="/music/Hits") for n in (1, 2, 3)]
+    second = [song("A feat. B", "Hits", title=f"Tune {n}", track=n, folder="/music/Hits (1)") for n in (1, 2, 3)]
+
+    report = analyze(first + second)
+
+    assert report.left == [] and len(report.fixes) == 1
+    assert (report.fixes[0].changed, report.fixes[0].copies) == (3, 3)
 
 
 def test_the_same_numbers_on_different_discs_are_not_a_clash() -> None:
@@ -723,7 +785,7 @@ def test_a_fix_and_what_is_left_are_told_as_plain_dictionaries() -> None:
 
     assert told == {
         "id": 0, "album": "Hits", "artist": "A", "kind": "join", "songs": 4, "changed": 1, "artist_set": 1, "album_set": 0, "disc_set": 0, "named": 0, "folders": ["one"],
-        "rows": report.fixes[0].rows, "sources": [{"credit": "A feat. B", "songs": 1}],
+        "rows": report.fixes[0].rows, "sources": [{"credit": "A feat. B", "songs": 1}], "copies": 0,
     }
     assert albumfix.Left("Hits", 2, "why").to_dict() == {"album": "Hits", "songs": 2, "why": "why"}
     assert isinstance(report.fixes[0], Fix)
@@ -781,8 +843,8 @@ def test_a_folder_that_has_no_artist_in_common_and_is_too_small_says_so_when_oth
 
     assert report.fixes == []
     assert sorted((left.songs, left.why.split(",")[0]) for left in report.left) == [
-        (2, "fewer than 3 songs of this folder have this name and no artist is on enough of them"), (3, "two of the songs have the same disc and track number"),
-        (3, "two of the songs have the same disc and track number"),
+        (2, "fewer than 3 songs of this folder have this name and no artist is on enough of them"), (3, "two of the songs have the same disc and track number and are not the same song"),
+        (3, "two of the songs have the same disc and track number and are not the same song"),
     ]
 
 

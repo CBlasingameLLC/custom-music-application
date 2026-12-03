@@ -39,6 +39,7 @@ export function written(fix) {
   if (fix.album_set) lines.push(`The album name ${quoted(fix.album)} is written to ${plural(fix.album_set, 'song')}.`);
   if (fix.disc_set) lines.push(`The disc number is written to ${plural(fix.disc_set, 'song')}.`);
   if (fix.named) lines.push(`${plural(fix.named, 'song')} ${fix.named === 1 ? 'is' : 'are'} given the album ${quoted(fix.album)} from your listening history.`);
+  if (fix.copies) lines.push(`${plural(fix.copies, 'song')} ${fix.copies === 1 ? 'is' : 'are'} a copy of another song of this album (the same disc, number and title). ${fix.copies === 1 ? 'It is' : 'They are'} joined with the album too; Find duplicates can move the extra ${fix.copies === 1 ? 'copy' : 'copies'} away.`);
   return lines;
 }
 

@@ -251,7 +251,7 @@ def test_what_was_left_alone_is_listed_with_the_reason(page, live) -> None:
     left = page.locator(".fix-left")
     expect(left.locator("summary")).to_have_text("Left alone (1)")
     left.locator("summary").click()
-    expect(left.locator("li")).to_have_text("Hits 4 songs: two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice.")
+    expect(left.locator("li")).to_have_text("Hits 4 songs: two of the songs have the same disc and track number and are not the same song, so this may be two albums with one name.")
 
 
 def test_a_long_list_is_shown_a_page_at_a_time(page, live) -> None:
