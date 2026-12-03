@@ -773,7 +773,7 @@ def test_the_report_tells_its_figures_and_the_kinds() -> None:
 
     assert summary == {
         "songs": 4, "albums_before": 2, "albums_after": 1, "one_song_before": 1, "one_song_after": 0, "unwritable": 0, "fixes": 1, "edited_songs": 1, "named_songs": 0,
-        "left": 0, "kinds": {"join": 1, "compilation": 0, "names": 0},
+        "left": 0, "kinds": {"artists": 0, "join": 1, "compilation": 0, "names": 0},
     }
 
 

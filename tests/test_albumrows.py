@@ -35,10 +35,10 @@ def fix(**changes) -> dict:
 
 
 CASES = {
-    "kindTitle": [["join"], ["compilation"], ["names"], ["other"]],
-    "kindHelp": [["join"], ["compilation"], ["names"], ["other"]],
-    "startsTicked": [["join"], ["compilation"], ["names"]],
-    "by": [[fix()], [fix(kind="compilation", artist="Various Artists")], [fix(kind="compilation", artist="")], [fix(kind="names", artist="")], [fix(kind="names", artist="Dead Kennedys")]],
+    "kindTitle": [["join"], ["compilation"], ["names"], ["other"], ["artists"]],
+    "kindHelp": [["join"], ["compilation"], ["names"], ["other"], ["artists"]],
+    "startsTicked": [["join"], ["compilation"], ["names"], ["artists"]],
+    "by": [[fix()], [fix(kind="compilation", artist="Various Artists")], [fix(kind="compilation", artist="")], [fix(kind="names", artist="")], [fix(kind="names", artist="Dead Kennedys")], [fix(kind="artists", artist="Metallica")]],
     "howMany": [[fix()], [fix(songs=4, changed=4)], [fix(songs=1, changed=1)], [fix(songs=1200, changed=1000)]],
     "written": [
         [fix()],
@@ -54,6 +54,8 @@ CASES = {
         [fix(artist_set=1, copies=1)],
         [fix(artist_set=0, album_set=2, copies=3, album="The Wall")],
         [fix(artist_set=0, copies=0)],
+        [fix(kind="artists", album="Metallica", artist="Metallica", artist_set=1)],
+        [fix(kind="artists", album="Metallica", artist="Metallica", artist_set=3)],
     ],
     "replaced": [[fix()], [fix(sources=[])], [{"sources": None}], [fix(sources=[{"credit": "A", "songs": 1200}])]],
     "rowChanges": [
@@ -62,6 +64,7 @@ CASES = {
         [{"artist_from": "", "artist_to": "Various Artists", "album_from": "", "album_to": "Now 54", "disc_to": 0}],
         [{"artist_from": "A", "artist_to": "A", "album_from": "Same", "album_to": "Same", "disc_to": 0}],
         [{"artist_from": "A", "artist_to": "A", "album_from": "Same", "album_to": "Same", "disc_to": 1}],
+        [{"artist_from": "Metallica🤘", "artist_to": "Metallica", "album_from": "Ride the Lightning", "album_to": "Ride the Lightning", "disc_to": 0}],
     ],
     "rowNotes": [
         [{"plays": 0, "also": []}],
@@ -78,13 +81,17 @@ CASES = {
         [{"fixes": 0, "left": 0}],
         [{"fixes": 0, "left": 1}],
         [{"fixes": 0, "left": 5}],
+        [{"fixes": 3, "edited_songs": 5, "albums_before": 10, "albums_after": 8, "one_song_before": 6, "one_song_after": 4, "left": 0, "kinds": {"artists": 1, "join": 2}}],
+        [{"fixes": 2, "edited_songs": 4, "albums_before": 10, "albums_after": 8, "one_song_before": 6, "one_song_after": 4, "left": 0, "kinds": {"artists": 2, "join": 0}}],
+        [{"fixes": 1, "edited_songs": 1, "albums_before": 2, "albums_after": 1, "one_song_before": 2, "one_song_after": 1, "left": 0, "kinds": {"artists": 1}}],
+        [{"fixes": 2, "edited_songs": 3, "albums_before": 5, "albums_after": 4, "one_song_before": 3, "one_song_after": 2, "left": 0, "kinds": {"artists": 0, "join": 2}}],
     ],
     "historyLine": [[None], [{"plays": 0, "with_album": 0}], [{"plays": 5, "with_album": 0}], [{"plays": 78278, "with_album": 78000}], [{"plays": 1, "with_album": 1}]],
     "unwritableLine": [[1], [2], [1500]],
     "leftLine": [[{"album": "Hits", "songs": 4, "why": "two of the songs have the same disc and track number"}], [{"album": "Hits", "songs": 1, "why": "x"}]],
     "staleLine": [[{"stale": 1}], [{"stale": 3}], [{"stale": 0}], [{}], [None]],
-    "chosenLine": [[0], [1], [4], [1200]],
-    "confirmText": [[1, 1], [4, 11], [1200, 3400]],
+    "chosenLine": [[0], [1], [4], [1200], [0, 1], [3, 1], [0, 2], [2, 0]],
+    "confirmText": [[1, 1], [4, 11], [1200, 3400], [0, 2, 1], [3, 5, 2], [2, 4, 0]],
     "batchLine": [
         [{"tracks": 11, "fields": ["album", "albumartist", "discnumber"]}],
         [{"tracks": 1, "fields": ["albumartist"]}],
@@ -108,21 +115,22 @@ def said(tmp_path_factory: pytest.TempPathFactory) -> dict:
 
 
 def test_the_kinds_are_in_the_order_they_are_listed_and_have_a_title_and_a_help_each(said: dict) -> None:
-    assert said["kinds"] == ["join", "compilation", "names"]
-    assert said["titles"] == {"join": "Albums in pieces", "compilation": "Compilations", "names": "Named from your listening history"}
-    assert said["kindTitle"] == ["Albums in pieces", "Compilations", "Named from your listening history", "other"]
+    assert said["kinds"] == ["artists", "join", "compilation", "names"]
+    assert said["titles"] == {"artists": "Artists written two ways", "join": "Albums in pieces", "compilation": "Compilations", "names": "Named from your listening history"}
+    assert said["kindTitle"] == ["Albums in pieces", "Compilations", "Named from your listening history", "other", "Artists written two ways"]
     assert said["kindHelp"][0].startswith("The songs of one album are filed under different artists")
     assert said["kindHelp"][1].startswith("Songs of one folder that share an album name and have no artist in common. “Various Artists” is written")
     assert said["kindHelp"][2].endswith("These are suggestions, so they start unticked.")
     assert said["kindHelp"][3] == ""
+    assert said["kindHelp"][4].startswith("One artist is written two ways in your files") and said["kindHelp"][4].endswith("The spelling most of the songs use is written to the others.")
 
 
 def test_what_the_history_suggests_starts_unticked_and_the_rest_ticked(said: dict) -> None:
-    assert said["startsTicked"] == [True, True, False]
+    assert said["startsTicked"] == [True, True, False, True]
 
 
 def test_an_album_is_by_its_album_artist_or_various_artists_or_nobody(said: dict) -> None:
-    assert said["by"] == ["Kanye West", "Various Artists", "Various Artists", "", "Dead Kennedys"]
+    assert said["by"] == ["Kanye West", "Various Artists", "Various Artists", "", "Dead Kennedys", ""]
 
 
 def test_how_many_of_the_songs_are_written_to(said: dict) -> None:
@@ -153,6 +161,8 @@ def test_what_is_written_is_said_for_each_thing_that_is_written(said: dict) -> N
         "3 songs are a copy of another song of this album (the same disc, number and title). They are joined with the album too; Find duplicates can move the extra copies away.",
     ]
     assert written[12] == []
+    assert written[13] == ["The artist is written as “Metallica” in 1 song."]
+    assert written[14] == ["The artist is written as “Metallica” in 3 songs."]
 
 
 def test_what_is_replaced_is_listed_with_how_many_songs_had_it(said: dict) -> None:
@@ -166,6 +176,7 @@ def test_what_a_song_is_given_is_listed_as_changes_side_by_side_and_what_it_keep
     assert changes[2] == [{"label": "Filed under", "from": "(no artist)", "to": "Various Artists"}, {"label": "Album", "from": "(no album)", "to": "Now 54"}]
     assert changes[3] == []
     assert changes[4] == [{"label": "Disc", "from": "", "to": "1"}]
+    assert changes[5] == [{"label": "Filed under", "from": "Metallica🤘", "to": "Metallica"}]
 
 
 def test_what_the_history_says_of_a_song_it_names(said: dict) -> None:
@@ -190,6 +201,10 @@ def test_a_look_says_what_would_be_written_and_what_the_albums_become(said: dict
     assert look[3] == "Every album in your library is already one album."
     assert look[4] == "Nothing could be fixed safely. 1 album is left alone, with the reason for each below."
     assert look[5] == "Nothing could be fixed safely. 5 albums are left alone, with the reason for each below."
+    assert look[6] == "5 songs would be written to, in 2 albums and 1 artist. That makes 10 albums into 8, and the albums with one song from 6 to 4."
+    assert look[7] == "4 songs would be written to, in 2 artists. That makes 10 albums into 8, and the albums with one song from 6 to 4."
+    assert look[8] == "1 song would be written to, in 1 artist. That makes 2 albums into 1, and the albums with one song from 2 to 1."
+    assert look[9] == "3 songs would be written to, in 2 albums. That makes 5 albums into 4, and the albums with one song from 3 to 2."
 
 
 def test_the_page_says_whether_the_history_can_name_songs(said: dict) -> None:
@@ -221,19 +236,22 @@ def test_albums_that_changed_since_the_look_are_told(said: dict) -> None:
 
 
 def test_the_choice_is_told_in_albums_and_songs(said: dict) -> None:
-    assert said["chosenLine"] == ["No album is ticked", "1 album ticked", "4 albums ticked", "1,200 albums ticked"]
+    assert said["chosenLine"] == ["No album is ticked", "1 album ticked", "4 albums ticked", "1,200 albums ticked", "1 artist ticked", "3 albums and 1 artist ticked", "2 artists ticked", "2 albums ticked"]
 
 
 def test_the_question_before_writing_says_what_is_written_and_where_it_can_be_undone(said: dict) -> None:
-    one, some, many = said["confirmText"]
+    one, some, many, only_artists, both, none_of_them = said["confirmText"]
     assert one == {
         "title": "Write to 1 song?",
-        "message": "The Album artist, the album name and the disc number shown for 1 album are written into the files themselves, so every other program sees them too. "
+        "message": "The artist, the Album artist, the album name and the disc number shown for 1 album are written into the files themselves, so every other program sees them too. "
                    "You can undo this from the “Updated tags” message, or from Recent changes on this page.",
         "confirm": "Write to 1 song",
     }
     assert some["title"] == "Write to 11 songs?" and "shown for 4 albums are written" in some["message"] and some["confirm"] == "Write to 11 songs"
     assert many["title"] == "Write to 3,400 songs?" and "shown for 1,200 albums are written" in many["message"]
+    assert "shown for 1 artist are written" in only_artists["message"] and only_artists["title"] == "Write to 2 songs?"
+    assert "shown for 3 albums and 2 artists are written" in both["message"] and both["confirm"] == "Write to 5 songs"
+    assert "shown for 2 albums are written" in none_of_them["message"]
 
 
 def test_a_recent_change_is_told_by_its_songs_and_the_names_of_its_tags(said: dict) -> None:

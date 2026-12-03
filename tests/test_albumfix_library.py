@@ -184,8 +184,9 @@ def file_name(number: int, title: str) -> str:
 def build_library(root: Path) -> dict[str, Path]:
     found: dict[str, Path] = {}
     here = root / "Kanye West" / "Late Registration"
-    for number, (title, artist) in enumerate([("Wake Up Mr. West", "Kanye West"), ("Heard 'Em Say", "Kanye West feat. Adam Levine"), ("Touch the Sky", "Kanye West feat. Lupe Fiasco"),
-                                               ("Gold Digger", "Kanye West feat. Jamie Foxx")], start=1):
+    # (guests after a comma: the library files "Kanye West feat. Adam Levine" under Kanye West as it reads the file, so only a comma is left to join)
+    for number, (title, artist) in enumerate([("Wake Up Mr. West", "Kanye West"), ("Heard 'Em Say", "Kanye West, Adam Levine"), ("Touch the Sky", "Kanye West, Lupe Fiasco"),
+                                               ("Gold Digger", "Kanye West, Jamie Foxx")], start=1):
         found[title] = make_track(here, file_name(number, title), title=title, artist=artist, album="Late Registration", tracknumber=number)
     wall = root / "Pink Floyd" / "The Wall"
     for disc, titles in ((1, ["In the Flesh?", "The Thin Ice"]), (2, ["Hey You", "Comfortably Numb"])):
@@ -264,7 +265,7 @@ def test_the_fixes_are_written_into_the_files_and_the_library_has_the_albums_it_
     assert result.errors == [] and result.edited == report.edited_songs == len(plan) == 11
     assert after == (report.albums_after, report.one_song_after)
     assert tags(files["Heard 'Em Say"])["albumartist"] == "Kanye West"
-    assert tags(files["Gold Digger"])["albumartist"] == "Kanye West" and tags(files["Gold Digger"])["artist"] == "Kanye West feat. Jamie Foxx"
+    assert tags(files["Gold Digger"])["albumartist"] == "Kanye West" and tags(files["Gold Digger"])["artist"] == "Kanye West, Jamie Foxx"
     assert "albumartist" not in tags(files["Wake Up Mr. West"])  # (it already named the artist: it is not written to)
     assert {key: tags(files["Hey You"])[key] for key in ("album", "discnumber")} == {"album": "The Wall", "discnumber": "2"}
     assert {key: tags(files["The Thin Ice"])[key] for key in ("album", "discnumber")} == {"album": "The Wall", "discnumber": "1"}

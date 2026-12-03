@@ -144,10 +144,11 @@ function Look({ info, busy, refresh }) {
   const ofKind = (one) => !kind || one.kind === kind;
   const chosen = index.filter((one) => ticked.has(one.id));
   const songs = chosen.reduce((n, one) => n + one.changed, 0);
+  const artists = chosen.filter((one) => one.kind === 'artists').length;
   const tick = (ids, on) => setTicked((prev) => { const next = new Set(prev); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); return next; });
 
   async function write() {
-    const ok = await confirmDialog(confirmText(chosen.length, songs));
+    const ok = await confirmDialog(confirmText(chosen.length - artists, songs, artists));
     if (!ok) return;
     try {
       const { job } = await api('/tools/albums/apply', { method: 'POST', body: { job_id: scan.jobId, ids: chosen.map((one) => one.id) } });
@@ -178,7 +179,7 @@ function Look({ info, busy, refresh }) {
         <${Button} small disabled=${busy} onClick=${() => tick(index.filter(ofKind).map((one) => one.id), false)}>Untick all${kind ? ' of this kind' : ''}<//>
       </div>
       <div class="enrich-bar fix-bar">
-        <span class="fix-chosen">${chosenLine(chosen.length)}</span>
+        <span class="fix-chosen">${chosenLine(chosen.length - artists, artists)}</span>
         <span class="spacer"></span>
         <${Button} kind="primary" icon="check" disabled=${busy || !chosen.length} onClick=${write}>Write to ${fmt.plural(songs, 'song')}<//>
       </div>

@@ -20,12 +20,28 @@ logger = logging.getLogger("musictoolkit")
 router = APIRouter(prefix="/api")
 
 
-def submit_scan(ctx: AppContext, roots: list[str], title: str = "Scanning library") -> Job:
+def _read_again(db_path: Path) -> bool:
+    """Is every file to be read again by the next scan (the library was read another way, see scanner.TAGS_RULES)?"""
+    conn = connect(db_path)
+    try:
+        row = conn.execute("SELECT value FROM kv WHERE key = ?", (scanner.TAGS_RULES_KEY,)).fetchone()
+    finally:
+        conn.close()
+    return row is None or str(row["value"]) != str(scanner.TAGS_RULES)
+
+
+def submit_scan(ctx: AppContext, roots: list[str], title: str = "Scanning library", reread: bool = False) -> Job:
     """Queue a scan of the given folders. Folders that are not there (an unplugged
-    drive) are skipped, not treated as 'everything was deleted'."""
+    drive) are skipped, not treated as 'everything was deleted'.
+
+    `reread` reads every file's tags again (see scanner.scan_library); so does the first scan after an update that changed how tags are read."""
     for job in ctx.jobs.active():
         if job.kind == "scan":
             return job  # one scan at a time is plenty; hand back the running one
+    configured = list(ctx.config.library.roots)
+    again = reread or _read_again(ctx.db_path)
+    if again and title in ("Scanning library", "Refreshing library"):
+        title = "Reading the tags of every song again"
 
     def run(handle: JobHandle) -> dict[str, Any]:
         totals = scanner.ScanResult()
@@ -44,7 +60,7 @@ def submit_scan(ctx: AppContext, roots: list[str], title: str = "Scanning librar
                     handle.check()
 
                 try:
-                    result = scanner.scan_library(conn, Path(root), on_progress=progress)
+                    result = scanner.scan_library(conn, Path(root), on_progress=progress, reread=again)
                 except scanner.LibraryUnavailable as error:
                     offline.append(root)
                     handle.log(f"Skipped {root}: {error}")
@@ -52,6 +68,11 @@ def submit_scan(ctx: AppContext, roots: list[str], title: str = "Scanning librar
                 for key, value in asdict(result).items():
                     setattr(totals, key, getattr(totals, key) + value)
                 handle.log(f"{root}: {result}")
+            if again and not offline and set(configured) <= set(roots):  # (every folder of the library was read this way: the next scan can leave the files that did not change alone)
+                conn.execute(
+                    "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (scanner.TAGS_RULES_KEY, str(scanner.TAGS_RULES))
+                )
+                conn.commit()
             try:  # songs came or went: the albums that have a tracklist kept are put in its order again (no network)
                 changed = tracklistcache.rearrange(conn)
                 conn.commit()

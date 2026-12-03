@@ -29,7 +29,7 @@ def mess(live) -> dict[str, Path]:
     """Added to the test library: an album whose guests split it, discs that are in the name, a compilation, and a single that has lost its album (the history knows it)."""
     root, found = live.library, {}
     for number, (title, artist) in enumerate(
-        [("Wake Up Mr. West", "Kanye West"), ("Heard 'Em Say", "Kanye West feat. Adam Levine"), ("Touch the Sky", "Kanye West feat. Lupe Fiasco"), ("Gold Digger", "Kanye West feat. Jamie Foxx")], start=1
+        [("Wake Up Mr. West", "Kanye West"), ("Heard 'Em Say", "Kanye West, Adam Levine"), ("Touch the Sky", "Kanye West, Lupe Fiasco"), ("Gold Digger", "Kanye West, Jamie Foxx")], start=1
     ):
         found[title] = make_track(root / "Kanye West" / "Late Registration", f"{number:02d} - {title}.mp3", title=title, artist=artist, album="Late Registration", tracknumber=number)
     for disc, titles in ((1, ["In the Flesh?", "The Thin Ice"]), (2, ["Hey You", "Comfortably Numb"])):
@@ -130,11 +130,11 @@ def test_a_look_shows_each_album_with_what_will_be_written_and_the_history_s_sug
     late = card(page, "Late Registration")
     expect(late.locator(".fix-title")).to_contain_text("Kanye West")
     expect(late.locator(".fix-says")).to_have_text("The Album artist “Kanye West” is written to 3 songs.")
-    expect(late.locator(".fix-from")).to_contain_text("Kanye West feat. Adam Levine (1)")
+    expect(late.locator(".fix-from")).to_contain_text("Kanye West, Adam Levine (1)")
     expect(late.locator(".fix-row")).to_have_count(3)
     expect(late.locator(".fix-row").first).to_contain_text("Heard 'Em Say")
     expect(late.locator(".fix-row").first.locator(".fix-change")).to_contain_text("Filed under")
-    expect(late.locator(".fix-row").first.locator(".fix-change s")).to_have_text("Kanye West feat. Adam Levine")
+    expect(late.locator(".fix-row").first.locator(".fix-change s")).to_have_text("Kanye West, Adam Levine")
     expect(late.locator(".fix-row").first.locator(".fix-change b")).to_have_text("Kanye West")
     expect(late.get_by_text("3 of 4 songs written to")).to_be_visible()
     wall = card(page, "The Wall")
@@ -241,7 +241,7 @@ def test_a_look_that_finds_nothing_says_every_album_is_whole(page, live) -> None
 
 
 def test_what_was_left_alone_is_listed_with_the_reason(page, live) -> None:
-    for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+    for number, artist in enumerate(["A", "A, B", "A", "A, C"], start=1):
         make_track(live.library / "Hits", f"{number}.mp3", title=f"Hit {number}", artist=artist, album="Hits", tracknumber=1 if number != 2 else 2)
     add_library(page, live)
     open_page(page)
@@ -256,8 +256,8 @@ def test_what_was_left_alone_is_listed_with_the_reason(page, live) -> None:
 
 def test_a_long_list_is_shown_a_page_at_a_time(page, live) -> None:
     for album in range(22):
-        for number, artist in enumerate(["Artist", "Artist feat. G"], start=1):
-            make_track(live.library / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=f"{artist} {album}" if number == 1 else f"Artist {album} feat. G", album=f"Album {album:02d}", tracknumber=number)
+        for number, artist in enumerate(["Artist", "Artist, G"], start=1):
+            make_track(live.library / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=f"{artist} {album}" if number == 1 else f"Artist {album}, G", album=f"Album {album:02d}", tracknumber=number)
     add_library(page, live)
     open_page(page)
     look(page)
@@ -365,8 +365,8 @@ def test_a_kind_of_a_look_that_has_been_replaced_is_not_an_error_when_the_server
 
 def twenty_two_albums(page, live) -> None:
     for album in range(22):
-        for number, artist in enumerate(["Artist", "Artist feat. G"], start=1):
-            make_track(live.library / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=f"{artist} {album}" if number == 1 else f"Artist {album} feat. G", album=f"Album {album:02d}", tracknumber=number)
+        for number, artist in enumerate(["Artist", "Artist, G"], start=1):
+            make_track(live.library / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=f"{artist} {album}" if number == 1 else f"Artist {album}, G", album=f"Album {album:02d}", tracknumber=number)
     add_library(page, live)
     open_page(page)
     look(page)
@@ -415,7 +415,7 @@ def test_more_albums_of_a_look_that_has_been_replaced_are_not_an_error_when_the_
 def with_hits(page, live) -> None:
     """The mess, and an album that is left alone with a reason."""
     mess(live)
-    for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+    for number, artist in enumerate(["A", "A, B", "A", "A, C"], start=1):
         make_track(live.library / "Hits", f"{number}.mp3", title=f"Hit {number}", artist=artist, album="Hits", tracknumber=1 if number != 2 else 2)
     add_library(page, live)
     with live.ctx.db() as conn:
@@ -679,7 +679,7 @@ def test_every_state_of_the_page_passes_axe_in_both_themes(page, live, state: st
         add_library(page, live)
     else:
         if state == "left":
-            for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+            for number, artist in enumerate(["A", "A, B", "A", "A, C"], start=1):
                 make_track(live.library / "Hits", f"{number}.mp3", title=f"Hit {number}", artist=artist, album="Hits", tracknumber=1 if number != 2 else 2)
         with_mess(page, live)
     page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
@@ -695,3 +695,84 @@ def test_every_state_of_the_page_passes_axe_in_both_themes(page, live, state: st
     settled(page)
 
     assert violations(page) == []
+
+
+# ============================================================================================================================== an artist written two ways
+
+
+def with_two_metallicas(page, live) -> dict[str, Path]:
+    """The test library, and an album of Metallica in which one song has the artist written with a mark after it: two artists, two profiles."""
+    files = {}
+    for number, (title, artist) in enumerate(
+        [("Fade to Black", "Metallica"), ("Creeping Death", "Metallica"), ("Ride the Lightning", "Metallica\U0001f918"), ("The Call of Ktulu", "Metallica")], start=1
+    ):
+        files[title] = make_track(live.library / "Metallica" / "Ride the Lightning", f"{number:02d} - {title}.mp3", title=title, artist=artist, album="Ride the Lightning", tracknumber=number)
+    add_library(page, live)
+    return files
+
+
+def metallicas(page) -> list[str]:
+    return [one["name"] for one in api(page, "/artists?q=Metallica")["items"]]
+
+
+def test_an_artist_written_two_ways_is_a_kind_of_its_own_that_starts_ticked(page, live) -> None:
+    with_two_metallicas(page, live)
+    assert metallicas(page) == ["Metallica", "Metallica\U0001f918"]
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".fix-look")).to_have_text("1 song would be written to, in 1 artist. That makes 6 albums into 5, and the albums with one song from 2 to 1.")
+    expect(cards(page)).to_have_count(1)
+    one = card(page, "Metallica")
+    expect(one.locator(".fix-title")).to_have_text("Metallica")  # (an artist's card has no "by")
+    expect(one.locator(".chip")).to_have_text("Artists written two ways")
+    expect(one.locator(".fix-says")).to_have_text("The artist is written as “Metallica” in 1 song.")
+    expect(one.locator(".fix-from")).to_contain_text("Metallica\U0001f918 (1)")
+    expect(one.locator(".fix-row")).to_have_count(1)
+    expect(one.locator(".fix-row .fix-change s")).to_have_text("Metallica\U0001f918")
+    expect(one.locator(".fix-row .fix-change b")).to_have_text("Metallica")
+    expect(one.locator("input[type=checkbox]")).to_be_checked()
+    expect(page.locator(".fix-chosen")).to_have_text("1 artist ticked")
+    expect(page.get_by_role("button", name="Write to 1 song")).to_be_enabled()
+    expect(page.locator(".chip-row[aria-label='Which albums'] button")).to_have_text(["All 1", "Artists written two ways 1"])
+
+
+def test_writing_the_artist_leaves_one_profile_and_the_file_says_it_and_one_undo_puts_it_back(page, live) -> None:
+    files = with_two_metallicas(page, live)
+    open_page(page)
+    look(page)
+
+    page.get_by_role("button", name="Write to 1 song").click()
+    expect(page.locator(".modal")).to_contain_text("shown for 1 artist are written into the files themselves")
+    page.locator(".modal").get_by_role("button", name="Write to 1 song").click()
+
+    expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")
+    assert metallicas(page) == ["Metallica"]
+    assert tags_of(files["Ride the Lightning"])["artist"] == "Metallica" and "albumartist" not in tags_of(files["Ride the Lightning"])
+    page.locator(".batch-row").first.get_by_role("button", name="Undo").click()
+    expect(page.locator(".fix-look")).to_contain_text("1 song would be written to, in 1 artist")
+    assert metallicas(page) == ["Metallica", "Metallica\U0001f918"] and tags_of(files["Ride the Lightning"])["artist"] == "Metallica\U0001f918"
+
+
+def test_the_card_of_an_artist_can_be_unticked_and_then_nothing_is_written(page, live) -> None:
+    with_two_metallicas(page, live)
+    open_page(page)
+    look(page)
+
+    card(page, "Metallica").locator("input[type=checkbox]").uncheck()
+
+    expect(page.locator(".fix-chosen")).to_have_text("No album is ticked")
+    expect(page.get_by_role("button", name="Write to 0 songs")).to_be_disabled()
+
+
+def test_a_song_with_guests_is_in_the_artists_albums_as_the_file_is_read_and_there_is_nothing_to_write(page, live) -> None:
+    make_track(live.library / "Kanye West" / "Late Registration", "01 - Gold Digger.mp3", title="Gold Digger", artist="Kanye West feat. Jamie Foxx", album="Late Registration", tracknumber=1)
+    make_track(live.library / "Kanye West" / "Late Registration", "02 - Touch the Sky.mp3", title="Touch the Sky", artist="Kanye West", album="Late Registration", tracknumber=2)
+    add_library(page, live)
+
+    assert [one["name"] for one in api(page, "/artists?q=Kanye")["items"]] == ["Kanye West"]
+    open_page(page)
+    look(page)
+
+    expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")

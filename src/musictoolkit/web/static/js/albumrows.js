@@ -5,9 +5,10 @@ const group = (n) => String(Number(n) || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ','
 const plural = (n, one, many = `${one}s`) => `${group(n)} ${Number(n) === 1 ? one : many}`;
 const quoted = (name) => `“${name}”`;
 
-export const KINDS = ['join', 'compilation', 'names'];
-export const KIND_TITLES = { join: 'Albums in pieces', compilation: 'Compilations', names: 'Named from your listening history' };
+export const KINDS = ['artists', 'join', 'compilation', 'names'];
+export const KIND_TITLES = { artists: 'Artists written two ways', join: 'Albums in pieces', compilation: 'Compilations', names: 'Named from your listening history' };
 const KIND_HELP = {
+  artists: 'One artist is written two ways in your files (“Metallica” and “Metallica” with a mark after it, “METALLICA”, “Beyonce” and “Beyoncé”), so your library has two artists, with a profile each. The spelling most of the songs use is written to the others.',
   join: 'The songs of one album are filed under different artists, or under different spellings of its name. The Album artist and the name are written so that your library has them as one album.',
   compilation: 'Songs of one folder that share an album name and have no artist in common. “Various Artists” is written as their Album artist, so that they are one album.',
   names: 'These songs have no album of their own: it is empty, or it only repeats the name of the song. Your listening history says which album you played them on. These are suggestions, so they start unticked.',
@@ -21,7 +22,7 @@ export const kindHelp = (kind) => KIND_HELP[kind] || '';
 export const startsTicked = (kind) => kind !== 'names';
 
 /** Who an album is by, as its card says it: the Album artist that is written, "Various Artists" for a compilation, nothing when only an album is written. */
-export const by = (fix) => (fix.kind === 'compilation' ? 'Various Artists' : fix.artist || '');
+export const by = (fix) => (fix.kind === 'compilation' ? 'Various Artists' : fix.kind === 'artists' ? '' : fix.artist || '');
 
 /** How many of the songs of an album are written to. */
 export function howMany(fix) {
@@ -34,7 +35,9 @@ export function written(fix) {
   if (fix.artist_set) {
     lines.push(fix.kind === 'compilation'
       ? `${quoted('Various Artists')} is written as the Album artist of ${plural(fix.artist_set, 'song')}.`
-      : `The Album artist ${quoted(fix.artist)} is written to ${plural(fix.artist_set, 'song')}.`);
+      : fix.kind === 'artists'
+        ? `The artist is written as ${quoted(fix.artist)} in ${plural(fix.artist_set, 'song')}.`
+        : `The Album artist ${quoted(fix.artist)} is written to ${plural(fix.artist_set, 'song')}.`);
   }
   if (fix.album_set) lines.push(`The album name ${quoted(fix.album)} is written to ${plural(fix.album_set, 'song')}.`);
   if (fix.disc_set) lines.push(`The disc number is written to ${plural(fix.disc_set, 'song')}.`);
@@ -75,7 +78,9 @@ export function moreSongs(fix, shown) {
 export function lookLine(look) {
   if (!look.fixes) return look.left ? `Nothing could be fixed safely. ${plural(look.left, 'album')} ${look.left === 1 ? 'is' : 'are'} left alone, with the reason for each below.` : 'Every album in your library is already one album.';
   const after = `That makes ${plural(look.albums_before, 'album')} into ${group(look.albums_after)}, and the albums with one song from ${group(look.one_song_before)} to ${group(look.one_song_after)}.`;
-  return `${plural(look.edited_songs, 'song')} would be written to, in ${plural(look.fixes, 'album')}. ${after}`;
+  const artists = (look.kinds && look.kinds.artists) || 0;
+  const where = artists ? [look.fixes > artists && plural(look.fixes - artists, 'album'), plural(artists, 'artist')].filter(Boolean).join(' and ') : plural(look.fixes, 'album');
+  return `${plural(look.edited_songs, 'song')} would be written to, in ${where}. ${after}`;
 }
 
 /** What the page says of the listening history that names songs. */
@@ -101,15 +106,17 @@ export function staleLine(result) {
 }
 
 /** What the bar says of the choice: how many albums are ticked (the button beside it says how many songs are written to). */
-export function chosenLine(albums) {
-  return albums ? `${plural(albums, 'album')} ticked` : 'No album is ticked';
+export function chosenLine(albums, artists = 0) {
+  if (!albums && !artists) return 'No album is ticked';
+  return `${[albums && plural(albums, 'album'), artists && plural(artists, 'artist')].filter(Boolean).join(' and ')} ticked`;
 }
 
 /** The question asked before writing. */
-export function confirmText(albums, songs) {
+export function confirmText(albums, songs, artists = 0) {
+  const what = artists ? [albums && plural(albums, 'album'), plural(artists, 'artist')].filter(Boolean).join(' and ') : plural(albums, 'album');
   return {
     title: `Write to ${plural(songs, 'song')}?`,
-    message: `The Album artist, the album name and the disc number shown for ${plural(albums, 'album')} are written into the files themselves, so every other program sees them too. You can undo this from the “Updated tags” message, or from Recent changes on this page.`,
+    message: `The artist, the Album artist, the album name and the disc number shown for ${what} are written into the files themselves, so every other program sees them too. You can undo this from the “Updated tags” message, or from Recent changes on this page.`,
     confirm: `Write to ${plural(songs, 'song')}`,
   };
 }

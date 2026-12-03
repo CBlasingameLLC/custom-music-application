@@ -35,15 +35,15 @@ class EditResult:
 Progress = Callable[[int, int], None]
 
 
-def refresh_from_file(conn: sqlite3.Connection, track_id: int, path: Path, tag_source: str = "manual") -> None:
-    """Re-read a file's tags into its library row (and its new size/mtime, so the next scan sees it as unchanged)."""
+def refresh_from_file(conn: sqlite3.Connection, track_id: int, path: Path, tag_source: str | None = "manual") -> None:
+    """Re-read a file's tags into its library row (and its new size/mtime, so the next scan sees it as unchanged). `tag_source` None leaves where the tags came from as it was."""
     stat = path.stat()
     tags = scanner.read_basic_tags(path)
     conn.execute(
         """
         UPDATE tracks SET file_hash = NULL, file_size = ?, file_mtime = ?, duration_seconds = ?, bitrate = ?,
             title = ?, artist = ?, album_artist = ?, album = ?, track_number = ?, disc_number = ?,
-            year = ?, genre = ?, tag_source = ?, date_last_scanned = ?, no_audio = ?
+            year = ?, genre = ?, tag_source = COALESCE(?, tag_source), date_last_scanned = ?, no_audio = ?
         WHERE id = ?
         """,
         (
@@ -83,6 +83,10 @@ def edit_each(
             result.errors.append({"track_id": track_id, "title": _label(row), "error": str(exc)})
             continue
         if not after:
+            # The file already says what was asked. The library may not (it was read before the file was written by something else that kept its time, or by an older way of reading
+            # tags), and a fix that is made from what the library says would be offered again for ever: so the library is brought in line with the file.
+            refresh_from_file(conn, track_id, path, tag_source=None)
+            conn.commit()
             result.unchanged += 1
             result.unchanged_ids.append(track_id)
             continue
