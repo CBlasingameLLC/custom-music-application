@@ -9,7 +9,7 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.conftest import make_track
-from tests.e2e.conftest import add_library, api, wait_until
+from tests.e2e.conftest import Kept, add_library, api, wait_until
 from tests.e2e.test_accessibility import settled, violations
 
 expect.set_options(timeout=15_000)
@@ -251,7 +251,7 @@ def test_what_was_left_alone_is_listed_with_the_reason(page, live) -> None:
     left = page.locator(".fix-left")
     expect(left.locator("summary")).to_have_text("Left alone (1)")
     left.locator("summary").click()
-    expect(left.locator("li")).to_have_text("Hits 4 songs: two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice.")
+    expect(left.locator("li")).to_have_text("Hits 4 songs: two of the songs have the same disc and track number and are not the same song, so this may be two albums with one name.")
 
 
 def test_a_long_list_is_shown_a_page_at_a_time(page, live) -> None:
@@ -267,6 +267,240 @@ def test_a_long_list_is_shown_a_page_at_a_time(page, live) -> None:
 
     expect(cards(page)).to_have_count(22)
     expect(page.get_by_role("button", name="Show more")).to_have_count(0)
+
+
+# ============================================================================================================================== a look that is replaced while it is being asked about
+
+
+def forget_now_54(live) -> None:
+    """Something happens to the library between two looks: the compilation is gone, so that the second look finds three albums where the first found four."""
+    with live.ctx.db() as conn:
+        conn.execute("DELETE FROM tracks WHERE file_path LIKE '%Now 54%'")
+        conn.commit()
+
+
+def all_chip(page):
+    return page.locator(".chip-row[aria-label='Which albums'] button").first
+
+
+def a_kind_chip(page):
+    return page.locator(".chip-row[aria-label='Which albums'] button").nth(1)
+
+
+def refuse(page, pattern: str, saying: str) -> None:
+    """The server cannot answer these requests (it says why, and the page is to say so)."""
+    page.allowed_statuses.add(500)
+    page.route(pattern, lambda route: route.fulfill(status=500, content_type="application/json", body='{"detail": "' + saying + '"}'))
+
+
+def test_a_list_that_comes_late_from_a_look_that_has_been_replaced_does_not_replace_the_newer_list(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    late = Kept(page, "**/api/tools/albums/fixes/*", which=0, now=True)
+    page.get_by_role("button", name="Look for albums to fix").click()
+    late.arrived()  # (the server has told what the first look found; the page has not heard it)
+    forget_now_54(live)
+    page.get_by_role("button", name="Look for albums to fix").click()
+    expect(all_chip(page)).to_have_text("All 3")
+
+    late.let_go()
+
+    expect(all_chip(page)).to_have_text("All 3")
+    expect(cards(page)).to_have_count(3)
+
+
+def test_a_look_that_has_been_replaced_while_its_list_was_asked_for_is_not_an_error(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    page.allowed_statuses.add(409)  # (the server says that the first look is out of date: the page does not, the second look is the one that is there)
+    refused = Kept(page, "**/api/tools/albums/index/*", which=0, now=False)
+    page.get_by_role("button", name="Look for albums to fix").click()
+    refused.arrived()
+    forget_now_54(live)
+    page.get_by_role("button", name="Look for albums to fix").click()
+    expect(all_chip(page)).to_have_text("All 3")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"  # (not `expect`: that waits for the message to go, which it does after eight seconds)
+    expect(all_chip(page)).to_have_text("All 3")
+    expect(cards(page)).to_have_count(3)
+
+
+def test_a_kind_that_comes_late_from_a_look_that_has_been_replaced_does_not_change_the_newer_list(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+    late = Kept(page, "**/api/tools/albums/fixes/*", which=0, now=True)
+    a_kind_chip(page).click()
+    late.arrived()
+    forget_now_54(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text("All 3")
+
+    late.let_go()
+
+    expect(all_chip(page)).to_have_text("All 3")
+    expect(all_chip(page)).to_have_attribute("aria-pressed", "true")
+    expect(cards(page)).to_have_count(3)
+
+
+def test_a_kind_of_a_look_that_has_been_replaced_is_not_an_error_when_the_server_says_it_is_out_of_date(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+    page.allowed_statuses.add(409)
+    refused = Kept(page, "**/api/tools/albums/fixes/*", which=0, now=False)
+    a_kind_chip(page).click()
+    refused.arrived()
+    forget_now_54(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text("All 3")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"
+    expect(cards(page)).to_have_count(3)
+
+
+def twenty_two_albums(page, live) -> None:
+    for album in range(22):
+        for number, artist in enumerate(["Artist", "Artist feat. G"], start=1):
+            make_track(live.library / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=f"{artist} {album}" if number == 1 else f"Artist {album} feat. G", album=f"Album {album:02d}", tracknumber=number)
+    add_library(page, live)
+    open_page(page)
+    look(page)
+    expect(cards(page)).to_have_count(20)
+
+
+def forget_the_last_album(live) -> None:
+    with live.ctx.db() as conn:
+        conn.execute("DELETE FROM tracks WHERE file_path LIKE '%Album 21%'")
+        conn.commit()
+
+
+def test_more_albums_that_come_late_from_a_look_that_has_been_replaced_are_not_added_to_the_newer_list(page, live) -> None:
+    twenty_two_albums(page, live)
+    late = Kept(page, "**/api/tools/albums/fixes/*", which=0, now=True)
+    page.get_by_role("button", name="Show more (2 left)").click()
+    late.arrived()
+    forget_the_last_album(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text("All 21")
+
+    late.let_go()
+
+    expect(all_chip(page)).to_have_text("All 21")
+    expect(cards(page)).to_have_count(20)
+    expect(page.get_by_role("button", name="Show more (1 left)")).to_be_visible()
+
+
+def test_more_albums_of_a_look_that_has_been_replaced_are_not_an_error_when_the_server_says_it_is_out_of_date(page, live) -> None:
+    twenty_two_albums(page, live)
+    page.allowed_statuses.add(409)
+    refused = Kept(page, "**/api/tools/albums/fixes/*", which=0, now=False)
+    page.get_by_role("button", name="Show more (2 left)").click()
+    refused.arrived()
+    forget_the_last_album(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text("All 21")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"
+    expect(cards(page)).to_have_count(20)
+    expect(page.get_by_role("button", name="Show more (1 left)")).to_be_visible()
+
+
+def with_hits(page, live) -> None:
+    """The mess, and an album that is left alone with a reason."""
+    mess(live)
+    for number, artist in enumerate(["A", "A feat. B", "A", "A, C"], start=1):
+        make_track(live.library / "Hits", f"{number}.mp3", title=f"Hit {number}", artist=artist, album="Hits", tracknumber=1 if number != 2 else 2)
+    add_library(page, live)
+    with live.ctx.db() as conn:
+        conn.execute(HISTORY)
+        conn.commit()
+
+
+def test_what_was_left_alone_that_comes_late_from_a_look_that_has_been_replaced_is_not_kept_for_the_newer_look(page, live) -> None:
+    with_hits(page, live)
+    open_page(page)
+    look(page)
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url) if "/tools/albums/left/" in request.url else None)
+    late = Kept(page, "**/api/tools/albums/left/*", which=0, now=True)
+    page.locator(".fix-left summary").click()
+    late.arrived()
+    page.get_by_role("button", name="Look again").click()
+    expect(page.locator(".fix-left summary")).to_have_text("Left alone (1)")
+
+    late.let_go()
+    page.locator(".fix-left summary").click()
+
+    expect(page.locator(".fix-left li")).to_have_count(1)
+    assert len(asked) == 2, asked  # (the newer look is asked what it left alone, and does not take the answer of the one before it)
+
+
+def test_what_was_left_alone_by_a_look_that_has_been_replaced_is_not_an_error_when_the_server_says_it_is_out_of_date(page, live) -> None:
+    with_hits(page, live)
+    open_page(page)
+    look(page)
+    page.allowed_statuses.add(409)
+    refused = Kept(page, "**/api/tools/albums/left/*", which=0, now=False)
+    page.locator(".fix-left summary").click()
+    refused.arrived()
+    page.get_by_role("button", name="Look again").click()
+    expect(page.locator(".fix-left summary")).to_have_text("Left alone (1)")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"
+
+
+def test_a_list_that_cannot_be_read_is_told_and_no_album_is_shown(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    refuse(page, "**/api/tools/albums/index/*", "The list could not be read")
+
+    page.get_by_role("button", name="Look for albums to fix").click()
+
+    expect(page.get_by_text("The list could not be read")).to_be_visible()
+    expect(cards(page)).to_have_count(0)
+
+
+def test_a_kind_that_cannot_be_read_is_told_and_the_list_stays(page, live) -> None:
+    with_mess(page, live)
+    open_page(page)
+    look(page)
+    refuse(page, "**/api/tools/albums/fixes/*", "The kind could not be read")
+
+    a_kind_chip(page).click()
+
+    expect(page.get_by_text("The kind could not be read")).to_be_visible()
+    expect(cards(page)).to_have_count(4)
+
+
+def test_more_albums_that_cannot_be_read_are_told_and_the_list_stays(page, live) -> None:
+    twenty_two_albums(page, live)
+    refuse(page, "**/api/tools/albums/fixes/*", "More could not be read")
+
+    page.get_by_role("button", name="Show more (2 left)").click()
+
+    expect(page.get_by_text("More could not be read")).to_be_visible()
+    expect(cards(page)).to_have_count(20)
+    expect(page.get_by_role("button", name="Show more (2 left)")).to_be_enabled()
+
+
+def test_what_was_left_alone_that_cannot_be_read_is_told(page, live) -> None:
+    with_hits(page, live)
+    open_page(page)
+    look(page)
+    refuse(page, "**/api/tools/albums/left/*", "The albums left alone could not be read")
+
+    page.locator(".fix-left summary").click()
+
+    expect(page.get_by_text("The albums left alone could not be read")).to_be_visible()
 
 
 # ============================================================================================================================== writing

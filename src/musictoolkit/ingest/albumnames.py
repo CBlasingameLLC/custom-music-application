@@ -104,7 +104,8 @@ def _played(index: Index, artists: Iterable[str], song: str) -> dict[str, tuple[
 
 
 def propose(songs: Iterable[Song], index: Index) -> dict[int, Name]:
-    """For each weak song the history names an album for: {song id: Name}. Songs that are not weak, or that the history says nothing of, are not in the answer."""
+    """For each weak song the history names an album for: {song id: Name}. Songs that are not weak, or that the history says nothing of, are not in the answer. Nor is a song whose album
+    only repeats its title when other songs of the library are on that album (by the same artist): the title song of an album is part of it, and is not a single."""
     songs = list(songs)
     held: Counter[tuple[str, str]] = Counter()  # (artist, folded album): the songs of the library that are on it (weak songs are not an album)
     for song in songs:
@@ -116,6 +117,8 @@ def propose(songs: Iterable[Song], index: Index) -> dict[int, Name]:
         if not is_weak(song.title, song.album):
             continue
         artists = _artists(song)
+        if tidy(song.album) and any(held[(artist, album_key(song.album))] for artist in artists):
+            continue  # (its album is one that the library holds other songs of: this is the song that the album is named after, not a single)
         candidates = {
             key: found for key, found in _played(index, artists, title_key(song.title)).items()
             if not only_repeats(found[0], song.title)

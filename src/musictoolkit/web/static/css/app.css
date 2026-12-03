@@ -832,6 +832,7 @@ input.mono { font-size: 13.5px; }
 .fix-title { font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
 .fix-says { margin: 0; padding: 10px 14px 4px 32px; font-size: 13.5px; line-height: 1.5; }
 .fix-from { margin: 0; padding: 4px 14px 10px; font-size: 12.5px; overflow-wrap: anywhere; }
+.fix-says-one { margin: 0; padding: 10px 14px; font-size: 13.5px; line-height: 1.5; }
 .fix-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .fix-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 4px 14px; padding: 8px 14px; font-size: 13px; }
 .fix-row + .fix-row { border-top: 1px solid var(--border); }
@@ -846,6 +847,10 @@ input.mono { font-size: 13.5px; }
 .fix-ticks { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 4px; }
 .fix-bar { position: sticky; top: -1px; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); margin: 0 0 6px; padding-top: 10px; }
 .fix-chosen { font-weight: 600; }
+/* A bar whose label and button stay on one row, whatever the font a phone falls back to: the label gives way (cut short), the button never wraps under it. */
+.fix-bar.one-row { flex-wrap: nowrap; }
+.fix-bar.one-row .fix-chosen { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fix-bar.one-row .btn { flex: none; }
 .fix-left { margin: 18px 0 0; }
 .fix-left summary { cursor: pointer; font-weight: 600; }
 .fix-left-list { margin: 10px 0 0; padding-left: 20px; font-size: 13.5px; line-height: 1.5; }

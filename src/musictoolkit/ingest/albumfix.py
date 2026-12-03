@@ -15,7 +15,8 @@ not guess at anything the files do not say:
 - **A compilation**: when no artist is on enough of the songs, the songs of one folder that have the same Album, at least three of them and most of them with a track number (a
   folder of single songs has none), become "Various Artists". Songs that are in other folders are never joined to them.
 - **Discs**: "The Wall [Disc 2]" becomes "The Wall", with disc number 2 where the song had none.
-- Two songs of one album that have the same disc and track number mean that this is more than one album of that name (or a song twice): it is left alone, and told.
+- Two different songs of one album that have the same disc and track number mean that this is more than one album of that name: it is left alone, and told. The same song twice (the same
+  disc, track number and title: an album downloaded twice, a copy in the folder) is not that: the album is joined with its copies, and the copies are told (Find duplicates moves them away).
 - A song with no Album tag is never joined to anything. (The listening history may name it: see albumnames.)
 - Nothing is proposed for an album that the library already has as one album.
 """
@@ -103,11 +104,12 @@ class Fix:
     rows: list[dict[str, Any]]
     edits: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
     id: int = 0
+    copies: int = 0  # songs of the album that are an extra copy of another (the same disc, track number and title)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id, "album": self.album, "artist": self.artist, "kind": self.kind, "songs": self.songs, "changed": self.changed, "artist_set": self.artist_set,
-            "album_set": self.album_set, "disc_set": self.disc_set, "named": self.named, "folders": self.folders, "rows": self.rows,
+            "album_set": self.album_set, "disc_set": self.disc_set, "named": self.named, "folders": self.folders, "rows": self.rows, "copies": self.copies,
             "sources": [{"credit": credit, "songs": n} for credit, n in self.sources],
         }
 
@@ -230,10 +232,25 @@ def _credits(entries: list[_Entry]) -> list[str]:
     return [entry.song.credit for entry in entries if entry.song.credit]
 
 
+def _numbered(entries: list[_Entry]) -> dict[tuple[int, int], list[str]]:
+    """The titles (folded) of the songs that have each disc and track number. (Songs that the history names are not counted: their numbers are those of the single they came from.)"""
+    held: dict[tuple[int, int], list[str]] = defaultdict(list)
+    for entry in entries:
+        if entry.named is None and entry.song.track > 0:
+            held[(entry.disc or 1, entry.song.track)].append(fold(entry.song.title))
+    return held
+
+
 def _clash(entries: list[_Entry]) -> bool:
-    """Do two songs of the album have the same disc and track number? (Songs that the history names are not counted: their numbers are those of the single they came from.)"""
-    numbered = Counter((entry.disc or 1, entry.song.track) for entry in entries if entry.named is None and entry.song.track > 0)
-    return any(n > 1 for n in numbered.values())
+    """Do two different songs of the album have the same disc and track number? The same song twice (the same title as well) is a copy, not a clash; two songs that have no title may be the
+    same song or not, and clash."""
+    return any(len(titles) > 1 and (len(set(titles)) > 1 or not titles[0]) for titles in _numbered(entries).values())
+
+
+def _copies(entries: list[_Entry]) -> int:
+    """How many songs of the album are an extra copy of another one: the songs that share a disc and track number. (Asked only of an album that is joined, which has no clash, so the songs that
+    share a number are the same song.)"""
+    return sum(len(titles) - 1 for titles in _numbered(entries).values())
 
 
 def _folders(entries: list[_Entry]) -> list[tuple[str, list[_Entry]]]:
@@ -270,7 +287,7 @@ def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, c
     split = len({(entry.song.raw_credit, entry.song.album) for entry in voters}) > 1  # (the library holds the songs in more than one piece as they are)
     if split and not joined:
         if clash:
-            why = "two of the songs have the same disc and track number, so this may be two albums with one name, or a song twice"
+            why = "two of the songs have the same disc and track number and are not the same song, so this may be two albums with one name"
         elif len(voters) >= MIN_COMPILATION:
             why = "most of the songs have no track number, so this may be a folder of single songs and not one album"
         else:
@@ -310,7 +327,7 @@ def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, c
     sources = Counter(entry.song.credit for entry, changes in edits if "album_artist" in changes)
     return Fix(
         key=f"{fold(name)}|{fold(artist or '')}|{scope}", album=name, artist=(artist or "") if joined else "", kind=kind, songs=len(group), changed=len(edits),
-        artist_set=artist_set, album_set=album_set, disc_set=disc_set, named=named, sources=sources.most_common(SHOWN_SOURCES),
+        artist_set=artist_set, album_set=album_set, disc_set=disc_set, named=named, sources=sources.most_common(SHOWN_SOURCES), copies=_copies(members) if kind != "names" else 0,
         folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry in group))[:SHOWN_FOLDERS],
         rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_SONGS]], edits=[(entry.song.id, changes) for entry, changes in edits],
     )

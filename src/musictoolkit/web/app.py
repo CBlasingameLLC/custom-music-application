@@ -87,6 +87,7 @@ from musictoolkit.web.routers import (
     stats,
     system,
     tags,
+    unplayable,
     voice,
 )
 from musictoolkit.net.proxy import Slots
@@ -116,7 +117,7 @@ CONTENT_SECURITY_POLICY = (
 
 ROUTERS = (
     system, library, playback, playlists, settings, manage, discover, history, devices, tags, enrich, organize, duplicates, missing,
-    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam, voice, addmusic, serverupdate, fixalbums, fillnames,
+    scrobbling, stats, mixes, releases, radio, podcasts, discs, convert, plan, dj, jam, voice, addmusic, serverupdate, fixalbums, fillnames, unplayable,
 )
 
 # GET routes that answer a HEAD request as well, so a monitor or a player can ask for headers only. Not these two: each opens a

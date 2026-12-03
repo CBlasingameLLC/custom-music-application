@@ -328,6 +328,55 @@ def test_two_spellings_with_as_many_plays_are_told_by_their_letters(conn) -> Non
     assert named == Name("Graduation", 4)  # (of the two, the first in the alphabet, which is not the longer)
 
 
+def test_the_song_an_album_is_named_after_is_part_of_the_album_and_is_not_a_single(conn) -> None:
+    play(conn, "Catherine Wheel", "Greatest Hits", "Adam and Eve", n=9)
+    title_song = song("Adam and Eve", "Catherine Wheel", "Adam and Eve")
+    others = [song(title, "Catherine Wheel", "Adam and Eve", "Catherine Wheel") for title in ("Phobia", "Delicious", "Future Boy")]
+
+    named = propose([title_song, *others], read_history(conn))
+
+    assert named == {}, "the library holds other songs of that album: the title song stays on it, whatever else the history says"
+
+
+def test_the_title_song_with_a_guest_is_part_of_the_album_that_the_main_artist_holds(conn) -> None:
+    play(conn, "Catherine Wheel", "Greatest Hits", "Adam and Eve", n=9)
+    title_song = song("Adam and Eve", "Catherine Wheel feat. Someone Else", "Adam and Eve")
+    others = [song(title, "Catherine Wheel", "Adam and Eve", "Catherine Wheel") for title in ("Phobia", "Delicious", "Future Boy")]
+
+    named = propose([title_song, *others], read_history(conn))
+
+    assert named == {}, "one of its artists holds the album: that is enough"
+
+
+def test_the_title_song_of_an_album_that_nothing_else_of_is_held_is_still_a_single(conn) -> None:
+    play(conn, "Catherine Wheel", "Greatest Hits", "Adam and Eve", n=9)
+    title_song = song("Adam and Eve", "Catherine Wheel", "Adam and Eve")
+
+    named = propose([title_song], read_history(conn))
+
+    assert named[title_song.id].album == "Greatest Hits"
+
+
+def test_an_album_of_the_same_name_by_another_artist_does_not_hold_the_title_song(conn) -> None:
+    play(conn, "Catherine Wheel", "Greatest Hits", "Adam and Eve", n=9)
+    title_song = song("Adam and Eve", "Catherine Wheel", "Adam and Eve")
+    foreign = [song("Other", "Nirvana", "Adam and Eve", "Nirvana")]
+
+    named = propose([title_song, *foreign], read_history(conn))
+
+    assert named[title_song.id].album == "Greatest Hits"
+
+
+def test_a_song_with_no_album_is_not_held_by_the_songs_that_have_none_either(conn) -> None:
+    play(conn, "Dead Kennedys", "Greatest Hits", "Life Sentence", n=3)
+    no_title = song("", "Dead Kennedys", "")  # (no title and no album: not a weak song, and it holds the empty album)
+    weak = song("Life Sentence", "Dead Kennedys", "")
+
+    named = propose([no_title, weak], read_history(conn))
+
+    assert named[weak.id].album == "Greatest Hits"
+
+
 def test_a_song_with_no_album_of_its_own_is_not_an_album_the_library_holds(conn) -> None:
     play(conn, "Dead Kennedys", "Greatest Hits", "Life Sentence", n=9)
     play(conn, "Dead Kennedys", "Frankenchrist", "Life Sentence", n=2)

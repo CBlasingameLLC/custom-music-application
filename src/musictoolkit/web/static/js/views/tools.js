@@ -4,6 +4,7 @@ import { Icon } from '../icons.js';
 import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js';
 import { href, jobs, library, loadSettings, notifyError, onJobFinished, toast, trackJob } from '../state.js';
 import { cardStatus as namesStatus } from '../namerows.js';
+import { cardStatus as unplayableStatus } from '../unplayablerows.js';
 
 // ------------------------------------------------------------ hub
 
@@ -64,6 +65,13 @@ const TOOLS = [
     blurb: 'See the songs whose files cannot be found, usually an unplugged drive, and forget the ones that are gone for good.',
     status: (d) => (d.missing ? (d.missing.total ? `${fmt.plural(d.missing.total, 'song')} cannot be found` : 'Nothing is missing') : ''),
   },
+  {
+    path: '/tools/unplayable',
+    icon: 'volume-mute',
+    title: 'Files that cannot be played',
+    blurb: 'Songs whose file is only tags, with no audio in it, are in your library and cannot be played. See which albums have them, and move their files to the trash so the music can be added again.',
+    status: (d) => unplayableStatus(d.unplayable),
+  },
 ];
 
 export function ToolsView() {
@@ -76,7 +84,8 @@ export function ToolsView() {
   const { data: duplicates } = useAsync(() => api('/tools/duplicates/info'), [rev]);
   const { data: missing } = useAsync(() => api('/tools/missing/summary'), [rev]);
   const { data: addMusic } = useAsync(() => api('/tools/add-music/info').catch(() => null), [rev]);
-  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing };
+  const { data: unplayable } = useAsync(() => api('/tools/unplayable/info').catch(() => null), [rev]);
+  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">

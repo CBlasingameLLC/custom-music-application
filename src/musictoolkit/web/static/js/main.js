@@ -30,6 +30,7 @@ import { DuplicatesView } from './views/duplicates.js';
 import { FillNamesView } from './views/fillnames.js';
 import { FixAlbumsView } from './views/fixalbums.js';
 import { MissingView } from './views/missing.js';
+import { UnplayableView } from './views/unplayable.js';
 import { RadioView } from './views/radio.js';
 import { PodcastsView, PodcastView } from './views/podcasts.js';
 import { JamView } from './views/jam.js';
@@ -70,6 +71,7 @@ function View() {
       if (second === 'convert') return html`<${ConvertView} />`;
       if (second === 'duplicates') return html`<${DuplicatesView} />`;
       if (second === 'missing') return html`<${MissingView} />`;
+      if (second === 'unplayable') return html`<${UnplayableView} />`;
       return html`<${ToolsView} />`;
     case 'settings': return html`<${SettingsView} />`;
     default: return html`<${Empty} icon="search" title="That page doesn't exist" level=${1}><a href="#/">Go home</a><//>`;
