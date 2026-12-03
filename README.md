@@ -25,7 +25,7 @@ background, and installs it when you close the app (or right away from
 Settings, Updates, "Restart and install"). Switch it off in the same card.
 Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
-## What it does (v0.28.0)
+## What it does (v0.29.0)
 
 | Area | Features |
 |---|---|
@@ -72,6 +72,7 @@ Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 | **Find duplicates** | Finds the same song by MusicBrainz ID, by artist + title + length, and optionally by file content. You pick the copy to keep (best quality is suggested). The rest move to a `_duplicates_review` folder inside your library folder, hidden from the library; their plays, playlist entries, rating and favorite go to the copy you keep, and come back if you restore. Emptying the review folder sends files to the Recycle Bin after you type DELETE |
 | **Missing files** | Songs whose files cannot be found (usually an unplugged drive), grouped by folder. They keep their plays and playlists until you choose to forget them |
 | **Files that cannot be played** | Songs whose file is only tags, with no audio in it (an MP3 that is just an ID3 tag, or an empty file: a download that went wrong), are in the library and have nothing to play. The page lists them **by album**, and says whether the whole album cannot be played or only some of its songs, with the room they take; tick the albums and **Move to the trash** takes their files (and the lyrics file of a song) to the trash and forgets the songs, so that the music can be added again with **Add music**. Only a file that is marked as having no audio and has none *now* (it is read again) and is inside a library folder is moved; it goes to the trash (the Recycle Bin of a computer, the trash of the drive of a server, which **Add music** empties) and is never deleted for good; a folder that is left empty is tidied away; a file that cannot be moved is left where it is and told, with the reason. A move is one job with progress and a Cancel button |
+| **Library spreadsheet** | The whole library as a spreadsheet, to keep track of what you own: an **Excel workbook** (`.xlsx`) with a sheet for the **albums** (first), one for the **songs** and one for the **artists**, or each table as a **CSV** file (UTF-8 with the mark Excel looks for; a name that starts like a formula, `=` `+` `-` `@`, gets a `'` in front so that opening the file runs nothing). **Albums**: artist, album, year, songs, files without audio, length, size, formats, genres, plays, last played, added, folder. **Songs**: the tags as they are (an empty cell is a missing tag, which a filter finds), disc and track, length, format, bitrate, size, rating, favorite, plays, last played, added, whether the file has audio, folder and file name. **Artists**: albums, songs, length, size, plays, last played, first added. The albums and artists are the ones the Albums and Artists pages show; songs whose files cannot be found are left out. The first row stays on the screen, every column has a filter, dates are dates and lengths are lengths (they sort and add up). *Say where each file is* can be turned off to leave the folders and file names out. It is made when it is asked for and nothing is kept or changed; it downloads like any file, so it works from a phone |
 
 ### Convert songs (Library tools, Convert songs)
 

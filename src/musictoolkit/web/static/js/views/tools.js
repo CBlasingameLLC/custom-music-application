@@ -5,6 +5,7 @@ import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js'
 import { href, jobs, library, loadSettings, notifyError, onJobFinished, toast, trackJob } from '../state.js';
 import { cardStatus as namesStatus } from '../namerows.js';
 import { cardStatus as unplayableStatus } from '../unplayablerows.js';
+import { cardStatus as spreadsheetStatus } from '../spreadsheetrows.js';
 
 // ------------------------------------------------------------ hub
 
@@ -72,6 +73,13 @@ const TOOLS = [
     blurb: 'Songs whose file is only tags, with no audio in it, are in your library and cannot be played. See which albums have them, and move their files to the trash so the music can be added again.',
     status: (d) => unplayableStatus(d.unplayable),
   },
+  {
+    path: '/tools/spreadsheet',
+    icon: 'grid',
+    title: 'Library spreadsheet',
+    blurb: 'Every album, song and artist you have, as an Excel workbook or CSV files, to keep track of what you own. Nothing in the library is changed.',
+    status: (d) => spreadsheetStatus(d.spreadsheet),
+  },
 ];
 
 export function ToolsView() {
@@ -85,7 +93,8 @@ export function ToolsView() {
   const { data: missing } = useAsync(() => api('/tools/missing/summary'), [rev]);
   const { data: addMusic } = useAsync(() => api('/tools/add-music/info').catch(() => null), [rev]);
   const { data: unplayable } = useAsync(() => api('/tools/unplayable/info').catch(() => null), [rev]);
-  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable };
+  const { data: spreadsheet } = useAsync(() => api('/tools/spreadsheet/info').catch(() => null), [rev]);
+  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable, spreadsheet };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">
