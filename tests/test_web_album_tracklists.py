@@ -182,6 +182,31 @@ def test_an_album_with_a_complete_tracklist_has_no_row_of_its_own_for_a_track(we
     assert not any(row.get("ghost") for row in body["rows"]) and body["tracklist"]["missing"] == 0
 
 
+def test_the_page_of_an_album_does_not_read_its_songs_a_second_time_for_the_tracklist(web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    for title in WALL[:3]:
+        add(web, title)
+    keep(web, WALL)
+    read: list[tuple] = []
+    real = cache.songs_of
+    monkeypatch.setattr(cache, "songs_of", lambda *args, **kwargs: (read.append(args), real(*args, **kwargs))[1])
+
+    album(web)
+
+    assert read == []  # (the songs the page has just read are the songs the tracklist is matched with)
+
+
+def test_a_song_with_no_number_is_at_no_place_of_the_album_and_is_matched_by_its_title_alone(web: SimpleNamespace) -> None:
+    for title in ("Intro Song", "Bravo Song", "Charlie Song", "Delta Song", "Echo Song"):  # (no numbers on any of them)
+        add(web, title)
+    keep(web, ["The Intro Song Part Two", "Bravo Song", "Charlie Song", "Delta Song", "Echo Song", "Foxtrot Song"])  # ("Intro Song" is a little like the first track, but not enough to be it unless it were the first song of the album)
+
+    body = album(web)
+
+    assert body["tracklist"]["used"] is True and (body["tracklist"]["have"], body["tracklist"]["extra"]) == (4, 1)
+    assert body["rows"][0]["ghost"] is True and body["rows"][0]["title"] == "The Intro Song Part Two"
+    assert body["rows"][-1]["title"] == "Intro Song" and not body["rows"][-1].get("ghost"), "it follows the rest"
+
+
 def test_an_album_that_does_not_exist_is_still_not_found(web: SimpleNamespace) -> None:
     assert web.client.get(f"/api/albums/{queries.album_key('Nobody', 'Nothing')}").status_code == 404
 

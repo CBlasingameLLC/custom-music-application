@@ -233,7 +233,7 @@ onJobFinished((job) => {
     const note = r.changed?.length ? ` ${r.changed.length} changed since, so they were left alone.` : '';
     toast(`Moved ${r.trashed || 0} ${r.trashed === 1 ? 'song' : 'songs'} to the Recycle Bin.${note}`, r.changed?.length || r.failed?.length ? 'info' : 'success', 9000);
   }
-  if (job.status === 'done' || job.status === 'cancelled' || (job.status === 'error' && job.kind === 'rip')) { // (a rip that stopped part way has still added songs)
+  if (job.status === 'done' || job.status === 'cancelled' || (job.status === 'error' && (job.kind === 'rip' || job.kind === 'tracklists'))) { // (a rip that stopped part way has still added songs, and a look-up the tracklists of the albums it had done)
     bumpLibrary();
     loadFacets().catch(() => {});
     loadAbout().catch(() => {});

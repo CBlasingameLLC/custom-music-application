@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 
 import pytest
 from playwright.sync_api import expect
@@ -42,14 +43,34 @@ def with_albums(page, live, *, contact: str = "me@example.com") -> None:
     live.ctx.config.musicbrainz.contact = contact
 
 
+def with_gaps(page, live, *, contact: str = "me@example.com") -> None:
+    """Four songs of The Wall that are its tracks 1, 3, 5 and 7 of eight, with no numbers on them: a greyed-out row comes between them (and after the last), so that no row of a song is where its number among the songs is."""
+    for number, title in enumerate([WALL[0], WALL[2], WALL[4], WALL[6]], start=1):
+        make_track(live.library / "Pink Floyd" / "The Wall", f"{number}.mp3", title=title, artist="Pink Floyd", album="The Wall")
+    add_library(page, live)
+    live.ctx.config.musicbrainz.contact = contact
+
+
+def ask_for_the_wall(page, live) -> None:
+    with_gaps(page, live)
+    open_page(page)
+    look_up(page)
+    open_album(page)
+    expect(rows(page)).to_have_count(8)
+
+
 def open_page(page) -> None:
     page.evaluate("location.hash = '#/tools/tracklists'")
     expect(page.get_by_role("heading", name="Complete albums", level=1)).to_be_visible()
 
 
+FOUND = re.compile(r"\d+ tracklists? found")
+LOOK_UPS = "fetch('/api/jobs').then((r) => r.json()).then((j) => { const asked = j.jobs.filter((x) => x.kind === 'tracklists'); return asked.length === N && asked.every((x) => x.status === 'done'); })"  # (N look-ups, all over)
+
+
 def look_up(page) -> None:
     page.get_by_role("button", name=re.compile(r"^Look up \d+ albums?$")).click()
-    expect(page.get_by_text("tracklists found")).to_be_visible()
+    expect(page.get_by_text(FOUND)).to_be_visible()
 
 
 def open_album(page, album: str = "The Wall", artist: str = "Pink Floyd") -> None:
@@ -166,6 +187,131 @@ def test_the_page_offers_to_ask_about_every_album_again_when_all_were_asked(page
     assert len([call for call in brain.asked if call[0] == "search"]) == 6
 
 
+def test_the_page_offers_to_ask_about_every_album_again_beside_the_albums_that_were_not_asked_about(page, live, brain) -> None:
+    with_albums(page, live)
+    live.ctx.config.musicbrainz.contact = "me@example.com"
+    job = api(page, "/tools/tracklists/start", method="POST", body={"album": queries.album_key("Pink Floyd", "Animals")})["job"]
+    wait_until(page, f"fetch('/api/jobs/{job['id']}').then((r) => r.json()).then((j) => j.status === 'done')")
+
+    open_page(page)
+
+    expect(page.get_by_role("button", name=re.compile(r"^Look up \d+ albums?$"))).to_have_count(1)
+    expect(page.get_by_role("button", name="Ask about every album again")).to_have_count(1)
+
+
+def test_the_first_button_asks_about_the_albums_that_were_not_asked_about_and_the_second_about_all_of_them(page, live, brain) -> None:
+    with_albums(page, live)
+    live.ctx.config.musicbrainz.contact = "me@example.com"
+    job = api(page, "/tools/tracklists/start", method="POST", body={"album": queries.album_key("Pink Floyd", "Animals")})["job"]
+    wait_until(page, f"fetch('/api/jobs/{job['id']}').then((r) => r.json()).then((j) => j.status === 'done')")
+    open_page(page)
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(r.post_data_json) if r.url.endswith("/api/tools/tracklists/start") and r.method == "POST" else None)
+
+    page.get_by_role("button", name=re.compile(r"^Look up \d+ albums?$")).click()
+    wait_until(page, LOOK_UPS.replace("N", "2"), 30)  # (the one that was made with the album's key, and this one)
+    page.get_by_role("button", name="Ask about every album again").click()
+    wait_until(page, LOOK_UPS.replace("N", "3"), 30)
+
+    assert bodies == [{"force": False}, {"force": True}]
+
+
+def test_the_second_button_asks_about_every_album_even_the_one_that_was_asked_about(page, live, brain) -> None:
+    with_albums(page, live)
+    live.ctx.config.musicbrainz.contact = "me@example.com"
+    job = api(page, "/tools/tracklists/start", method="POST", body={"album": queries.album_key("Pink Floyd", "Animals")})["job"]
+    wait_until(page, f"fetch('/api/jobs/{job['id']}').then((r) => r.json()).then((j) => j.status === 'done')")
+    open_page(page)
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(r.post_data_json) if r.url.endswith("/api/tools/tracklists/start") and r.method == "POST" else None)
+    brain.asked.clear()
+
+    page.get_by_role("button", name="Ask about every album again").click()
+    wait_until(page, LOOK_UPS.replace("N", "2"), 30)
+
+    assert bodies == [{"force": True}]
+    assert len([call for call in brain.asked if call[0] == "search"]) == 6, "all of them, and not only the five that were not asked about"
+
+
+def test_while_a_look_up_is_running_neither_button_can_be_pressed(page, live, brain) -> None:
+    with_albums(page, live)
+    live.ctx.config.musicbrainz.contact = "me@example.com"
+    job = api(page, "/tools/tracklists/start", method="POST", body={"album": queries.album_key("Pink Floyd", "Animals")})["job"]
+    wait_until(page, f"fetch('/api/jobs/{job['id']}').then((r) => r.json()).then((j) => j.status === 'done')")
+    open_page(page)
+    brain.gate = gate = threading.Event()
+    try:
+        page.get_by_role("button", name=re.compile(r"^Look up \d+ albums?$")).click()
+
+        expect(page.get_by_role("button", name=re.compile(r"^Look up \d+ albums?$"))).to_be_disabled()
+        expect(page.get_by_role("button", name="Ask about every album again")).to_be_disabled()
+    finally:
+        gate.set()
+    expect(page.get_by_text(FOUND)).to_be_visible()
+    expect(page.get_by_role("button", name="Ask about every album again")).to_be_enabled()
+
+
+def test_the_figures_follow_a_look_up_that_stops_half_way_with_an_error(page, live, brain, monkeypatch: pytest.MonkeyPatch) -> None:
+    with_albums(page, live)
+    live.ctx.config.musicbrainz.contact = "me@example.com"
+    real = cache.save
+    saved: list[str] = []
+
+    def flaky(conn, artist, album, *args, **kwargs):
+        if saved:
+            raise RuntimeError("the disk is full")
+        saved.append(album)
+        return real(conn, artist, album, *args, **kwargs)
+
+    monkeypatch.setattr(cache, "save", flaky)
+    revision = "import('/static/js/state.js').then((m) => m.library.get().rev)"
+    wait_until(page, f"{revision}.then((rev) => rev > 0)", 20)  # (the page has heard that the scan of the library is over: what it hears of the look-up is all that is left to hear)
+    open_page(page)
+    expect(page.locator(".stat", has_text="looked up").locator("strong")).to_have_text("0")
+    before = page.evaluate(revision)
+
+    page.get_by_role("button", name=re.compile(r"^Look up \d+ albums?$")).click()
+
+    expect(page.get_by_text(re.compile(r"failed: .*the disk is full"))).to_be_visible()
+    expect(page.locator(".stat", has_text="looked up").locator("strong")).to_have_text("1")
+    assert page.evaluate(revision) > before, "every page that shows the albums is told that something of them was kept"
+
+
+def test_a_page_of_albums_in_part_shows_the_next_page_when_asked(page, live, brain) -> None:
+    with_albums(page, live)
+    with live.ctx.db() as conn:
+        for number in range(55):
+            artist, album = f"Artist {number:03d}", f"Album {number:03d}"
+            for title in ("One", "Two"):
+                conn.execute("INSERT INTO tracks (file_path, title, artist, album_artist, album, is_missing) VALUES (?, ?, ?, ?, ?, 0)", (f"/music/{artist}/{album}/{title}.mp3", title, artist, artist, album))
+            tracks = [T.Track(1, place, title, 1000, f"rec-{number}-{place}") for place, title in enumerate(("One", "Two", "Three"), start=1)]
+            cache.save(conn, artist, album, T.Found(T.Tracklist(f"r{number}", f"g{number}", artist, album, 2000, tracks), T.Match()), 2)
+        conn.commit()
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/tools/tracklists/albums" in r.url else None)
+    open_page(page)
+    expect(page.locator(".short-album")).to_have_count(50)
+
+    page.get_by_role("button", name=re.compile(r"^Show more \(5 left\)$")).click()
+
+    expect(page.locator(".short-album")).to_have_count(55)
+    assert len(set(page.locator(".short-album").evaluate_all("(links) => links.map((a) => a.getAttribute('href'))"))) == 55, "the next five, not the first fifty again"
+    assert any("offset=50" in url for url in asked)
+    expect(page.get_by_role("button", name=re.compile(r"^Show more"))).to_have_count(0)
+
+
+def test_when_every_album_that_was_found_is_whole_the_page_says_so(page, live, brain) -> None:
+    for number, title in enumerate(["Dogs", "Pigs (Three Different Ones)", "Sheep", "Pigs on the Wing"], start=1):
+        make_track(live.library / "Pink Floyd" / "Animals", f"{number}.mp3", title=title, artist="Pink Floyd", album="Animals")
+    add_library(page, live)
+    live.ctx.config.musicbrainz.contact = "me@example.com"
+    open_page(page)
+
+    look_up(page)
+
+    expect(page.get_by_role("heading", name="Every album that was found is whole")).to_be_visible()
+
+
 # ============================================================================================================================== an album
 
 
@@ -214,6 +360,73 @@ def test_a_greyed_out_track_has_no_play_button_no_menu_and_is_not_selected(page,
     assert queue(page) == []
 
 
+def test_a_greyed_out_row_has_the_length_of_its_track(page, live, brain) -> None:
+    ask_for_the_wall(page, live)
+
+    expect(page.locator(".trow.ghost").first.locator(".time")).to_have_text("3:00")
+
+
+def test_a_range_of_rows_with_greyed_out_rows_in_it_takes_only_the_songs(page, live, brain) -> None:
+    ask_for_the_wall(page, live)
+
+    rows(page).nth(0).click()
+    rows(page).nth(6).click(modifiers=["Shift"])
+
+    expect(page.locator(".trow.selected")).to_have_count(4)
+    expect(page.locator(".selection-bar")).to_contain_text("4 songs selected")
+
+
+def test_moving_the_cursor_onto_a_greyed_out_row_selects_nothing(page, live, brain) -> None:
+    ask_for_the_wall(page, live)
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.post_data or "") if "/api/tracks/bulk" in r.url else None)
+    rows(page).nth(0).click()
+    expect(page.locator(".trow.selected")).to_have_count(1)
+
+    page.keyboard.press("ArrowDown")
+
+    expect(page.locator(".trow.ghost.cursor")).to_have_count(1)
+    expect(page.locator(".trow.selected")).to_have_count(0)
+    page.keyboard.press("5")  # (what is selected is what a rating is given to: nothing is)
+    page.wait_for_timeout(500)
+    assert sent == []
+
+
+def test_a_greyed_out_row_has_no_menu_from_the_keyboard(page, live, brain) -> None:
+    ask_for_the_wall(page, live)
+    page.locator(".trow.ghost").first.click(force=True)
+
+    page.keyboard.press("ContextMenu")
+    page.keyboard.press("Shift+F10")
+
+    expect(page.locator(".menu")).to_have_count(0)
+
+
+def test_a_greyed_out_row_cannot_be_picked_out_from_the_keyboard(page, live, brain) -> None:
+    ask_for_the_wall(page, live)
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.post_data or "") if "/api/tracks/bulk" in r.url else None)
+    page.locator(".trow.ghost").first.click(force=True)
+
+    page.keyboard.press("Control+Space")  # (what is picked out is what a rating is given to: nothing is)
+    page.keyboard.press("5")
+    page.wait_for_timeout(500)
+
+    assert sent == []
+
+
+def test_a_greyed_out_row_is_not_rated_from_the_keyboard(page, live, brain) -> None:
+    ask_for_the_wall(page, live)
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if "/api/tracks/bulk" in r.url else None)
+    page.locator(".trow.ghost").first.click(force=True)
+
+    page.keyboard.press("5")
+    page.wait_for_timeout(500)
+
+    assert sent == []
+
+
 def test_select_all_takes_only_the_songs_the_library_has(page, live, brain) -> None:
     with_albums(page, live)
     open_page(page)
@@ -241,16 +454,13 @@ def test_play_plays_the_songs_the_library_has_in_the_artists_order(page, live, b
 
 
 def test_a_row_that_is_pressed_plays_that_song_and_not_the_one_at_its_number_among_the_rows(page, live, brain) -> None:
-    with_albums(page, live)
-    open_page(page)
-    look_up(page)
-    open_album(page)
+    ask_for_the_wall(page, live)  # (rows: In the Flesh?, a greyed-out one, Another Brick, a greyed-out one, Mother, a greyed-out one, Hey You, a greyed-out one)
 
-    page.locator(".trow:not(.ghost)").nth(2).dblclick()
+    rows(page).nth(4).dblclick()
 
-    wait_until(page, f"{PLAYER}.then((m) => m.player.get().items.length === 3)")
+    wait_until(page, f"{PLAYER}.then((m) => m.player.get().items.length === 4)")
     current = page.evaluate(f"{PLAYER}.then((m) => {{ const s = m.player.get(); return s.items[s.order[s.pos]].title; }})")
-    assert current == "Another Brick in the Wall, Part 1"
+    assert current == "Mother" and queue(page) == [WALL[0], WALL[2], WALL[4], WALL[6]]
 
 
 def test_the_songs_of_an_album_are_in_the_artists_order_when_the_album_is_played_from_its_card(page, live, brain) -> None:
@@ -294,6 +504,25 @@ def test_an_album_that_was_never_asked_about_offers_to_find_its_tracklist_and_do
     expect(page.locator(".trow .title-text .t1").first).to_have_text("In the Flesh?")
     expect(page.get_by_role("button", name="Look up again")).to_be_visible()
     assert [call for call in brain.asked if call[0] == "search"] == [("search", 'releasegroup:"The Wall" AND artist:"Pink Floyd"')]
+
+
+def test_the_button_of_an_album_says_it_is_looking_and_cannot_be_pressed_at_once_and_without_waiting_for_the_next_check_of_the_jobs(page, live, brain) -> None:
+    with_albums(page, live)
+    open_album(page)
+    brain.gate = gate = threading.Event()
+    held: list = []
+    page.route("**/api/jobs", lambda route: held.append(route))  # (nothing the server says of its jobs gets to the page for now: what the page knows of the look-up is what it was told by the answer to the ask)
+    try:
+        page.get_by_role("button", name="Find the full tracklist").click()
+
+        button = page.get_by_role("button", name="Looking up…")
+        expect(button).to_be_visible()
+        expect(button).to_be_disabled()
+    finally:
+        page.unroute("**/api/jobs")  # (what was held goes on to the server as it was asked)
+        gate.set()
+    expect(page.locator(".trow.ghost")).to_have_count(5)
+    expect(page.get_by_role("button", name="Look up again")).to_be_enabled()
 
 
 def test_an_album_that_musicbrainz_has_nothing_for_says_so_and_can_be_asked_again(page, live, brain) -> None:

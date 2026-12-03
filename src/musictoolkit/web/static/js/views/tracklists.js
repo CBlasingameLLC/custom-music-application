@@ -23,18 +23,16 @@ function Short({ item }) {
 export function TracklistsView() {
   const rev = useStore(library, (s) => s.rev);
   const { items: jobItems } = useStore(jobs);
-  const [version, setVersion] = useState(0);
   const [later, setLater] = useState([]); // the pages after the first one
   const [loading, setLoading] = useState(false);
-  const { data: info, error } = useAsync(() => api('/tools/tracklists/info'), [rev, version]);
-  const { data: first } = useAsync(() => api('/tools/tracklists/albums', { params: { offset: 0, limit: PAGE } }), [rev, version]);
+  const { data: info, error } = useAsync(() => api('/tools/tracklists/info'), [rev]);
+  const { data: first } = useAsync(() => api('/tools/tracklists/albums', { params: { offset: 0, limit: PAGE } }), [rev]);
   const busy = jobItems.some((job) => WATCHED.includes(job.kind) && (job.status === 'running' || job.status === 'queued'));
 
   useEffect(() => setLater([]), [first]);
 
   useEffect(() => onJobFinished((job) => {
     if (job.kind !== 'tracklists') return;
-    setVersion((v) => v + 1);
     if (job.status === 'done' && job.result) toast(doneLine(job.result), job.result.stopped ? 'info' : 'success', 12000);
     else if (job.status === 'cancelled') toast('Stopped. What was found is kept.', 'info', 9000);
   }), []);

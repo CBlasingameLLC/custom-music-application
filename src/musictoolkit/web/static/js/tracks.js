@@ -280,7 +280,6 @@ export function TrackTable({
 
   function select(event, index, track) {
     setCursor(index);
-    if (track.ghost) return;
     pending.current = null;
     kept.current = { index: null, at: 0 };
     if (event.shiftKey && anchor.current !== null) {
