@@ -328,6 +328,8 @@ class TestDuplicates:
         expect(page.get_by_text("No duplicates found")).to_be_visible()
         expect(page.get_by_text("1 match you marked as different was left out.")).to_be_visible()
         page.get_by_role("button", name="Check the 1 I marked as different again").click()
+        # The page removes the button once the marks are cleared: a search that is started before that reads the old marks and finds nothing.
+        expect(page.get_by_role("button", name="Check the 1 I marked as different again")).to_have_count(0)
         page.get_by_role("button", name="Search again").click()
         expect(page.locator(".dup-group")).to_have_count(1)
 

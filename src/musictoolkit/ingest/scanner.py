@@ -12,9 +12,16 @@ from pathlib import Path
 import mutagen
 from mutagen.easyid3 import EasyID3
 
+from musictoolkit.ingest import names
+
 logger = logging.getLogger("musictoolkit")
 
 COMMIT_EVERY = 250  # files; keeps write transactions short and a cancelled scan's progress intact
+
+# How the tags are read (what is kept tidy, which artist a song with guests is filed under): the library says it in `kv` once every file has been read this way. A scan that finds
+# the library read another way reads every file again, once, whatever size and time they have.
+TAGS_RULES = 2
+TAGS_RULES_KEY = "tags.rules"
 
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".mp4", ".ogg", ".oga", ".opus", ".aac", ".wav", ".wma", ".aiff", ".ape"}
 
@@ -141,7 +148,7 @@ def _fields_from_tags(tags, fields: dict) -> None:
 
     def first(key: str) -> str | None:
         values = tags.get(key)
-        return values[0] if values else None
+        return names.tidy(values[0]) or None if values else None  # (kept tidy: see names.py)
 
     fields["title"] = first("title")
     fields["artist"] = first("artist")
@@ -160,6 +167,9 @@ def _fields_from_tags(tags, fields: dict) -> None:
     date_raw = first("date")
     if date_raw:
         fields["year"] = _parse_leading_int(date_raw[:4])
+
+    # A song is filed under the artist before its guests: "A feat. B" is by A, and so is the album that names it (a file that names no Album artist is given A).
+    fields["album_artist"] = names.album_artist_of(fields["artist"], fields["album_artist"]) or None
 
 
 def _read_basic_tags(path: Path) -> dict:
@@ -267,9 +277,13 @@ def scan_library(
     root: Path,
     on_progress: Callable[[int, int], None] | None = None,
     force: bool = False,
+    reread: bool = False,
 ) -> ScanResult:
     """`on_progress(done, total)` is called before each file and once more at
     the end with done == total, so a UI can show "N of M files".
+
+    `reread` reads the tags of every file again, also of the ones whose size and time are what they were (a scan leaves those alone): for when the library says something
+    about a song that the file does not (a program that kept the file's time when it wrote its tags, or a newer way of reading them).
 
     Raises LibraryUnavailable for a folder that is not there, or is empty while the library has songs in it, unless `force`
     (then every song that is not found is marked missing)."""
@@ -303,6 +317,7 @@ def scan_library(
 
         if (
             existing is not None
+            and not reread
             and not existing["is_missing"]
             and existing["file_size"] == stat.st_size
             and existing["file_mtime"] == stat.st_mtime

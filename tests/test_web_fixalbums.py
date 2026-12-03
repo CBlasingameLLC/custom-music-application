@@ -77,7 +77,7 @@ def test_a_look_tells_what_it_found_and_runs_as_its_own_kind_of_job(library) -> 
     assert (job.kind, job.title, job.status) == ("albums-scan", "Looking for albums in pieces", "done")
     assert job.result == {
         "songs": 15, "albums_before": 12, "albums_after": 5, "one_song_before": 9, "one_song_after": 1, "unwritable": 0, "fixes": 4, "edited_songs": 11, "named_songs": 1,
-        "left": 0, "kinds": {"join": 2, "compilation": 1, "names": 1}, "history": {"plays": 1, "with_album": 1},
+        "left": 0, "kinds": {"artists": 0, "join": 2, "compilation": 1, "names": 1}, "history": {"plays": 1, "with_album": 1},
     }
 
 
@@ -123,9 +123,9 @@ def test_the_list_has_the_albums_in_the_order_of_their_kind_with_what_will_be_wr
     ]
     late = page["items"][1]
     assert late["artist_set"] == 3 and late["album_set"] == 0 and late["named"] == 0 and late["folders"] == ["Late Registration"]
-    assert {(source["credit"], source["songs"]) for source in late["sources"]} == {("Kanye West feat. Adam Levine", 1), ("Kanye West feat. Lupe Fiasco", 1), ("Kanye West feat. Jamie Foxx", 1)}
+    assert {(source["credit"], source["songs"]) for source in late["sources"]} == {("Kanye West, Adam Levine", 1), ("Kanye West, Lupe Fiasco", 1), ("Kanye West, Jamie Foxx", 1)}
     assert [(row["title"], row["artist_from"], row["artist_to"]) for row in late["rows"]] == [
-        ("Heard 'Em Say", "Kanye West feat. Adam Levine", "Kanye West"), ("Touch the Sky", "Kanye West feat. Lupe Fiasco", "Kanye West"), ("Gold Digger", "Kanye West feat. Jamie Foxx", "Kanye West"),
+        ("Heard 'Em Say", "Kanye West, Adam Levine", "Kanye West"), ("Touch the Sky", "Kanye West, Lupe Fiasco", "Kanye West"), ("Gold Digger", "Kanye West, Jamie Foxx", "Kanye West"),
     ]
     named = page["items"][3]["rows"][0]
     assert (named["title"], named["album_from"], named["album_to"], named["plays"], named["also"]) == ("Life Sentence", "Life Sentence", "Give Me Convenience or Give Me Death", 1, [])
@@ -330,9 +330,9 @@ def test_nothing_is_written_while_other_songs_are_being_written_or_moved(library
 
 @pytest.fixture
 def many(tmp_path: Path):
-    """Twenty-two albums that each have a guest on one song: twenty-two albums to fix."""
+    """Twenty-two albums that each have a guest on one song (after a comma: a "feat." is filed under the artist as the file is read): twenty-two albums to fix."""
     for album in range(22):
-        for number, artist in enumerate([f"Artist {album:02d}", f"Artist {album:02d} feat. Guest"], start=1):
+        for number, artist in enumerate([f"Artist {album:02d}", f"Artist {album:02d}, Guest"], start=1):
             make_track(tmp_path / "music" / f"Album {album:02d}", f"{number}.mp3", title=f"Song {album}-{number}", artist=artist, album=f"Album {album:02d}", tracknumber=number)
     web = build_web(tmp_path, tmp_path / "music")
     scan(web)

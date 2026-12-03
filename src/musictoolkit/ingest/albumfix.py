@@ -8,6 +8,10 @@ and Organize files then puts them in three folders. The same album with its name
 What this does is look at what the files say and propose the smallest change that joins them, written into the files so that every other program groups them the same way. It does
 not guess at anything the files do not say:
 
+- **One artist, one spelling** (looked at first, so that the albums are then looked at with the names already put right): an artist written two ways ("Metallica" and "Metallica"
+  with a mark after it, "METALLICA", "Beyonce" and "Beyoncé") is two artists to the library, with two profiles. The spelling most songs use (and not one with a symbol at its end) is
+  written to the songs that have another. Guests are not this: "A feat. B" is filed under A when the file is read (see names.py), and needs no writing.
+
 - Songs are one album when their Album names are the same (case, accents, spaces and punctuation aside, and a disc in the name taken out). "Graduation (Deluxe)" is another album
   than "Graduation".
 - **The Album artist** is one of the names that the songs already carry: the one that most songs have (alone, or among guests, or before a "feat."), and at least 70 percent of them
@@ -25,13 +29,15 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from musictoolkit.ingest import names as artistnames
 from musictoolkit.ingest import tagwrite
 from musictoolkit.ingest.albumnames import Name, tidy
 from musictoolkit.recommend.planner import NOT_AN_ARTIST, fold
@@ -42,7 +48,7 @@ MIN_COMPILATION = 3  # songs of one folder that have to share an Album for them 
 SHOWN_SONGS = 6  # how many of an album's songs a fix lists
 SHOWN_SOURCES = 6  # how many of the different credits that were replaced a fix lists
 SHOWN_FOLDERS = 3
-KINDS = ("join", "compilation", "names")  # in the order they are listed
+KINDS = ("artists", "join", "compilation", "names")  # in the order they are listed
 _SEPARATORS = re.compile(r"\s*(?:,|;|/|&|\+|\bfeat\b|\bft\b|\bfeaturing\b|\bwith\b|\band\b|\bx\b|\bvs\b)\s*", re.IGNORECASE)  # (a dot after one is taken away with the punctuation)
 _BRACKETS = re.compile(r"[()\[\]]")
 _GUESTS = re.compile(r"\s*[(\[]?\s*\b(?:feat|ft|featuring|with)\b", re.IGNORECASE)
@@ -134,6 +140,12 @@ class Report:
     unwritable: int = 0  # songs that would be written to but whose format cannot be
     fixes: list[Fix] = field(default_factory=list)
     left: list[Left] = field(default_factory=list)
+    unwritable_ids: set[int] = field(default_factory=set, repr=False, compare=False)  # (which: a song that two fixes would write to is counted once)
+
+    def note_unwritable(self, song: Song) -> None:
+        if song.id not in self.unwritable_ids:
+            self.unwritable_ids.add(song.id)
+            self.unwritable += 1
 
     @property
     def edited_songs(self) -> int:
@@ -214,7 +226,8 @@ def _groups(songs: list[Song], applied: Mapping[int, Mapping[str, Any]]) -> tupl
     sizes: Counter[tuple[str, str]] = Counter()
     for song in songs:
         change = applied.get(song.id, {})
-        sizes[(change.get("album_artist") or song.raw_credit or "Unknown Artist", change.get("album") or song.album or "Unknown Album")] += 1
+        credit = change.get("album_artist") or song.album_artist or change.get("artist") or song.artist  # (the Album artist, and without one the Artist)
+        sizes[(credit or "Unknown Artist", change.get("album") or song.album or "Unknown Album")] += 1
     return len(sizes), sum(1 for n in sizes.values() if n == 1)
 
 
@@ -264,7 +277,7 @@ def _row(entry: _Entry, changes: Mapping[str, Any]) -> dict[str, Any]:
     song = entry.song
     return {
         "id": song.id, "title": song.title or Path(song.path).name, "file": Path(song.path).name,
-        "artist_from": song.raw_credit, "artist_to": changes.get("album_artist") or song.raw_credit,
+        "artist_from": song.raw_credit, "artist_to": changes.get("album_artist") or changes.get("artist") or song.raw_credit,
         "album_from": song.album, "album_to": changes.get("album") or song.album,
         "disc_to": changes.get("disc_number") or 0,
         "plays": entry.named.plays if entry.named else 0,
@@ -312,7 +325,7 @@ def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, c
         if not changes:
             continue
         if not song.writable:
-            report.unwritable += 1
+            report.note_unwritable(song)
             continue
         edits.append((entry, changes))
     if not edits:
@@ -351,24 +364,80 @@ def _cluster(entries: list[_Entry], report: Report) -> list[Fix]:
     return fixes
 
 
+def _stray(spelling: str) -> int:
+    """How many symbols an artist is written with at its ends ("Metallica" with a mark after it): the spelling to write is never the one that has more of them."""
+    count = 0
+    for text in (spelling, spelling[::-1]):
+        for char in text:
+            if not unicodedata.category(char).startswith("S"):
+                break
+            count += 1
+    return count
+
+
+def _artist_fixes(songs: list[Song], report: Report) -> dict[int, dict[str, Any]]:
+    """One artist, one spelling. The songs are grouped by the artist they are filed under (the Album artist, and without one the Artist, folded: case, accents, spaces and punctuation
+    taken out); a group that is written more than one way gets the spelling most of its songs use, and the songs that have another are written to. Returns what is written, for
+    each song, so that the albums can then be looked at as they will be."""
+    groups: dict[str, list[Song]] = defaultdict(list)
+    for song in songs:
+        key = fold(artistnames.primary(song.raw_credit))
+        if key and key not in NOT_AN_ARTIST:
+            groups[key].append(song)
+    applied: dict[int, dict[str, Any]] = {}
+    for key, members in groups.items():
+        spellings = Counter(artistnames.primary(song.raw_credit) for song in members)
+        if len(spellings) < 2:
+            continue
+        right = min(spellings, key=lambda text: (_stray(text), -spellings[text], text.islower() or text.isupper(), text))
+        edits: list[tuple[_Entry, dict[str, Any]]] = []
+        for song in members:
+            changes: dict[str, Any] = {}
+            if song.album_artist and artistnames.primary(song.album_artist) != right:
+                changes["album_artist"] = right
+            if fold(song.artist) == key and song.artist != right:  # (only a spelling of the same artist: an Artist with guests is more letters than the artist, and never folds to it)
+                changes["artist"] = right
+            if not changes:
+                continue
+            if not song.writable:
+                report.note_unwritable(song)
+                continue
+            edits.append((_Entry(song, song.album, song.disc), changes))
+        if not edits:
+            continue
+        ordered = sorted(edits, key=lambda item: (item[0].song.credit.casefold(), item[0].song.title.casefold(), item[0].song.id))
+        sources = Counter(entry.song.raw_credit for entry, _ in edits)
+        report.fixes.append(Fix(
+            key=f"artist|{key}", album=right, artist=right, kind="artists", songs=len(members), changed=len(edits), artist_set=len(edits), album_set=0, disc_set=0, named=0,
+            sources=sources.most_common(SHOWN_SOURCES), folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry, _ in edits))[:SHOWN_FOLDERS],
+            rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_SONGS]], edits=[(entry.song.id, changes) for entry, changes in edits],
+        ))
+        applied.update({entry.song.id: changes for entry, changes in edits})
+    return applied
+
+
 def analyze(songs: Iterable[Song], names: Mapping[int, Name] | None = None) -> Report:
     """What to write so that the albums the library holds in pieces become whole. `names` are the albums that the listening history gives to songs that have none of their own."""
     songs = list(songs)
     names = names or {}
     report = Report(songs=len(songs))
+    spelled = _artist_fixes(songs, report)
+    before = songs
+    songs = [replace(song, **spelled[song.id]) if song.id in spelled else song for song in songs]  # (the albums are looked at once the artists are written as they will be)
     clusters: dict[str, list[_Entry]] = defaultdict(list)
     for song in songs:
         entry = _entry(song, names.get(song.id))
         if fold(entry.album):
             clusters[fold(entry.album)].append(entry)
 
-    applied: dict[int, dict[str, Any]] = {}
+    applied: dict[int, dict[str, Any]] = {song_id: dict(changes) for song_id, changes in spelled.items()}
     for entries in clusters.values():
         for fix in _cluster(entries, report):
             report.fixes.append(fix)
-            applied.update(fix.edits)
-    report.albums_before, report.one_song_before = _groups(songs, {})
-    report.albums_after, report.one_song_after = _groups(songs, applied)
+            for song_id, changes in fix.edits:
+                applied.setdefault(song_id, {}).update(changes)
+    report.albums_before, report.one_song_before = _groups(before, {})
+    report.albums_after, report.one_song_after = _groups(before, applied)
     report.fixes.sort(key=lambda fix: (KINDS.index(fix.kind), -fix.changed, fix.key))
     for number, fix in enumerate(report.fixes):
         fix.id = number
