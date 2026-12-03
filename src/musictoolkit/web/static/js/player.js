@@ -17,7 +17,7 @@
 import { api, createStore, IOS } from './lib.js';
 import { ui } from './state.js';
 import { SPEEDS, describe, isEpisode, isStation, isTrack, isVoice, itemKey, kindOf, sameItem, streamUrl, artSrc } from './items.js';
-import { GAPLESS_BLEND, MAX_CROSSFADE, blendSeconds, equalPowerCurves, itemAt, planNext, shuffledOrder } from './transitions.js';
+import { GAPLESS_BLEND, MAX_CROSSFADE, blendSeconds, equalPowerCurves, itemAt, planNext, shuffledOrder, startingQueue } from './transitions.js';
 
 const STORAGE_KEY = 'mtk.player.v1';
 
@@ -616,18 +616,22 @@ export const keepGuestSongs = (fn) => {
 /** The songs of the queue that are waiting after the one playing and that a guest asked for, in the order they wait. */
 const waitingGuestSongs = (s) => s.order.slice(s.pos + 1).filter((index) => isGuestSong(s.items[index])).map((index) => s.items[index]);
 
-export function playQueue(allTracks, startIndex = 0, { shuffle, source = '', dj = false } = {}) {
+/** Play a list. `startIndex` is the song that was asked for, the row that was pressed; the buttons that play "this list" (Play, Shuffle) give none. A list that is shuffled and where no
+ *  song was asked for (a Shuffle button, or Play while shuffle is on) opens with any song of it that can be played, each as likely as the others: the song at 0 used to be kept
+ *  first, so every shuffle of a list opened with the same song. A list that is not shuffled opens with its first song that can be played. A Shuffle button (`shuffle: true`)
+ *  never asks for a song, whatever index it was given. */
+export function playQueue(allTracks, startIndex, { shuffle, source = '', dj = false } = {}) {
   if (!allTracks.length) return;
-  const asked = allTracks[Math.min(Math.max(startIndex, 0), allTracks.length - 1)];
-  if (asked.no_audio) {
-    player.set({ error: `Can't play "${asked.title}": ${NO_AUDIO}.` });
+  const wantShuffle = shuffle ?? player.get().shuffle;
+  const start = startingQueue(allTracks, startIndex, { shuffle: wantShuffle, button: shuffle === true });
+  if ('refused' in start) {
+    const { refused } = start;
+    const only = refused || (allTracks.length === 1 ? allTracks[0] : null);
+    player.set({ error: only ? `Can't play "${only.title}": ${NO_AUDIO}.` : "Can't play these songs: they have tags but no audio in them." });
     return;
   }
-  const tracks = withSound(allTracks);
-  const wantShuffle = shuffle ?? player.get().shuffle;
-  const first = tracks.indexOf(asked);
-  let order = wantShuffle ? shuffledOrder(tracks.length, first) : tracks.map((_, i) => i);
-  const pos = wantShuffle ? 0 : first;
+  const { tracks, pos } = start;
+  let { order } = start;
   const guests = waitingGuestSongs(player.get()); // (what the guests of a Jam asked for comes right after the song that starts)
   let items = tracks;
   if (guests.length) {

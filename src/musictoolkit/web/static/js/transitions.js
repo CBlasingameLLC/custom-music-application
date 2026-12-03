@@ -51,14 +51,44 @@ export function planNext(state, { preview = false } = {}) {
   return null;
 }
 
-export function shuffledOrder(count, firstIndex) {
+/** A shuffled order of `count` songs, with the one at `firstIndex` (when there is one) kept first and the rest shuffled. `random` is `Math.random`; a test gives its own. */
+export function shuffledOrder(count, firstIndex, random = Math.random) {
   const rest = [];
   for (let i = 0; i < count; i++) if (i !== firstIndex) rest.push(i);
   for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [rest[i], rest[j]] = [rest[j], rest[i]];
   }
   return firstIndex === undefined || firstIndex < 0 ? rest : [firstIndex, ...rest];
+}
+
+/** Where a shuffle that asks for no song in particular starts: any one of `count` songs, each as likely as the others (-1 when there are none). Keeping the song at 0 first, as a
+ *  shuffle did, made every shuffle of a list open with the same song. */
+export function randomStart(count, random = Math.random) {
+  return count > 0 ? Math.min(Math.floor(random() * count), count - 1) : -1;
+}
+
+/**
+ * The queue that playing `allTracks` makes: `{ tracks, order, pos }` (the songs that have sound, the order they play in, and where in it the first one is), or `{ refused }` when
+ * nothing can start: `refused` is the song that was asked for and is only tags, or null when the list has no song with sound at all.
+ *
+ * `startIndex` is the song that was asked for, the row that was pressed; the buttons that play a whole list give none. `shuffle` says the list is shuffled. `button` says it was a Shuffle
+ * button that was pressed, which asks for no song whatever index it was given. A shuffle that asks for no song starts at any song that can be played (`random` is `Math.random`; a test
+ * gives its own); one that asks for a song starts there, and shuffles the rest. A list that is not shuffled starts at the song asked for, or at its first song that can be played.
+ */
+export function startingQueue(allTracks, startIndex, { shuffle = false, button = false, random = Math.random } = {}) {
+  const tracks = allTracks.filter((item) => !item.no_audio);
+  let first; // the song that starts, as a place in `tracks`
+  if (!button && Number.isInteger(startIndex)) {
+    const asked = allTracks[Math.min(Math.max(startIndex, 0), allTracks.length - 1)];
+    if (asked.no_audio) return { refused: asked };
+    first = tracks.indexOf(asked);
+  } else if (!tracks.length) {
+    return { refused: null };
+  } else {
+    first = shuffle ? randomStart(tracks.length, random) : 0;
+  }
+  return { tracks, order: shuffle ? shuffledOrder(tracks.length, first, random) : tracks.map((_, i) => i), pos: shuffle ? 0 : first };
 }
 
 /** The queue item at a planned position (`plan` as returned by planNext). */

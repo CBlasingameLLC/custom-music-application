@@ -9,7 +9,7 @@ import { TrackTable } from '../tracks.js';
 import { addMatchingToBurnList, playMatching } from './library.js';
 
 const playPlaylist = (playlist, shuffle = false) =>
-  playMatching({ playlist: playlist.id }, 0, { shuffle, source: `Playlist: ${playlist.name}` });
+  playMatching({ playlist: playlist.id }, null, { shuffle, source: `Playlist: ${playlist.name}` });
 
 export function PlaylistsView() {
   const rev = useStore(library, (s) => s.rev);

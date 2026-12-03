@@ -110,6 +110,25 @@ def test_never_played_and_favorites_are_what_they_say(conn) -> None:
     assert ids(mixes.build(conn, "favorites", NOW)) == [loved]
 
 
+def test_a_mix_says_whether_its_songs_are_in_an_order_of_their_own_or_only_the_days_draw(conn) -> None:
+    """The player shuffles a draw (there is no order in it worth keeping, and the same song would open it all day) and plays the others as they are."""
+    for n in range(mixes.MIN_TRACKS):
+        add(conn, f"folk {n}", genre="Folk", year=1990 + n % 10, added_days_ago=n + 1, favorite=1)
+    repeated = add(conn, "repeated", genre="Jazz", year=1975)
+    play(conn, repeated, 3, times=2)
+
+    said = {mix_id: mixes.build(conn, mix_id, NOW) for mix_id in ("new-arrivals", "on-repeat", "unheard", "favorites", "decade-1990", mixes.genre_id("Folk"))}
+
+    assert {mix_id: found["ordered"] for mix_id, found in said.items()} == {
+        "new-arrivals": True,  # newest first
+        "on-repeat": True,  # most played first
+        "unheard": False,
+        "favorites": False,
+        "decade-1990": False,
+        mixes.genre_id("Folk"): False,
+    }
+
+
 def test_decades_and_genres_appear_only_when_there_are_enough_songs(conn) -> None:
     for n in range(mixes.MIN_TRACKS):
         add(conn, f"nineties {n}", genre="Folk", year=1990 + n % 10)
