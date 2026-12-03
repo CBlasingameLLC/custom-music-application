@@ -106,9 +106,10 @@ def fixes(job_id: str, kind: str = "", offset: int = 0, limit: int = PAGE, ctx: 
 
 @router.get("/index/{job_id}")
 def index(job_id: str, ctx: AppContext = Depends(get_ctx)) -> dict:
-    """Every album of the list in a few figures (its number, its kind, the songs written to), so that the page can count a choice without holding the whole list."""
+    """Every album of the list in a few figures (its number, its kind, the songs written to and which they are), so that the page can count a choice without holding the whole list: a song that two
+    albums write to (its artist and its album) is one song."""
     held = _held(ctx, job_id)
-    return {"items": [{"id": fix.id, "kind": fix.kind, "changed": fix.changed} for fix in held["report"].fixes]}
+    return {"items": [{"id": fix.id, "kind": fix.kind, "changed": fix.changed, "song_ids": [song_id for song_id, _ in fix.edits]} for fix in held["report"].fixes]}
 
 
 @router.get("/left/{job_id}")
@@ -137,7 +138,8 @@ def apply(body: ApplyBody, ctx: AppContext = Depends(get_ctx)) -> dict:
         raise HTTPException(status_code=422, detail="Choose albums, or everything")
     if any(ctx.jobs.is_busy(kind) for kind in WRITING):
         raise HTTPException(status_code=409, detail="Songs are already being written or moved. Try again when that is done.")
-    songs = sum(fix.changed for fix in chosen)
+    chosen.sort(key=lambda fix: fix.id)  # (in the order they were looked for: the artists first, and what an album writes after them is what a song ends with)
+    songs = albumfix.written_songs(chosen)
 
     def run(handle: JobHandle) -> dict[str, Any]:
         def progress(done: int, total: int) -> None:
@@ -147,15 +149,16 @@ def apply(body: ApplyBody, ctx: AppContext = Depends(get_ctx)) -> dict:
         with ctx.db() as conn:
             handle.update(message="Looking at the library one more time…")
             fresh = {fix.key: fix for fix in _plan(conn).fixes}
-            plan: list[tuple[int, dict[str, Any]]] = []
+            merged: dict[int, dict[str, Any]] = {}
             stale = 0
             for fix in chosen:
                 current = fresh.get(fix.key)
                 if current is None or current.edits != fix.edits:  # (it is not what the person was shown: it is not written)
                     stale += 1
                     continue
-                plan.extend(fix.edits)  # (it is what was shown: the same as `current.edits`)
-            result = tagedit.edit_each(conn, plan, on_progress=progress)
+                for song_id, changes in fix.edits:  # (it is what was shown: the same as `current.edits`; a song that two fixes write to is written once, with both)
+                    merged.setdefault(song_id, {}).update(changes)
+            result = tagedit.edit_each(conn, list(merged.items()), on_progress=progress)
         ctx.previews.pop("albums", None)  # what was shown has been used up
         return {**result.to_dict(), "albums": len(chosen) - stale, "stale": stale}
 

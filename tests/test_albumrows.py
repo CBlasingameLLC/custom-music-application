@@ -91,6 +91,16 @@ CASES = {
     "leftLine": [[{"album": "Hits", "songs": 4, "why": "two of the songs have the same disc and track number"}], [{"album": "Hits", "songs": 1, "why": "x"}]],
     "staleLine": [[{"stale": 1}], [{"stale": 3}], [{"stale": 0}], [{}], [None]],
     "chosenLine": [[0], [1], [4], [1200], [0, 1], [3, 1], [0, 2], [2, 0]],
+    "songsWritten": [
+        [[]],
+        [[{"id": 1, "song_ids": [1, 2, 3]}]],
+        [[{"id": 0, "song_ids": [1, 2]}, {"id": 2, "song_ids": [1, 2]}]],
+        [[{"id": 2, "song_ids": [1, 2]}]],
+        [[{"id": 0, "song_ids": [1, 2]}, {"id": 1, "song_ids": [3]}, {"id": 2, "song_ids": [1, 2, 3, 7]}, {"id": 3, "song_ids": [8, 9, 10, 11]}]],
+        [[{"id": 5, "song_ids": [1, 2, 3, 4, 5]}, {"id": 6, "song_ids": [1]}, {"id": 7, "song_ids": [1, 9]}]],
+        [[{"id": 5}]],
+        [[{"id": 5, "song_ids": []}, {"id": 6, "song_ids": [4, 4]}]],
+    ],
     "confirmText": [[1, 1], [4, 11], [1200, 3400], [0, 2, 1], [3, 5, 2], [2, 4, 0]],
     "batchLine": [
         [{"tracks": 11, "fields": ["album", "albumartist", "discnumber"]}],
@@ -119,6 +129,7 @@ def test_the_kinds_are_in_the_order_they_are_listed_and_have_a_title_and_a_help_
     assert said["titles"] == {"artists": "Artists written two ways", "join": "Albums in pieces", "compilation": "Compilations", "names": "Named from your listening history"}
     assert said["kindTitle"] == ["Albums in pieces", "Compilations", "Named from your listening history", "other", "Artists written two ways"]
     assert said["kindHelp"][0].startswith("The songs of one album are filed under different artists")
+    assert "with an edition in it (“Dirt” and “Dirt (2022 Remaster)”)" in said["kindHelp"][0]
     assert said["kindHelp"][1].startswith("Songs of one folder that share an album name and have no artist in common. “Various Artists” is written")
     assert said["kindHelp"][2].endswith("These are suggestions, so they start unticked.")
     assert said["kindHelp"][3] == ""
@@ -237,6 +248,12 @@ def test_albums_that_changed_since_the_look_are_told(said: dict) -> None:
 
 def test_the_choice_is_told_in_albums_and_songs(said: dict) -> None:
     assert said["chosenLine"] == ["No album is ticked", "1 album ticked", "4 albums ticked", "1,200 albums ticked", "1 artist ticked", "3 albums and 1 artist ticked", "2 artists ticked", "2 albums ticked"]
+
+
+def test_a_song_that_two_albums_write_to_is_counted_once(said: dict) -> None:
+    # (nothing; three songs of one fix; two fixes that write to the same two songs; the second alone; four fixes with 3 songs in common; three fixes, 5 songs and 1 and 2 of them again;
+    # a fix that has no list; no song in one and the same song twice in another)
+    assert said["songsWritten"] == [0, 3, 2, 2, 8, 6, 0, 1]
 
 
 def test_the_question_before_writing_says_what_is_written_and_where_it_can_be_undone(said: dict) -> None:

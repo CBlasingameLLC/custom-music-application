@@ -5,7 +5,7 @@ import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js'
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
 import { href, jobs, library, notifyError, onJobFinished, toast, trackJob } from '../state.js';
 import { undoTagEdit } from '../tagtools.js';
-import { KINDS, batchLine, by, chosenLine, confirmText, historyLine, howMany, kindHelp, kindTitle, leftLine, lookLine, moreSongs, replaced, rowChanges, rowNotes, staleLine, startsTicked, unwritableLine, written } from '../albumrows.js';
+import { KINDS, batchLine, by, chosenLine, confirmText, historyLine, howMany, kindHelp, kindTitle, leftLine, lookLine, moreSongs, replaced, rowChanges, rowNotes, songsWritten, staleLine, startsTicked, unwritableLine, written } from '../albumrows.js';
 
 const WATCHED = ['albums-scan', 'tags'];
 const PAGE = 20;
@@ -143,7 +143,7 @@ function Look({ info, busy, refresh }) {
   const index = scan?.index || [];
   const ofKind = (one) => !kind || one.kind === kind;
   const chosen = index.filter((one) => ticked.has(one.id));
-  const songs = chosen.reduce((n, one) => n + one.changed, 0);
+  const songs = songsWritten(chosen);
   const artists = chosen.filter((one) => one.kind === 'artists').length;
   const tick = (ids, on) => setTicked((prev) => { const next = new Set(prev); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); return next; });
 

@@ -153,7 +153,10 @@ def test_every_album_of_the_list_is_told_in_a_few_figures_so_that_a_choice_can_b
 
     index = web.client.get(f"{URL}/index/{job_id}").json()
 
-    assert index == {"items": [{"id": 0, "kind": "join", "changed": 4}, {"id": 1, "kind": "join", "changed": 3}, {"id": 2, "kind": "compilation", "changed": 3}, {"id": 3, "kind": "names", "changed": 1}]}
+    assert [(item["id"], item["kind"], item["changed"], len(item["song_ids"])) for item in index["items"]] == [(0, "join", 4, 4), (1, "join", 3, 3), (2, "compilation", 3, 3), (3, "names", 1, 1)]
+    with web.ctx.db() as conn:
+        known = {row["id"] for row in conn.execute("SELECT id FROM tracks")}
+    assert all(set(item["song_ids"]) <= known and len(set(item["song_ids"])) == item["changed"] for item in index["items"])
 
 
 def test_a_list_that_is_not_the_last_look_is_out_of_date(library) -> None:
@@ -448,3 +451,92 @@ def test_a_song_that_cannot_be_found_is_not_in_the_albums_that_are_counted(libra
     info = web.client.get(f"{URL}/info").json()
 
     assert (info["albums"], info["one_song"]) == (11, 8)
+
+
+# ============================================================================================================================== a song that two fixes write to
+
+
+@pytest.fixture
+def overlap(tmp_path: Path):
+    """Dirt, three songs and a fourth that has a mark after its artist and an edition in its album: the artists' fix and the album's both write to it."""
+    music = tmp_path / "music"
+    files = {
+        "Rooster": make_track(music / "d", "01.mp3", title="Rooster", artist="Alice In Chains", album="Dirt", tracknumber=1),
+        "Them Bones": make_track(music / "d", "02.mp3", title="Them Bones", artist="Alice In Chains", album="Dirt", tracknumber=2),
+        "Down in a Hole": make_track(music / "d", "03.mp3", title="Down in a Hole", artist="Alice In Chains", album="Dirt", tracknumber=3),
+        "Would?": make_track(music / "d", "04.mp3", title="Would?", artist="Alice In Chains\U0001f918", album="Dirt (2022 Remaster)", tracknumber=4),
+    }
+    web = build_web(tmp_path, music)
+    scan(web)
+    return web, files
+
+
+def test_a_song_that_the_artists_fix_and_an_album_fix_both_write_to_is_one_song_and_the_index_says_which(overlap) -> None:
+    web, _ = overlap
+
+    found = look(web)
+
+    assert found["kinds"] == {"artists": 1, "join": 1, "compilation": 0, "names": 0} and found["edited_songs"] == 1
+    items = web.client.get(f"{URL}/index/{found['job_id']}").json()["items"]
+    with web.ctx.db() as conn:
+        would = conn.execute("SELECT id FROM tracks WHERE title = 'Would?'").fetchone()["id"]
+    assert items == [{"id": 0, "kind": "artists", "changed": 1, "song_ids": [would]}, {"id": 1, "kind": "join", "changed": 1, "song_ids": [would]}]
+
+
+def test_that_song_is_written_once_with_both_and_one_undo_puts_both_back(overlap) -> None:
+    web, files = overlap
+    found = look(web)
+    before = album_tags(files["Would?"])
+
+    response = web.client.post(f"{URL}/apply", json={"job_id": found["job_id"], "everything": True})
+    done = finished(web, response)
+
+    assert response.json()["job"]["title"] == "Writing album tags to 1 song"
+    assert (done["edited"], done["albums"]) == (1, 2)
+    assert {key: album_tags(files["Would?"])[key] for key in ("artist", "album")} == {"artist": "Alice In Chains", "album": "Dirt"}
+    assert [(batch["tracks"], batch["fields"]) for batch in web.client.get(f"{URL}/info").json()["batches"]] == [(1, ["album", "artist"])]
+    with web.ctx.db() as conn:
+        assert library_albums(conn) == (1, 0)
+    assert look(web)["fixes"] == 0
+    undone = finished(web, web.client.post("/api/tags/undo", json={"batch_id": done["batch_id"]}))
+    assert undone["edited"] == 1 and album_tags(files["Would?"]) == before
+
+
+def test_the_album_alone_can_be_chosen_and_then_the_artist_is_left_as_it_was(overlap) -> None:
+    web, files = overlap
+    found = look(web)
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": found["job_id"], "ids": [1]}))
+
+    assert done["edited"] == 1
+    assert {key: album_tags(files["Would?"])[key] for key in ("artist", "album")} == {"artist": "Alice In Chains\U0001f918", "album": "Dirt"}
+    assert look(web)["kinds"] == {"artists": 1, "join": 0, "compilation": 0, "names": 0}
+
+
+@pytest.fixture
+def conflict(tmp_path: Path):
+    """A compilation (Now 54) one of whose songs has its Album artist written with a mark after it: the artists' fix writes that Album artist, the compilation's writes "Various Artists" to the same song."""
+    music = tmp_path / "music"
+    files = {
+        "Adele song": make_track(music / "f", "01.mp3", title="Adele song", artist="Adele\U0001f918", albumartist="Adele\U0001f918", album="Now 54", tracknumber=1),
+        "Song 2": make_track(music / "f", "02.mp3", title="Song 2", artist="A1", album="Now 54", tracknumber=2),
+        "Song 3": make_track(music / "f", "03.mp3", title="Song 3", artist="A2", album="Now 54", tracknumber=3),
+        "Hello": make_track(music / "g", "01.mp3", title="Hello", artist="Adele", album="25", tracknumber=1),
+        "Water Under the Bridge": make_track(music / "g", "02.mp3", title="Water Under the Bridge", artist="Adele", album="25", tracknumber=2),
+    }
+    web = build_web(tmp_path, music)
+    scan(web)
+    return web, files
+
+
+@pytest.mark.parametrize("order", [[0, 1], [1, 0]], ids=["as they were looked for", "the other way round"])
+def test_the_fixes_are_applied_in_the_order_they_were_looked_for_so_that_the_last_word_is_the_albums_whatever_order_they_are_asked_for_in(conflict, order: list[int]) -> None:
+    web, files = conflict
+    found = look(web)
+    assert found["kinds"] == {"artists": 1, "join": 0, "compilation": 1, "names": 0}
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": found["job_id"], "ids": order}))
+
+    assert done["edited"] == 3  # (the song that both write to is written once)
+    assert {key: album_tags(files["Adele song"])[key] for key in ("artist", "albumartist")} == {"artist": "Adele", "albumartist": "Various Artists"}
+

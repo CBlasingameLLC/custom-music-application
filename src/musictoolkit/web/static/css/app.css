@@ -414,7 +414,7 @@ p a:not([class]), li a:not([class]), dd a:not([class]), .subtle a:not([class]), 
 .short-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px 16px; margin: 6px 0 16px; }
 .short-album { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: var(--radius, 10px); text-decoration: none; color: inherit; min-width: 0; }
 .short-album:hover { background: var(--hover, rgba(127, 127, 127, 0.12)); }
-.short-album .cover { flex: none; }
+.short-album .cover { flex: none; width: 56px; }  /* (the size the tile asks the picture for: without a width a cover is as wide as its row, and a 64-pixel picture is drawn 300 wide) */
 .short-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .short-text strong, .short-text .subtle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meter { display: block; height: 5px; border-radius: 3px; background: var(--border, rgba(127, 127, 127, 0.3)); overflow: hidden; }
