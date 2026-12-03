@@ -406,7 +406,9 @@ def drive(args, command: list[str]) -> None:
                 first = page.locator(".seek .time").first.inner_text()
                 advanced = wait_for(lambda: page.locator(".seek .time").first.inner_text() != first, 8)
                 check(bool(advanced), "the playback position advances")
-            check(page.evaluate("document.title").startswith("▶ "), f"window title follows the song ({page.evaluate('document.title')!r})")
+            # The title is set by an effect that runs just after the buttons are drawn, so it is waited for as the button was.
+            followed = wait_for(lambda: page.evaluate("document.title").startswith("▶ "), 10, 0.1)
+            check(bool(followed), f"window title follows the song ({page.evaluate('document.title')!r})")
 
             step("a song handed to the running app")
             before = tracks_in_library(page)
