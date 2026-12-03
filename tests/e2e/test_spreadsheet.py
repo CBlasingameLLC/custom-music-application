@@ -88,7 +88,7 @@ def test_the_page_says_how_many_songs_albums_and_artists_there_are_and_what_each
     expect(page.get_by_role("heading", name="What is in it", level=2)).to_be_visible()
     tables = page.get_by_role("list", name="The tables").locator("li")
     expect(tables).to_have_count(3)
-    expect(tables.nth(0)).to_have_text(re.compile(r"^Albums · 5 rows: Artist, Album, Year, Songs, Without audio, Length, Size \(MB\), Formats, Genres, Plays, Last played, Added, Folder\.$"))
+    expect(tables.nth(0)).to_have_text(re.compile(r"^Albums · 5 rows: Artist, Album, Year, Songs, Songs on the album, Songs missing, Without audio, Length, Size \(MB\), Formats, Genres, Plays, Last played, Added, Folder\.$"))
     expect(tables.nth(1)).to_have_text(re.compile(r"^Songs · 11 rows: Artist, Album artist, Album, Disc, Track, Title, .*, Audio, Folder, File\.$"))
     expect(tables.nth(2)).to_have_text("Artists · 4 rows: Artist, Albums, Songs, Length, Size (MB), Plays, Last played, First added.")
     expect(page.get_by_text("2 files have tags but no audio: the Audio column of the songs says which.")).to_be_visible()

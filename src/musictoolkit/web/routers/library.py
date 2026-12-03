@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from musictoolkit.ingest import tracklistcache, tracklists
 from musictoolkit.web import queries
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.queries import (
@@ -204,7 +205,17 @@ def get_albums(
             f"MIN(id) AS first_id FROM ({inner}) GROUP BY aa, al ORDER BY {order} LIMIT ? OFFSET ?",
             [*sel.params, max(1, min(limit, MAX_PAGE)), max(offset, 0)],
         ).fetchall()
-    return {"total": total, "items": [_album_dict(r) for r in rows]}
+        items = [_album_dict(r) for r in rows]
+        _say_how_much(conn, rows, items)
+    return {"total": total, "items": items}
+
+
+def _say_how_much(conn: sqlite3.Connection, rows: list[sqlite3.Row], items: list[dict[str, Any]]) -> None:
+    """For the albums that have a tracklist kept that fits them: how many songs the album has on the whole (`of`), and how many of them the library has (`have`)."""
+    known = tracklistcache.progress(conn, [(r["aa"], r["al"]) for r in rows])
+    for row, item in zip(rows, items, strict=True):
+        if (counts := known.get((row["aa"], row["al"]))) is not None:
+            item["have"], item["of"] = counts
 
 
 @router.get("/albums/{key}")
@@ -213,11 +224,13 @@ def get_album(key: str, ctx: AppContext = Depends(get_ctx)) -> dict:
     with ctx.db() as conn:
         sel = build_selection(conn, album=key)
         listing = list_tracks(conn, sel, 0, MAX_PAGE)
-    if not listing["items"]:
-        raise HTTPException(status_code=404, detail="album not found")
-    tracks = listing["items"]
+        if not listing["items"]:
+            raise HTTPException(status_code=404, detail="album not found")
+        tracks = listing["items"]
+        standing = tracklistcache.standing(conn, album_artist, album, [tracklists.Have(t["id"], t["title"], t["disc"] or 0, t["track"] or 0) for t in tracks])
+        kept = standing.cached if standing is not None else tracklistcache.read(conn, album_artist, album)
     years = [t["year"] for t in tracks if t["year"]]
-    return {
+    body: dict[str, Any] = {
         "key": key,
         "album": album,
         "artist": album_artist,
@@ -226,6 +239,38 @@ def get_album(key: str, ctx: AppContext = Depends(get_ctx)) -> dict:
         "duration": sum(t["duration"] for t in tracks),
         "cover_track_id": tracks[0]["id"],
         "tracks": tracks,
+        "lookup": kept.status if kept is not None else "never",
+    }
+    if standing is not None and standing.trusted:
+        _lay_out(body, standing, key)
+    elif standing is not None:
+        body["tracklist"] = {"used": False, "title": standing.cached.tracklist.title if standing.cached.tracklist else "", "fetched_at": standing.cached.fetched_at}
+    return body
+
+
+def _lay_out(body: dict[str, Any], standing: tracklistcache.Standing, key: str) -> None:
+    """An album that has a tracklist: its songs are in the order of the album, and every track that the library does not have is a row of its own (`ghost`) in its place."""
+    by_id = {t["id"]: t for t in body["tracks"]}
+    layout = standing.outline
+    rows: list[dict[str, Any]] = []
+    for row in layout.rows:
+        if row.song is not None:
+            song = by_id[row.song]
+            song["disc"], song["track"] = row.track.disc, row.track.position  # (the number the album has it at, which the tags may not say)
+            rows.append(song)
+        else:
+            rows.append({
+                "ghost": True, "id": f"g{row.track.disc}-{row.track.position}", "title": row.track.title, "artist": body["artist"], "album_artist": body["artist"], "album": body["album"],
+                "track": row.track.position, "disc": row.track.disc, "duration": round(row.track.length_ms / 1000), "album_key": key,
+            })
+    rows += [by_id[song] for song in layout.extra]
+    tracklist = standing.cached.tracklist
+    body["tracks"] = [row for row in rows if not row.get("ghost")]
+    body["rows"] = rows
+    body["tracklist"] = {
+        "used": True, "title": tracklist.title if tracklist else "", "year": tracklist.year if tracklist else None, "release": tracklist.release if tracklist else "",
+        "fetched_at": standing.cached.fetched_at, "have": standing.have, "total": standing.total, "missing": standing.missing, "extra": len(layout.extra),
+        "discs": len({row.track.disc for row in layout.rows}),
     }
 
 

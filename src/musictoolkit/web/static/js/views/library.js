@@ -10,8 +10,9 @@ import { JamStrip } from './jam.js';
 import { emptyFilters, FilterBar, filtersToRules } from '../filters.js';
 import { addToQueue, playQueue } from '../player.js';
 import { openTagEditor } from '../tagtools.js';
-import { addToBurnList, enc, go, href, library, notifyError, route, toast } from '../state.js';
+import { addToBurnList, enc, go, href, jobs, library, notifyError, route, toast, trackJob } from '../state.js';
 import { staticFetch, TrackTable } from '../tracks.js';
+import { askLabel, missingLine, noticeLine, songsLine, sourceLine } from '../tracklistrows.js';
 
 // ------------------------------------------------------------ playing from a list
 
@@ -207,20 +208,48 @@ export function AlbumsView() {
     <${InfiniteSentinel} disabled=${state.loading || state.done} onVisible=${() => load(false)} />`;
 }
 
+/** What the album page says about the tracklist of the album, with the button that asks MusicBrainz for it (or asks again). */
+function AlbumNote({ album }) {
+  const [asking, setAsking] = useState(false);
+  const { items: jobItems } = useStore(jobs);
+  const looking = jobItems.some((job) => job.kind === 'tracklists' && (job.status === 'running' || job.status === 'queued'));
+  const used = Boolean(album.tracklist && album.tracklist.used);
+  const text = used ? [missingLine(album.tracklist), sourceLine(album.tracklist)].filter(Boolean).join(' ') : noticeLine(album);
+  async function ask() {
+    setAsking(true);
+    try {
+      const { job } = await api('/tools/tracklists/start', { method: 'POST', body: { album: album.key } });
+      trackJob(job);
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setAsking(false);
+    }
+  }
+  return html`<div class="album-note">
+    <p class="subtle">${text}</p>
+    <${Button} small icon="search" disabled=${asking || looking} onClick=${ask}>${looking ? 'Looking up…' : used ? 'Look up again' : askLabel(album)}<//>
+  </div>`;
+}
+
 export function AlbumView({ albumKey }) {
   const rev = useLibraryRev();
   const { data: album, error } = useAsync(() => api(`/albums/${albumKey}`), [albumKey, rev]);
+  const loaded = useRef({ album: null, count: 0 }); // (how many times the album has been read: the table starts again each time, since what it lists changes with it, and `rev` changes before the new reading arrives)
   if (error) return html`<${Empty} icon="disc" title="Album not found" level=${1}>${error.message}<//>`;
   if (!album) return html`<${Spinner} />`;
-  const fetchPage = useCallback(staticFetch(album.tracks), [album]);
+  if (loaded.current.album !== album) loaded.current = { album, count: loaded.current.count + 1 };
+  const rows = album.rows || album.tracks; // (with a tracklist: every track of the album, those the library does not have as greyed rows)
+  const fetchPage = useCallback(staticFetch(rows), [album]);
   const play = (index, shuffle) => playQueue(album.tracks, index, { shuffle, source: `Album: ${album.album}` }); // (a Play or Shuffle button gives `null` for the index: no song in particular)
+  const playRow = (index) => play(album.tracks.findIndex((t) => t.id === rows[index].id), false); // (a row of the table is a place on the album, a song of the queue is one the library has)
   return html`
     <div class="hero">
       <${Cover} albumKey=${album.key} name=${album.album} size=232 class="hero-art" />
       <div class="hero-text">
         <span class="eyebrow">Album</span>
         <h1>${album.album}</h1>
-        <p><a href=${href(`/artist/${enc(album.artist)}`)}>${album.artist}</a>${album.year ? ` · ${album.year}` : ''}${album.genres.length ? ` · ${album.genres.join(', ')}` : ''} · ${fmt.plural(album.tracks.length, 'song')}, ${fmt.duration(album.duration)}</p>
+        <p><a href=${href(`/artist/${enc(album.artist)}`)}>${album.artist}</a>${album.year ? ` · ${album.year}` : ''}${album.genres.length ? ` · ${album.genres.join(', ')}` : ''} · ${songsLine(album)}, ${fmt.duration(album.duration)}</p>
         <div class="hero-actions">
           <${Button} kind="primary" icon="play" onClick=${() => play(null, false)}>Play<//>
           <${Button} icon="shuffle" onClick=${() => play(null, true)}>Shuffle<//>
@@ -230,8 +259,9 @@ export function AlbumView({ albumKey }) {
         </div>
       </div>
     </div>
-    <${TrackTable} fetchPage=${fetchPage} resetKey=${album.key + rev} numbering="track" thumbs=${false}
-      columns=${['num', 'title', 'plays', 'rating', 'time', 'heart', 'more']} onPlay=${(index) => play(index, false)} />`;
+    <${AlbumNote} album=${album} />
+    <${TrackTable} fetchPage=${fetchPage} resetKey=${`${album.key}:${loaded.current.count}`} numbering="track" thumbs=${false}
+      columns=${['num', 'title', 'plays', 'rating', 'time', 'heart', 'more']} onPlay=${playRow} />`;
 }
 
 // ------------------------------------------------------------ artists

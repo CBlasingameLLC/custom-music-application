@@ -281,8 +281,9 @@ def build_selection(
         album_artist, album_name = parse_album_key(album)
         sel.where.append(f"{ALBUM_ARTIST_FIND} = ? AND {ALBUM_FIND} = ?")
         sel.params.extend([album_artist, album_name])
-        if sort == "artist":  # inside one album the natural order is disc/track
-            sel.order = "COALESCE(t.disc_number, 0), COALESCE(t.track_number, 0), t.id"
+        if sort == "artist":  # inside one album the natural order is disc/track, as the album's tracklist has it when it has one (track_order), and as the tags have it when it has not
+            sel.joins += " LEFT JOIN track_order tord ON tord.track_id = t.id"
+            sel.order = "(tord.track_id IS NULL), COALESCE(tord.disc, t.disc_number, 0), COALESCE(tord.position, t.track_number, 0), t.id"  # (the songs that have no place on the tracklist follow those that have)
 
     if artist:
         sel.where.append(f"({ARTIST_SQL} = ? OR {ALBUM_ARTIST_SQL} = ?)")

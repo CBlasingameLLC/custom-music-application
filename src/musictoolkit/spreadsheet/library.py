@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+from musictoolkit.ingest import tracklistcache
 from musictoolkit.spreadsheet import xlsx
 from musictoolkit.spreadsheet.xlsx import Column
 
@@ -32,7 +33,8 @@ FORMULA_STARTS = "=+-@\t\r"  # (a cell that starts like this is a formula to a s
 FILES = {"workbook": "xlsx", "albums": "csv", "songs": "csv", "artists": "csv"}
 
 ALBUM_COLUMNS = (
-    Column("Artist", "text", 26), Column("Album", "text", 34), Column("Year", "plain", 7), Column("Songs", "count", 8), Column("Without audio", "count", 9), Column("Length", "length", 11),
+    Column("Artist", "text", 26), Column("Album", "text", 34), Column("Year", "plain", 7), Column("Songs", "count", 8), Column("Songs on the album", "count", 10), Column("Songs missing", "count", 9),
+    Column("Without audio", "count", 9), Column("Length", "length", 11),
     Column("Size (MB)", "decimal", 10), Column("Formats", "text", 10), Column("Genres", "text", 24), Column("Plays", "count", 8), Column("Last played", "date", 12), Column("Added", "date", 12),
 )
 SONG_COLUMNS = (
@@ -129,6 +131,7 @@ def _genres(genres: list[str]) -> str | None:
 
 
 def album_rows(conn: sqlite3.Connection, where: bool) -> Iterator[list[Any]]:
+    kept = tracklistcache.found_keys(conn)  # (the albums that have a tracklist kept: how many songs they have on the whole, and how many of those the library lacks)
     cursor = conn.execute(
         f"SELECT {ALBUM_ARTIST} AS aa, {ALBUM} AS al, t.year, t.duration_seconds, t.file_size, t.format, t.genre, t.no_audio, t.date_added, t.file_path, COALESCE(h.plays, 0) AS plays, h.last_played "
         f"FROM tracks t {PLAYS} WHERE t.is_missing = 0 ORDER BY aa COLLATE NOCASE, aa, al COLLATE NOCASE, al, t.id"
@@ -139,8 +142,11 @@ def album_rows(conn: sqlite3.Connection, where: bool) -> Iterator[list[Any]]:
         folders = {_place(song["file_path"])[0] for song in songs}
         played = [song["last_played"] for song in songs if song["last_played"]]
         added = [moment(song["date_added"]) for song in songs]
+        state = tracklistcache.standing(conn, artist, album) if tracklistcache.keys(artist, album) in kept else None
+        whole = state if state is not None and state.trusted else None
         line = [
-            artist, album, min(years) if years else None, len(songs), sum(1 for song in songs if song["no_audio"]) or None, sum(song["duration_seconds"] or 0 for song in songs) or None,
+            artist, album, min(years) if years else None, len(songs), whole.total if whole else None, whole.missing if whole else None,
+            sum(1 for song in songs if song["no_audio"]) or None, sum(song["duration_seconds"] or 0 for song in songs) or None,
             megabytes(sum(song["file_size"] or 0 for song in songs)), ", ".join(sorted({song["format"].upper() for song in songs if song["format"]})) or None,
             _genres([song["genre"] for song in songs if song["genre"]]), sum(song["plays"] for song in songs), moment(max(played)) if played else None,
             max((day for day in added if day), default=None),
