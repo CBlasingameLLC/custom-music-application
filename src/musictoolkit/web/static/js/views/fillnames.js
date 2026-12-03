@@ -41,7 +41,7 @@ function Card({ fix, ticked, onTick }) {
   </section>`;
 }
 
-function Look({ info, busy, refresh }) {
+function Look({ info, busy }) {
   const [scan, setScan] = useState(null); // { jobId, result, index, items, total }
   const [pending, setPending] = useState(null);
   const [kind, setKind] = useState('');
@@ -87,7 +87,6 @@ function Look({ info, busy, refresh }) {
       setPending(null);
       if (job.status === 'done') open(job.id, job.result);
     } else if (job.kind === 'tags' && job.status === 'done' && job.result) {
-      refresh();
       if ('folders' in job.result || job.result.undo) {
         const line = staleLine(job.result);
         if (line) toast(line, 'info', 12000);
@@ -186,9 +185,7 @@ function Look({ info, busy, refresh }) {
 export function FillNamesView() {
   const rev = useStore(library, (s) => s.rev);
   const { items: jobItems } = useStore(jobs);
-  const [version, setVersion] = useState(0);
-  const refresh = () => setVersion((v) => v + 1);
-  const { data: info, error } = useAsync(() => api('/tools/names/info'), [rev, version]);
+  const { data: info, error } = useAsync(() => api('/tools/names/info'), [rev]); // (a job that finishes bumps `rev`: the counts and the recent changes are asked for again)
   const busy = jobItems.some((job) => WATCHED.includes(job.kind) && (job.status === 'running' || job.status === 'queued'));
 
   if (error) return html`<${PageHeader} title="Fill in from file names" /><p class="subtle">${error.message}</p>`;
@@ -203,7 +200,7 @@ export function FillNamesView() {
       <div class="stat"><strong>${fmt.number(blanks.albums)}</strong><span>${blanks.albums === 1 ? 'song has' : 'songs have'} no album</span></div>
     </div>
     <${JobBanner} kinds=${WATCHED} />
-    <${Look} info=${info} busy=${busy} refresh=${refresh} />
+    <${Look} info=${info} busy=${busy} />
     ${info.batches.length > 0 && html`<h2 class="section-title">Recent changes</h2>
       <div class="batch-list">
         ${info.batches.map((batch) => html`<div class="batch-row" key=${batch.batch_id}>

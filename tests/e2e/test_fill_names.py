@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import threading
 from pathlib import Path
 
 import mutagen
@@ -38,6 +40,17 @@ def with_blanks(page, live) -> dict[str, Path]:
     files = blanks(live)
     add_library(page, live)
     return files
+
+
+def hold_the_lane(live) -> threading.Event:
+    """A tag job that runs until the event is set: the page sees a job at work (the server of the test is in this process)."""
+    gate = threading.Event()
+
+    def wait(handle) -> None:
+        gate.wait(timeout=60)
+
+    live.ctx.jobs.submit("tags", "Saving tags for 1 song", wait)
+    return gate
 
 
 def open_page(page) -> None:
@@ -109,8 +122,11 @@ def test_a_look_shows_each_folder_with_what_will_be_written_and_the_guesses_unti
     with_blanks(page, live)
     open_page(page)
 
+    expect(page.get_by_role("button", name="Read the file names")).to_be_enabled()
     look(page)
 
+    expect(page.get_by_role("button", name="Read the file names")).to_have_count(0)
+    expect(page.get_by_role("button", name="Look again")).to_be_enabled()
     expect(page.locator(".fix-look")).to_have_text("7 songs would be written to, in 6 folders: 6 titles, 3 track numbers, 7 artists, 7 albums.")
     expect(cards(page)).to_have_count(6)
     wall = card(page, "Pink Floyd / The Wall", "Titles")
@@ -123,7 +139,10 @@ def test_a_look_shows_each_folder_with_what_will_be_written_and_the_guesses_unti
     expect(rows).to_have_count(3)
     expect(rows.nth(0).locator(".fix-song")).to_have_text("01 - In the Flesh.mp3")
     expect(rows.nth(0).locator(".fix-change")).to_have_text(["TitleIn the Flesh", "Track1", "AlbumThe Wall"])
+    expect(wall.locator(".fix-from")).to_have_text(str(live.library / "Pink Floyd" / "The Wall"))
+    expect(wall.locator(".chip")).to_have_class(re.compile(r"\bgood\b"))
     guess = card(page, "Pink Floyd / The Wall", "Guesses")
+    expect(guess.locator(".chip")).to_have_class(re.compile(r"\bok\b"))
     expect(guess.locator("input[type=checkbox]")).not_to_be_checked()
     expect(guess).to_have_class("fix-card off")
     expect(guess.locator(".fix-says li")).to_have_text(["A guess at the artist from the name of the folder or file is written to 3 songs."])
@@ -240,6 +259,120 @@ def test_songs_in_a_format_that_cannot_be_written_are_told(page, live) -> None:
     look(page)
 
     expect(page.get_by_text("1 song is in a format whose tags cannot be written, so it stays as it is.")).to_be_visible()
+
+
+def test_the_songs_of_a_folder_that_are_not_listed_are_counted(page, live) -> None:
+    for number in range(1, 9):
+        make_track(live.library / "Long Artist" / "Long Album", f"{number:02d} - Tune {number}.mp3")
+    add_library(page, live)
+    open_page(page)
+    look(page)
+
+    long = card(page, "Long Artist / Long Album", "Titles")
+
+    expect(long.locator(".fix-row")).to_have_count(6)
+    expect(long.locator(".fix-more")).to_have_text("and 2 more songs")
+    expect(long).to_contain_text("All 8 songs written to")
+
+
+def test_a_kind_that_no_folder_has_has_no_chip(page, live) -> None:
+    for number in range(1, 4):  # (three more songs that are tagged and filed Artist/Album, so that the folders are known to be the albums: the album of a folder is then sure)
+        make_track(live.library / "Extra Artist" / "Extra Album", f"{number:02d} - Extra {number}.mp3", title=f"Extra {number}", artist="Extra Artist", album="Extra Album", tracknumber=number)
+    for number, title in enumerate(["In the Flesh", "The Thin Ice", "Another Brick in the Wall"], start=1):
+        make_track(live.library / "Pink Floyd" / "The Wall", f"{number:02d} - {title}.mp3", artist="Pink Floyd")
+    add_library(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".chip-row[aria-label='Which folders'] button")).to_have_text(["All 1", "Titles 1"])
+
+
+def test_all_of_a_kind_that_is_ticked_at_once_leaves_the_other_kinds_as_they_are(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    page.locator(".chip-row[aria-label='Which folders'] button").nth(1).click()  # (the titles: ticked already; the guesses are not)
+
+    page.get_by_role("button", name="Tick all of this kind", exact=True).click()
+
+    expect(page.locator(".fix-chosen")).to_have_text("3 folders ticked")
+    page.locator(".chip-row[aria-label='Which folders'] button").nth(0).click()
+    expect(page.locator(".fix-chosen")).to_have_text("3 folders ticked")
+
+
+def test_a_new_look_shows_all_the_kinds_again(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    chips = page.locator(".chip-row[aria-label='Which folders'] button")
+    chips.nth(3).click()
+    expect(cards(page)).to_have_count(3)
+
+    page.get_by_role("button", name="Look again").click()
+
+    expect(chips.nth(0)).to_have_attribute("aria-pressed", "true")
+    expect(cards(page)).to_have_count(6)
+    expect(page.locator(".dup-help")).to_have_count(0)
+
+
+def test_the_list_of_what_was_left_alone_is_asked_for_once(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url) if "/tools/names/left/" in request.url else None)
+
+    for _ in range(3):
+        page.locator(".fix-left summary").click()
+        page.wait_for_timeout(300)
+
+    assert len(asked) == 1, asked
+    expect(page.locator(".fix-left li")).to_have_count(1)
+
+
+def test_a_look_cannot_be_asked_for_before_there_is_a_folder(page, live) -> None:
+    open_page(page)
+
+    expect(page.get_by_role("button", name="Read the file names")).to_be_disabled()
+    expect(page.get_by_role("heading", name="No music folder yet")).to_be_visible()
+
+
+def test_a_look_and_an_undo_wait_while_a_job_is_at_work(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    write(page, 7)
+    expect(page.get_by_text("Updated tags on 7 songs")).to_be_visible()
+    expect(cards(page)).to_have_count(3)
+    expect(page.locator(".batch-row")).to_have_count(1)
+
+    gate = hold_the_lane(live)
+    try:
+        expect(page.get_by_role("button", name="Look again")).to_be_disabled()
+        expect(page.locator(".batch-row").get_by_role("button", name="Undo")).to_be_disabled()
+        expect(page.get_by_role("button", name="Tick all", exact=True)).to_be_disabled()
+    finally:
+        gate.set()
+
+    expect(page.get_by_role("button", name="Look again")).to_be_enabled()
+    expect(page.locator(".batch-row").get_by_role("button", name="Undo")).to_be_enabled()
+
+
+def test_a_tag_edit_from_somewhere_else_does_not_start_a_new_look(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url) if request.url.endswith("/api/tools/names/scan") else None)
+    look(page)
+    song = api(page, "/tracks?limit=1")["items"][0]["id"]
+
+    job = api(page, "/tags/edit", "POST", {"ids": [song], "changes": {"genre": "Rock"}})["job"]
+    wait_until(page, f"fetch('/api/jobs/{job['id']}').then((r) => r.json()).then((j) => j.status === 'done')", 30)
+    page.wait_for_timeout(5000)  # (the page asks which jobs are done every four seconds when none is running)
+
+    assert len(asked) == 1, asked
+    expect(cards(page)).to_have_count(6)
 
 
 # ============================================================================================================================== writing
