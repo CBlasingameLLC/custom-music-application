@@ -8,7 +8,8 @@ Builds a database of invented songs and plays (a few thousand artists, a long ta
 of listening), starts the app in-process, and asks every screen's endpoint for its data three times. Prints the first
 call (nothing warmed up) and the slowest repeat for each, and exits 1 if either is over its budget: --budget-ms for
 every screen, except that the first call of a Stats period may take up to --stats-first-ms (it reads the whole of that
-period of listening once; the answer is then kept until the history changes). Rows are inserted directly, so building
+period of listening once; the answer is then kept until the history changes) and that the DJ may take up to --dj-ms to
+choose ten songs (in sets and one at a time; the app asks for them in the background, once every ten songs). Rows are inserted directly, so building
 the library takes seconds. Run it with the Python that has Music Toolkit installed.
 """
 
@@ -58,6 +59,7 @@ def main() -> None:
     parser.add_argument("--plays", type=int, default=300_000)
     parser.add_argument("--budget-ms", type=float, default=450.0)
     parser.add_argument("--stats-first-ms", type=float, default=6000.0, help="how long the first call of a Stats period may take")
+    parser.add_argument("--dj-ms", type=float, default=1500.0, help="how long the DJ may take to choose ten songs (it is asked in the background, once every ten songs)")
     parser.add_argument("--db", type=Path, help="time this database (a copy; it is upgraded if it is old) instead of building one")
     args = parser.parse_args()
 
@@ -84,8 +86,8 @@ def main() -> None:
     print(f"{songs:,} songs and {plays:,} plays (opened and upgraded in {time.time() - started:.1f}s)")
     client = TestClient(create_app(db_path=work / "library.db", config_path=work / "config.toml", config=config), raise_server_exceptions=True)
 
-    def get(path: str):
-        response = client.get(path)
+    def get(path: str, body: dict | None = None):
+        response = client.get(path) if body is None else client.post(path, json=body)
         assert response.status_code == 200, f"{path}: {response.status_code} {response.text[:200]}"
         return response.json()
 
@@ -109,18 +111,21 @@ def main() -> None:
         *((f"Subsonic: albums, {kind}", f"/rest/getAlbumList2?{sub}&type={kind}&size=100") for kind in ("alphabeticalByName", "newest", "frequent", "recent", "random", "starred")),
         ("Subsonic: random songs", f"/rest/getRandomSongs?{sub}&size=100"), ("Subsonic: genres", f"/rest/getGenres?{sub}"), ("Subsonic: starred", f"/rest/getStarred2?{sub}"),
         ("Subsonic: search", f"/rest/search3?{sub}&query=Artist+0001"), ("Subsonic: search, nothing typed", f"/rest/search3?{sub}&query=&songCount=100&albumCount=100&artistCount=100"),
+        ("DJ: ten songs, in sets", "/api/dj/next", {"count": 10, "mix": 0.5, "recent": some[:3], "queued": some[3:5], "sets": True, "seed": 3}),
+        ("DJ: ten songs, one at a time", "/api/dj/next", {"count": 10, "mix": 0.5, "recent": some[:3], "queued": some[3:5], "sets": False, "seed": 3}),
     ]
     over = 0
     print(f"{'screen':<34}{'first call':>12}{'slowest repeat':>17}")
-    for name, path in cases:
+    for name, path, *body in cases:
         times = []
         for _ in range(3):
             began = time.perf_counter()
-            get(path)
+            get(path, *body)
             times.append((time.perf_counter() - began) * 1000)
         first, repeat = times[0], max(times[1:])
-        first_budget = args.stats_first_ms if name.startswith("Stats: ") and name != "Stats: years" else args.budget_ms
-        late = first > first_budget or repeat > args.budget_ms
+        budget = args.dj_ms if name.startswith("DJ: ") else args.budget_ms
+        first_budget = args.stats_first_ms if name.startswith("Stats: ") and name != "Stats: years" else budget
+        late = first > first_budget or repeat > budget
         over += late
         print(f"{name:<34}{first:>9.0f} ms{repeat:>14.0f} ms{'  <- over budget' if late else ''}")
     if over:

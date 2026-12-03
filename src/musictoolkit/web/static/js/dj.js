@@ -1,7 +1,7 @@
 // The DJ in the browser: an endless queue that adds songs when few are left, and the skips it is told of.
 //
-// The choosing is the server's (it knows the history). What this keeps is where the queue is: which songs are played, which are waiting, and what kind the DJ said each of them was,
-// so that the server can carry its shares on from one top-up to the next without keeping a sitting of its own.
+// The choosing is the server's (it knows the history). What this keeps is where the queue is: which songs are played, which are waiting, what kind the DJ said each of them was and which set it
+// said it was in, so that the server can carry its shares and its programme on from one top-up to the next without keeping a sitting of its own.
 import { api, createStore, viewerOffset } from './lib.js';
 import { isTrack } from './items.js';
 import { addToQueue, dropUpcoming, onQueueReplaced, onSongSkipped, player, playQueue } from './player.js';
@@ -21,6 +21,7 @@ const BATCH = 10; // songs it adds each time
 const RETRY_AFTER = 15000; // ms to wait after a failed ask
 const EMPTY_AFTER = 60000; // ms to wait after an ask that found nothing to add (a small library with all of it queued)
 const KINDS_SENT = 20; // the kinds of this many of the last songs go back with each ask
+const TAIL_SENT = 40; // and the sets of this many (the last eight sets are what the DJ looks back at)
 
 const saved = (() => {
   try {
@@ -32,20 +33,20 @@ const saved = (() => {
 
 const nearest = (mix) => MIXES.reduce((best, m) => (Math.abs(m.value - mix) < Math.abs(best.value - mix) ? m : best), MIXES[1]).value;
 
-export const dj = createStore({ on: Boolean(saved.on), mix: nearest(Number.isFinite(saved.mix) ? saved.mix : 0.5), busy: false, error: '' });
+export const dj = createStore({ on: Boolean(saved.on), mix: nearest(Number.isFinite(saved.mix) ? saved.mix : 0.5), sets: saved.sets !== false, busy: false, error: '' });
 let seed = Number(saved.seed) || 0;
 let pending = false;
 let retryAt = 0;
 
 function remember() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ on: dj.get().on, mix: dj.get().mix, seed }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ on: dj.get().on, mix: dj.get().mix, sets: dj.get().sets, seed }));
   } catch {
     /* storage may be unavailable */
   }
 }
 
-/** What the server is told of the queue: the songs played (the last one is the song that is playing), the songs waiting, and the kinds of the last songs the DJ added. */
+/** What the server is told of the queue: the songs played (the last one is the song that is playing), the songs waiting, the kinds of the last songs the DJ added and the sets they were in. */
 export function queueFor(state = player.get()) {
   const songs = state.order.map((i) => state.items[i]);
   const upto = Math.max(state.pos, -1) + 1;
@@ -53,13 +54,14 @@ export function queueFor(state = player.get()) {
     recent: songs.slice(0, upto).filter(isTrack).slice(-60).map((t) => t.id),
     queued: songs.slice(upto).filter(isTrack).map((t) => t.id),
     kinds: songs.map((t) => t.dj?.kind).filter(Boolean).slice(-KINDS_SENT),
+    tail: songs.filter((t) => t.dj).map((t) => (t.dj.set ? { type: t.dj.set.type, key: t.dj.set.key } : { type: 'single', key: '' })).slice(-TAIL_SENT),
   };
 }
 
 function ask(count, extra = {}) {
   seed += 1;
   remember();
-  return api('/dj/next', { method: 'POST', body: { count, mix: dj.get().mix, seed, tz: viewerOffset(), ...queueFor(), ...extra } });
+  return api('/dj/next', { method: 'POST', body: { count, mix: dj.get().mix, sets: dj.get().sets, seed, tz: viewerOffset(), ...queueFor(), ...extra } });
 }
 
 async function topUp() {
@@ -103,7 +105,7 @@ export async function startDj({ from = null } = {}) {
   try {
     const { tracks } = await api('/dj/next', {
       method: 'POST',
-      body: { count: BATCH, mix: dj.get().mix, seed: ++seed, tz: viewerOffset(), recent: from ? [from.id] : [], queued: [], kinds: [] },
+      body: { count: BATCH, mix: dj.get().mix, sets: dj.get().sets, seed: ++seed, tz: viewerOffset(), recent: from ? [from.id] : [], queued: [], kinds: [], tail: [] },
     });
     if (!tracks.length && !from) {
       toast('There is nothing for the DJ to play yet: add music to the library first', 'info');
@@ -134,6 +136,19 @@ export function carryOn() {
   retryAt = 0;
   dj.set({ on: true, error: '' });
   remember();
+}
+
+/** Play in sets, or one song at a time. If the DJ is on, what was waiting is taken away and chosen again, so that the change is heard at the next song and not ten songs later. */
+export function setSets(value) {
+  const sets = Boolean(value);
+  if (sets === dj.get().sets) return;
+  dj.set({ sets });
+  remember();
+  if (dj.get().on) {
+    dropUpcoming();
+    retryAt = 0;
+    check();
+  }
 }
 
 /** Move the slider. If the DJ is on, what was waiting is taken away and chosen again, so that the change is heard at the next song and not ten songs later. */

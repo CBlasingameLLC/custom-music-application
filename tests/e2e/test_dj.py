@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -66,12 +68,13 @@ def test_home_offers_the_dj_and_starting_it_plays_songs_each_with_its_reason(pag
     expect(page.locator(".playerbar .pb-text .t1")).not_to_be_empty()
     expect(strip.get_by_role("button", name="Stop the DJ")).to_be_visible()
     page.evaluate("location.hash = '#/now'")
-    expect(page.locator(".np-why")).to_have_text("Added today and not played yet")
+    expect(page.locator(".np-why")).to_have_text(re.compile(r"^Just added \(1 of \d\): Added today and not played yet$"))  # (the songs were all added today: a set of the songs just added, and the reason of the song itself)
     page.get_by_role("tab", name="Up next").click()
     expect(page.locator(".qrow")).to_have_count(SONGS)
     expect(page.locator(".queue-head")).to_contain_text("Playing from DJ")
     reasons = page.locator(".qrow .t3").all_inner_texts()
-    assert len(reasons) == SONGS and set(reasons) == {"Added today and not played yet"}, "every waiting song says why it is there"
+    assert len(reasons) == SONGS and all(reason.endswith("Added today and not played yet") for reason in reasons), "every waiting song says why it is there"
+    assert re.match(r"^.+ \(1 of \d\): ", reasons[0]) and sum(1 for reason in reasons if re.match(r"^.+ \(\d of \d\): ", reason)) >= 3, "and which set it is in, and which song of it (the songs that are in no set say only why they are there)"
 
 
 def test_nothing_is_offered_for_an_empty_library_and_there_is_no_strip_to_start_it_from(page, live):
@@ -109,6 +112,8 @@ def test_the_dj_adds_songs_when_three_or_fewer_are_left_and_tells_the_server_wha
     assert len(calls) == 2
     top_up = calls[1]
     assert len(top_up["recent"]) == 7 and len(top_up["queued"]) == 2 and top_up["kinds"] == ["new"] * SONGS and top_up["mix"] == 0.5
+    told = page.evaluate(f"{PLAYER}.then((m) => m.player.get().items.slice(0, {SONGS}).map((t) => t.dj.set))")
+    assert top_up["sets"] is True and top_up["tail"] == [{"type": found["type"], "key": found["key"]} if found else {"type": "single", "key": ""} for found in told], "and which set each of them was in, so that the next sets are not the last ones again"
     assert top_up["seed"] > calls[0]["seed"], "each ask has a seed of its own, so that the draws differ"
     added = page.evaluate(f"{PLAYER}.then((m) => m.player.get().items.slice({SONGS}).map((t) => t.id))")
     assert added and not set(added) & set(top_up["queued"]), "what was already waiting is not added a second time"
@@ -249,7 +254,7 @@ def test_on_a_phone_the_strip_fits_and_the_reason_is_under_the_title_and_in_the_
     page.get_by_role("button", name="Start the DJ").tap()
     wait_until(page, f"{PLAYER}.then((m) => m.player.get().source === 'DJ' && m.player.get().playing)", 20)
     page.evaluate("location.hash = '#/now'")
-    expect(page.locator(".np-page-player .np-why")).to_have_text("Added today and not played yet")
+    expect(page.locator(".np-page-player .np-why")).to_contain_text("Added today and not played yet")
     page.get_by_role("tab", name="Up next").tap()
     expect(page.locator(".np-page-queue .qrow .t3").first).to_be_visible()
     expect(page.locator(".np-page-queue").get_by_role("button", name="DJ", exact=True)).to_have_attribute("aria-pressed", "true")
@@ -286,3 +291,75 @@ def test_the_dj_screens_pass_axe_with_the_dj_off_and_on(browser, live, theme):
     look("Settings, how the DJ chooses")
     assert not found, "\n".join(found)
     next(pages, None)
+
+
+# ------------------------------------------------------------------------------------------- sets
+
+
+def settings_switch(page):
+    page.evaluate("location.hash = '#/settings'")
+    expect(page.get_by_role("heading", name="DJ", exact=True)).to_be_visible()
+    return page.get_by_role("checkbox", name=re.compile(r"^Play in sets"))
+
+
+def test_the_dj_plays_in_sets_unless_it_is_switched_off_in_settings_and_says_how_many_albums_it_can_play_in_order(page, live):
+    add_library(page, live)
+    box = settings_switch(page)
+    expect(box).to_be_checked()
+    expect(page.locator(".diag", has_text="Albums it can play in order")).to_contain_text("0 (albums with four songs or more)")
+
+    calls = asked(page)
+    box.uncheck()
+    expect(box).not_to_be_checked()
+    assert page.evaluate("JSON.parse(localStorage.getItem('mtk.dj.v1')).sets") is False
+    start(page)
+
+    assert calls[0]["sets"] is False and calls[0]["tail"] == []
+    page.evaluate("location.hash = '#/now'")
+    expect(page.locator(".np-why")).to_have_text("Added today and not played yet")
+    assert page.evaluate(f"{PLAYER}.then((m) => m.player.get().items.every((t) => !t.dj.set))")
+
+
+def test_the_page_tells_the_dj_of_the_last_sixty_songs_played_the_songs_waiting_the_last_twenty_kinds_and_the_sets_of_the_last_forty_songs(page, live):
+    add_library(page, live)
+
+    told = page.evaluate("""import('/static/js/dj.js').then((m) => {
+        const kinds = ['familiar', 'rediscover', 'new'];
+        const items = Array.from({ length: 150 }, (_, i) => ({ id: i + 1, dj: { kind: kinds[i % 3], set: i % 5 === 0 ? undefined : { type: 'genre', key: 'g' + i } } }));
+        return m.queueFor({ items, order: items.map((_, i) => i), pos: 119 });
+    })""")
+
+    assert told["recent"] == list(range(61, 121)), "the last sixty songs that were played, and the one that is playing last"
+    assert told["queued"] == list(range(121, 151))
+    assert told["kinds"] == [["familiar", "rediscover", "new"][i % 3] for i in range(130, 150)], "the kinds of the last twenty songs"
+    assert told["tail"] == [{"type": "genre", "key": f"g{i}"} if i % 5 else {"type": "single", "key": ""} for i in range(110, 150)], "the set of each of the last forty (a song in none is a set of its own)"
+
+
+def test_switching_sets_to_what_they_already_are_changes_nothing_and_takes_nothing_away(page, live):
+    add_library(page, live)
+    start(page)
+    waiting = f"{PLAYER}.then((m) => {{ const s = m.player.get(); return s.order.slice(s.pos + 1).map((i) => s.items[i].id); }})"
+    before = page.evaluate(waiting)
+    assert before
+    calls = asked(page)
+
+    page.evaluate("import('/static/js/dj.js').then((m) => m.setSets(true))")  # (sets are on)
+    page.wait_for_timeout(1500)
+
+    assert page.evaluate(waiting) == before and not calls, "what was waiting is still waiting, and nothing was asked for"
+
+
+def test_switching_sets_off_while_the_dj_plays_takes_away_what_was_waiting_and_asks_again(page, live):
+    add_library(page, live)
+    start(page)
+    calls = asked(page)
+
+    settings_switch(page).uncheck()
+
+    until(page, lambda: any(call["sets"] is False for call in calls))
+    waiting = f"{PLAYER}.then((m) => {{ const s = m.player.get(); return s.order.slice(s.pos + 1).map((i) => s.items[i]); }})"
+    wait_until(page, f"{waiting}.then((w) => w.length > 0 && w.every((t) => t.dj && !t.dj.set))", 20)  # (the song that is playing is in the set it was chosen in; what was waiting is chosen again, one at a time)
+    page.evaluate("location.hash = '#/now'")
+    page.get_by_role("tab", name="Up next").click()
+    reasons = page.locator(".qrow:not(.current) .t3").all_inner_texts()
+    assert reasons and set(reasons) == {"Added today and not played yet"}

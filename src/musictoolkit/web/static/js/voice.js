@@ -68,7 +68,7 @@ function waitingAt(song, state = player.get()) {
 let asking = Promise.resolve(); // the asks go to the server one after the other, in the order of the songs: the words of the song that comes first are made first
 
 function ask(song) {
-  const asked = asking.then(() => api('/voice/prepare', { method: 'POST', body: { track_id: song.id, why: song.dj?.why || '' } }));
+  const asked = asking.then(() => api('/voice/prepare', { method: 'POST', body: { track_id: song.id, why: song.dj?.reason || song.dj?.why || '' } }));
   asking = asked.catch(() => {});
   return asked;
 }

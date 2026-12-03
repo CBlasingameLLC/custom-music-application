@@ -59,6 +59,10 @@ def test_the_dj_does_not_offer_what_is_already_in_the_queue_and_carries_the_slid
         {"recent": list(range(201))},
         {"queued": list(range(501))},
         {"recent": ["a"]},
+        {"tail": [{"type": "disco", "key": ""}]},
+        {"tail": [{"type": "album", "key": "x" * 301}]},
+        {"tail": [{"type": "album"}] * 101},
+        {"sets": "sometimes"},
     ],
 )
 def test_an_ask_that_makes_no_sense_is_refused_with_a_422_and_nothing_is_searched(web, body) -> None:
@@ -103,3 +107,64 @@ def test_there_is_nothing_to_play_in_an_empty_library_and_no_error(empty_web) ->
     answer = empty_web.client.post("/api/dj/next", json={"count": 5})
     assert answer.status_code == 200 and answer.json() == {"tracks": [], "relaxed": []}
     assert empty_web.client.get("/api/dj/status").json()["songs"] == 0
+
+
+# ------------------------------------------------------------------------------------------- sets
+
+
+def long_album(web, name: str = "Long Album", songs: int = 8) -> list[int]:
+    """An album of songs by different artists with no genre and no year: nothing to make of it but a run of the album."""
+    with web.ctx.db() as conn:
+        ids = [
+            conn.execute(
+                "INSERT INTO tracks (file_path, title, artist, album_artist, album, track_number, disc_number, is_missing, no_audio) VALUES (?, ?, ?, 'Various Artists', ?, ?, 1, 0, 0)",
+                (f"/music/v/{name}/{number}.mp3", f"{name} song {number}", f"Guest {number}", name, number),
+            ).lastrowid
+            for number in range(1, songs + 1)
+        ]
+        conn.commit()
+    return ids
+
+
+def test_the_dj_plays_in_sets_and_each_song_says_which_set_it_is_in_and_the_reason_it_has_alone(web) -> None:
+    ids = long_album(web)
+
+    answer = web.client.post("/api/dj/next", json={"count": 17, "mix": 0.5, "seed": 2}).json()
+
+    assert any("set" in t["dj"] for t in answer["tracks"]) and len(answer["tracks"]) >= 17
+    runs = [t for t in answer["tracks"] if t["dj"].get("set", {}).get("type") == "album"]
+    assert runs and [t["id"] for t in runs] == sorted(t["id"] for t in runs) and {t["id"] for t in runs} <= set(ids), "a run of the album, in its order"
+    first = runs[0]["dj"]
+    assert first["set"]["title"] == "From the album “Long Album”" and first["set"]["n"] == 1
+    assert first["set"]["of"] == len(runs) and first["set"]["why"] == "You have not played any of its 8 songs"
+    assert first["reasons"][0] == first["set"]["why"] and first["why"] == f"{first['set']['title']} (1 of {len(runs)}): {first['reason']}"
+    assert first["reason"].startswith(("Added ", "In your library")), "what was counted for the song alone"
+    assert [t["dj"]["set"]["n"] for t in runs] == list(range(1, len(runs) + 1))
+
+
+def test_a_song_that_is_chosen_alone_has_no_set_and_its_reason_is_the_one_it_is_shown_with(web) -> None:
+    long_album(web)
+
+    answer = web.client.post("/api/dj/next", json={"count": 5, "sets": False, "seed": 2}).json()
+
+    assert len(answer["tracks"]) == 5
+    for track in answer["tracks"]:
+        assert "set" not in track["dj"] and track["dj"]["reason"] == track["dj"]["why"] == track["dj"]["reasons"][0]
+
+
+def test_the_sets_the_last_songs_were_in_go_back_with_each_ask_and_are_not_played_again(web) -> None:
+    long_album(web)
+    told = [{"type": "album", "key": "Various Artists | Long Album"}] * 4
+
+    asked = [web.client.post("/api/dj/next", json={"count": 17, "seed": seed, "tail": told}).json() for seed in range(1, 9)]
+    free = [web.client.post("/api/dj/next", json={"count": 17, "seed": seed}).json() for seed in range(1, 9)]
+
+    assert any(t["dj"].get("set", {}).get("key") == "Various Artists | Long Album" for answer in free for t in answer["tracks"])
+    assert not any(t["dj"].get("set", {}).get("key") == "Various Artists | Long Album" for answer in asked for t in answer["tracks"]), "the album of the last set is not the next set"
+
+
+def test_status_says_how_many_albums_it_can_play_a_run_of(web) -> None:
+    assert web.client.get("/api/dj/status").json()["albums"] == 0
+    long_album(web)
+
+    assert web.client.get("/api/dj/status").json()["albums"] == 1

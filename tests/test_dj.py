@@ -661,4 +661,4 @@ def test_status_counts_the_kinds_and_the_skips(conn) -> None:
     dj.record_skip(conn, found["new"][0], 1000, NOW)
     skip_at(conn, found["new"][1], 100)
     state = dj.status(conn, NOW)
-    assert state == {"songs": 180, "kinds": {"familiar": 60, "rediscover": 60, "new": 60}, "skips": 2, "skips_30d": 1}
+    assert state == {"songs": 180, "kinds": {"familiar": 60, "rediscover": 60, "new": 60}, "skips": 2, "skips_30d": 1, "albums": 20}  # (twenty albums of nine songs: the albums it can play a run of)
