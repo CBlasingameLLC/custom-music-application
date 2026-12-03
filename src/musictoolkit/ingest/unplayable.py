@@ -57,10 +57,11 @@ def albums(conn: sqlite3.Connection) -> list[Album]:
     held: dict[tuple[str, str], list[sqlite3.Row]] = defaultdict(list)
     for row in rows:
         held[(row["artist"], row["album"])].append(row)
+    # (`aa` and `al`, and not `artist` and `album`: a name that a column has too means the column in a GROUP BY, which would count the songs of an album for each artist they are by and not for the album)
     totals = {
-        (row["artist"], row["album"]): row["n"]
-        for row in conn.execute(f"SELECT {ALBUM_ARTIST} AS artist, {ALBUM} AS album, COUNT(*) AS n FROM tracks WHERE is_missing = 0 GROUP BY artist, album")
-        if (row["artist"], row["album"]) in held
+        (row["aa"], row["al"]): row["n"]
+        for row in conn.execute(f"SELECT {ALBUM_ARTIST} AS aa, {ALBUM} AS al, COUNT(*) AS n FROM tracks WHERE is_missing = 0 GROUP BY aa, al")
+        if (row["aa"], row["al"]) in held
     }
     found = []
     for (artist, album), members in held.items():

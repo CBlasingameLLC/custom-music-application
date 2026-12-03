@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from musictoolkit.db.connection import connect
 from musictoolkit.ingest import unplayable
 from musictoolkit.ingest.unplayable import Album, Result
 from tests.conftest import build_web, make_stub, make_track, scan
@@ -112,6 +113,18 @@ def test_songs_whose_files_cannot_be_found_and_songs_that_play_are_not_listed(li
 
     assert [(a.album, a.songs) for a in found] == [("Adam and Eve", 3)]
     assert figures == {"files": 3, "albums": 1, "bytes": sum(files[t].stat().st_size for t in ("Adam and Eve", "Phobia", "Delicious"))}
+
+
+def test_an_album_whose_songs_are_by_different_artists_but_one_album_artist_is_one_album_with_all_its_songs(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "library.db")
+    for number, (artist, no_audio) in enumerate([("Guest A", 1), ("Guest B", 0), ("Guest C", 0), ("Guest D", 0)]):
+        conn.execute("INSERT INTO tracks (file_path, title, artist, album_artist, album, no_audio, is_missing) VALUES (?, ?, ?, 'Host', 'The Wall', ?, 0)", (f"/m/{number}.mp3", f"S{number}", artist, no_audio))
+    conn.commit()
+
+    (album,) = unplayable.albums(conn)
+
+    assert (album.artist, album.album, album.songs, album.total, album.whole) == ("Host", "The Wall", 1, 4, False)
+    assert album.to_dict()["playable"] == 3
 
 
 def test_the_summary_counts_the_files_the_albums_and_the_room_they_take(library) -> None:

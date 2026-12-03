@@ -55,21 +55,27 @@ function Look({ info, busy, refresh }) {
   const [left, setLeft] = useState(null);
   const pendingRef = useRef(null);
   pendingRef.current = pending;
+  // Which look the page is on: it moves on each time a look is asked for, so that what the look before it was still being asked (its list, a kind of it, more of it, what it left alone) is thrown away when
+  // the answer comes, and so is the error the server gives for it ("That list is out of date": the server keeps only the last look, and that is the one the page has moved on to).
+  const latest = useRef(0);
 
   async function open(jobId, result) {
+    const mine = latest.current;
     try {
       const { items: index } = await api(`/tools/albums/index/${jobId}`);
       const page = await api(`/tools/albums/fixes/${jobId}`, { params: { offset: 0, limit: PAGE } });
+      if (latest.current !== mine) return;
       setTicked(new Set(index.filter((one) => startsTicked(one.kind)).map((one) => one.id)));
       setKind('');
       setLeft(null);
       setScan({ jobId, result, index, items: page.items, total: page.total });
     } catch (error) {
-      notifyError(error);
+      if (latest.current === mine) notifyError(error);
     }
   }
 
   async function look() {
+    latest.current += 1;
     setScan(null);
     try {
       const { job } = await api('/tools/albums/scan', { method: 'POST' });
@@ -100,22 +106,24 @@ function Look({ info, busy, refresh }) {
   }), []);
 
   async function showKind(next) {
+    const mine = latest.current;
     setKind(next);
     try {
       const page = await api(`/tools/albums/fixes/${scan.jobId}`, { params: { kind: next, offset: 0, limit: PAGE } });
-      setScan((prev) => prev && { ...prev, items: page.items, total: page.total });
+      if (latest.current === mine) setScan((prev) => prev && { ...prev, items: page.items, total: page.total });
     } catch (error) {
-      notifyError(error);
+      if (latest.current === mine) notifyError(error);
     }
   }
 
   async function showMore() {
+    const mine = latest.current;
     setLoading(true);
     try {
       const page = await api(`/tools/albums/fixes/${scan.jobId}`, { params: { kind, offset: scan.items.length, limit: PAGE } });
-      setScan((prev) => prev && { ...prev, items: [...prev.items, ...page.items], total: page.total });
+      if (latest.current === mine) setScan((prev) => prev && { ...prev, items: [...prev.items, ...page.items], total: page.total });
     } catch (error) {
-      notifyError(error);
+      if (latest.current === mine) notifyError(error);
     } finally {
       setLoading(false);
     }
@@ -123,10 +131,12 @@ function Look({ info, busy, refresh }) {
 
   async function showLeft(event) {
     if (!event.target.open || left || !scan) return;
+    const mine = latest.current;
     try {
-      setLeft(await api(`/tools/albums/left/${scan.jobId}`));
+      const answer = await api(`/tools/albums/left/${scan.jobId}`);
+      if (latest.current === mine) setLeft(answer);
     } catch (error) {
-      notifyError(error);
+      if (latest.current === mine) notifyError(error);
     }
   }
 
