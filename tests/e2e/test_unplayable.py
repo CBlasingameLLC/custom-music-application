@@ -74,6 +74,17 @@ def full_trash(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("send2trash.send2trash", refuse)
 
 
+def hold_the_lane(live, kind: str) -> threading.Event:
+    """A job of this kind that runs until the event is set: the page sees a job at work (the server of the test is in this process)."""
+    gate = threading.Event()
+
+    def wait(handle) -> None:
+        gate.wait(timeout=60)
+
+    live.ctx.jobs.submit(kind, "Reading the library", wait)
+    return gate
+
+
 def open_page(page) -> None:
     page.evaluate("location.hash = '#/tools/unplayable'")
     expect(page.get_by_role("heading", name="Files that cannot be played", level=1)).to_be_visible()
@@ -456,6 +467,7 @@ def test_a_page_that_cannot_be_drawn_says_why(page, live, monkeypatch: pytest.Mo
 
 def test_a_move_that_fails_part_way_still_shows_what_was_moved(page, live, bin_folder, monkeypatch: pytest.MonkeyPatch) -> None:
     with_stubs(page, live)
+    expect(page.locator(".toast", has_text="Library updated")).to_be_visible()  # (the page has been told that the scan is over: only the failed move can make it look again)
     open_page(page)
     tick(page, "Adam and Eve")
 
@@ -467,6 +479,7 @@ def test_a_move_that_fails_part_way_still_shows_what_was_moved(page, live, bin_f
 
     expect(page.get_by_text("Moving 3 files to the trash failed: RuntimeError: the disk went away")).to_be_visible()
     expect(cards(page)).to_have_count(1)  # (the songs that were moved are not in the library: the page asks again, and the album is gone)
+    expect(page.locator(".stat-row .stat").nth(0).locator("strong")).to_have_text("1")
     expect(card(page, "Half Album")).to_be_visible()
     expect(page.locator(".fix-chosen")).to_have_text("No album is ticked")
     expect(page.locator("#main .job-banner")).to_have_count(0)
@@ -486,6 +499,23 @@ def test_more_files_left_than_are_listed_are_counted(page, live, monkeypatch: py
     expect(page.locator(".fix-left summary")).to_have_text("Left where they were (21)")
     expect(page.locator(".fix-left li")).to_have_count(21)
     expect(page.locator(".fix-left li").last).to_have_text("and 1 more file")
+
+
+def test_nothing_can_be_moved_while_the_library_is_being_scanned(page, live) -> None:
+    with_stubs(page, live)
+    open_page(page)
+    tick(page, "Adam and Eve")
+    expect(page.get_by_role("button", name="Move 3 files to the trash", exact=True)).to_be_enabled()
+
+    gate = hold_the_lane(live, "scan")
+    try:
+        expect(page.get_by_role("button", name="Move 3 files to the trash", exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="Tick all", exact=True)).to_be_disabled()
+        expect(page.get_by_role("button", name="Untick all", exact=True)).to_be_disabled()
+    finally:
+        gate.set()
+
+    expect(page.get_by_role("button", name="Move 3 files to the trash", exact=True)).to_be_enabled()
 
 
 # ============================================================================================================================== a phone and axe
