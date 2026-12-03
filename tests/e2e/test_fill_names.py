@@ -10,8 +10,9 @@ import mutagen
 import pytest
 from playwright.sync_api import expect
 
+from musictoolkit.ingest import namefill
 from tests.conftest import make_stub, make_track
-from tests.e2e.conftest import add_library, api, wait_until
+from tests.e2e.conftest import Kept, add_library, api, wait_until
 from tests.e2e.test_accessibility import settled, violations
 
 expect.set_options(timeout=15_000)
@@ -373,6 +374,231 @@ def test_a_tag_edit_from_somewhere_else_does_not_start_a_new_look(page, live) ->
 
     assert len(asked) == 1, asked
     expect(cards(page)).to_have_count(6)
+
+
+# ============================================================================================================================== a look that is replaced while it is being asked about
+
+
+def forget_the_downloads(live) -> int:
+    """Something happens to the library between two looks: the three songs that are named Artist - Title are gone, so that the second look finds fewer folders than the first. Says how many it finds."""
+    with live.ctx.db() as conn:
+        conn.execute("DELETE FROM tracks WHERE file_path LIKE '%Downloads%'")
+        conn.commit()
+        return len(namefill.analyze(namefill.load(conn), [str(root) for root in live.ctx.config.library.roots]).fixes)
+
+
+def all_chip(page):
+    return page.locator(".chip-row[aria-label='Which folders'] button").first
+
+
+def a_kind_chip(page):
+    return page.locator(".chip-row[aria-label='Which folders'] button").nth(1)
+
+
+def test_a_list_that_comes_late_from_a_look_that_has_been_replaced_does_not_replace_the_newer_list(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    late = Kept(page, "**/api/tools/names/fixes/*", which=0, now=True)
+    page.get_by_role("button", name="Read the file names").click()
+    late.arrived()  # (the server has told what the first look found; the page has not heard it)
+    fewer = forget_the_downloads(live)
+    assert fewer < 6
+    page.get_by_role("button", name="Read the file names").click()
+    expect(all_chip(page)).to_have_text(f"All {fewer}")
+
+    late.let_go()
+
+    expect(all_chip(page)).to_have_text(f"All {fewer}")
+    expect(cards(page)).to_have_count(fewer)
+
+
+def test_a_look_that_has_been_replaced_while_its_list_was_asked_for_is_not_an_error(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    page.allowed_statuses.add(409)  # (the server says that the first look is out of date: the page does not, the second look is the one that is there)
+    refused = Kept(page, "**/api/tools/names/index/*", which=0, now=False)
+    page.get_by_role("button", name="Read the file names").click()
+    refused.arrived()
+    fewer = forget_the_downloads(live)
+    page.get_by_role("button", name="Read the file names").click()
+    expect(all_chip(page)).to_have_text(f"All {fewer}")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"  # (not `expect`: that waits for the message to go, which it does after eight seconds)
+    expect(all_chip(page)).to_have_text(f"All {fewer}")
+    expect(cards(page)).to_have_count(fewer)
+
+
+def test_a_kind_that_comes_late_from_a_look_that_has_been_replaced_does_not_change_the_newer_list(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    late = Kept(page, "**/api/tools/names/fixes/*", which=0, now=True)
+    a_kind_chip(page).click()
+    late.arrived()
+    fewer = forget_the_downloads(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text(f"All {fewer}")
+
+    late.let_go()
+
+    expect(all_chip(page)).to_have_text(f"All {fewer}")
+    expect(all_chip(page)).to_have_attribute("aria-pressed", "true")
+    expect(cards(page)).to_have_count(fewer)
+
+
+def test_a_kind_of_a_look_that_has_been_replaced_is_not_an_error_when_the_server_says_it_is_out_of_date(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    page.allowed_statuses.add(409)
+    refused = Kept(page, "**/api/tools/names/fixes/*", which=0, now=False)
+    a_kind_chip(page).click()
+    refused.arrived()
+    fewer = forget_the_downloads(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text(f"All {fewer}")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"  # (not `expect`: that waits for the message to go, which it does after eight seconds)
+    expect(cards(page)).to_have_count(fewer)
+
+
+def twenty_one_folders(page, live) -> None:
+    for folder in range(21):
+        make_track(live.library / f"Folder {folder:02d}", "01 - Tune.mp3")
+    add_library(page, live)
+    open_page(page)
+    look(page)
+    a_kind_chip(page).click()
+    expect(cards(page)).to_have_count(20)
+
+
+def forget_the_last_folder(live) -> None:
+    with live.ctx.db() as conn:
+        conn.execute("DELETE FROM tracks WHERE file_path LIKE '%Folder 20%'")
+        conn.commit()
+
+
+def test_more_folders_that_come_late_from_a_look_that_has_been_replaced_are_not_added_to_the_newer_list(page, live) -> None:
+    twenty_one_folders(page, live)
+    late = Kept(page, "**/api/tools/names/fixes/*", which=0, now=True)
+    page.get_by_role("button", name="Show more (1 left)").click()
+    late.arrived()
+    forget_the_last_folder(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text("All 40")  # (a folder that is gone is two folders fewer: what its names say for certain, and what they only guess)
+
+    late.let_go()
+
+    expect(all_chip(page)).to_have_text("All 40")
+    expect(cards(page)).to_have_count(20)
+    expect(page.get_by_role("button", name="Show more (20 left)")).to_be_visible()
+
+
+def test_more_folders_of_a_look_that_has_been_replaced_are_not_an_error_when_the_server_says_it_is_out_of_date(page, live) -> None:
+    twenty_one_folders(page, live)
+    page.allowed_statuses.add(409)
+    refused = Kept(page, "**/api/tools/names/fixes/*", which=0, now=False)
+    page.get_by_role("button", name="Show more (1 left)").click()
+    refused.arrived()
+    forget_the_last_folder(live)
+    page.get_by_role("button", name="Look again").click()
+    expect(all_chip(page)).to_have_text("All 40")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"  # (not `expect`: that waits for the message to go, which it does after eight seconds)
+    expect(cards(page)).to_have_count(20)
+    expect(page.get_by_role("button", name="Show more (20 left)")).to_be_visible()
+
+
+def test_what_was_left_alone_that_comes_late_from_a_look_that_has_been_replaced_is_not_kept_for_the_newer_look(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url) if "/tools/names/left/" in request.url else None)
+    late = Kept(page, "**/api/tools/names/left/*", which=0, now=True)
+    page.locator(".fix-left summary").click()
+    late.arrived()
+    page.get_by_role("button", name="Look again").click()
+    expect(page.locator(".fix-left summary")).to_have_text("Left alone (1)")
+
+    late.let_go()
+    page.locator(".fix-left summary").click()
+
+    expect(page.locator(".fix-left li")).to_have_count(1)
+    assert len(asked) == 2, asked  # (the newer look is asked what it left alone, and does not take the answer of the one before it)
+
+
+def test_what_was_left_alone_by_a_look_that_has_been_replaced_is_not_an_error_when_the_server_says_it_is_out_of_date(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    page.allowed_statuses.add(409)
+    refused = Kept(page, "**/api/tools/names/left/*", which=0, now=False)
+    page.locator(".fix-left summary").click()
+    refused.arrived()
+    page.get_by_role("button", name="Look again").click()
+    expect(page.locator(".fix-left summary")).to_have_text("Left alone (1)")
+
+    refused.let_go()
+
+    assert page.get_by_text("out of date").count() == 0, "the page said so"  # (not `expect`: that waits for the message to go, which it does after eight seconds)
+
+
+def refuse(page, pattern: str, saying: str) -> None:
+    """The server cannot answer these requests (it says why, and the page is to say so)."""
+    page.allowed_statuses.add(500)
+    page.route(pattern, lambda route: route.fulfill(status=500, content_type="application/json", body='{"detail": "' + saying + '"}'))
+
+
+def test_a_list_that_cannot_be_read_is_told_and_no_folder_is_shown(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    refuse(page, "**/api/tools/names/index/*", "The list could not be read")
+
+    page.get_by_role("button", name="Read the file names").click()
+
+    expect(page.get_by_text("The list could not be read")).to_be_visible()
+    expect(cards(page)).to_have_count(0)
+
+
+def test_a_kind_that_cannot_be_read_is_told_and_the_list_stays(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    refuse(page, "**/api/tools/names/fixes/*", "The kind could not be read")
+
+    a_kind_chip(page).click()
+
+    expect(page.get_by_text("The kind could not be read")).to_be_visible()
+    expect(cards(page)).to_have_count(6)
+
+
+def test_more_folders_that_cannot_be_read_are_told_and_the_list_stays(page, live) -> None:
+    twenty_one_folders(page, live)
+    refuse(page, "**/api/tools/names/fixes/*", "More could not be read")
+
+    page.get_by_role("button", name="Show more (1 left)").click()
+
+    expect(page.get_by_text("More could not be read")).to_be_visible()
+    expect(cards(page)).to_have_count(20)
+    expect(page.get_by_role("button", name="Show more (1 left)")).to_be_enabled()
+
+
+def test_what_was_left_alone_that_cannot_be_read_is_told(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    refuse(page, "**/api/tools/names/left/*", "The folders left alone could not be read")
+
+    page.locator(".fix-left summary").click()
+
+    expect(page.get_by_text("The folders left alone could not be read")).to_be_visible()
 
 
 # ============================================================================================================================== writing
