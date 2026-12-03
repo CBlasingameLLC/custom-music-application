@@ -170,6 +170,27 @@ def test_the_queue_lists_the_words_and_does_not_count_them_as_songs(voiced_page,
     expect(first.locator(".t3")).to_have_count(0)
 
 
+def test_the_voice_is_told_the_reason_of_the_song_itself_and_not_the_set_it_is_in(voiced_page, voiced):
+    page = voiced_page
+    add_library(page, voiced)
+    turn_on(page)
+    play(page, "Glacier")
+    wait_until(page, f"{PLAYER}.then((m) => m.player.get().playing && m.player.get().items.length >= 6)")
+    page.evaluate(f"{VOICE}.then((m) => m.voice.set({{ every: 1 }}))")  # (a word before every song that is announced)
+    bodies: list[dict] = []
+    page.on("request", lambda r: bodies.append(r.post_data_json) if r.url.endswith("/api/voice/prepare") and r.method == "POST" else None)
+
+    page.evaluate(
+        f"""Promise.all([{PLAYER}, {VOICE}]).then(([p, v]) => {{ const s = p.player.get(); const item = s.items[s.order[s.pos + 2]];
+            item.dj = {{ kind: 'new', why: 'From the album “X” (2 of 4): You played it 41 times', reason: 'You played it 41 times',
+                set: {{ type: 'album', key: 'A | X', title: 'From the album “X”', n: 2, of: 4, why: 'You have played 3 of its 12 songs' }} }};
+            v.announce([item]); }})"""
+    )
+    words(page, 1)
+
+    assert [body["why"] for body in bodies] == ["You played it 41 times"], "the song's own reason, and not the name of the set it is in"
+
+
 def test_nothing_is_said_until_the_voice_is_switched_on_on_this_device(voiced_page, voiced):
     page = voiced_page
     add_library(page, voiced)

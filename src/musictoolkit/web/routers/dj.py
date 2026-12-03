@@ -15,6 +15,13 @@ from musictoolkit.web.queries import tracks_by_ids
 router = APIRouter(prefix="/api/dj")
 
 
+class SetTag(BaseModel):
+    """The set a song of the queue was in (what the DJ said of it when it added it)."""
+
+    type: Literal["album", "artist", "genre", "era", "together", "rediscover", "fresh", "single"]
+    key: str = Field("", max_length=300)
+
+
 class NextSongs(BaseModel):
     count: int = Field(10, ge=1, le=dj.MAX_COUNT)
     mix: float = Field(0.5, ge=0, le=1)  # the slider: 0 Familiar, 0.5 Mixed, 1 New to you
@@ -23,6 +30,8 @@ class NextSongs(BaseModel):
     kinds: list[Literal["familiar", "rediscover", "new"]] = Field(default_factory=list, max_length=100)  # of the last songs the DJ added
     seed: int = Field(0, ge=0, le=2**31)
     tz: int = Field(0, ge=-840, le=840)  # the listener's clock, in minutes east of UTC
+    sets: bool = True  # play in sets (a run of an album, more of one artist ...) and not one song at a time
+    tail: list[SetTag] = Field(default_factory=list, max_length=100)  # the set each of the last songs the DJ added was in, oldest first
 
 
 class Skip(BaseModel):
@@ -32,10 +41,10 @@ class Skip(BaseModel):
 
 @router.post("/next")
 def next_songs(body: NextSongs, ctx: AppContext = Depends(get_ctx)) -> dict:
-    """What to add to the end of the queue, each song with its kind and the reasons it was chosen."""
+    """What to add to the end of the queue, each song with its kind, the reasons it was chosen and (with sets) the set it is in: at least `count` songs, and the rest of the last set."""
     ask = dj.Ask(
         now=datetime.now(timezone.utc), count=body.count, mix=body.mix, recent=tuple(body.recent), queued=tuple(body.queued),
-        kinds=tuple(body.kinds), seed=body.seed, offset_minutes=body.tz,
+        kinds=tuple(body.kinds), seed=body.seed, offset_minutes=body.tz, sets=body.sets, tail=tuple((tag.type, tag.key) for tag in body.tail),
     )
     with ctx.db() as conn:
         answer = dj.next_songs(conn, ask)
@@ -43,7 +52,9 @@ def next_songs(body: NextSongs, ctx: AppContext = Depends(get_ctx)) -> dict:
     picks = {p.track_id: p for p in answer.picks}
     for track in tracks:
         pick = picks[track["id"]]
-        track["dj"] = {"kind": pick.kind, "why": pick.why, "reasons": pick.reasons}
+        track["dj"] = {"kind": pick.kind, "why": pick.why, "reasons": pick.reasons, "reason": pick.own or pick.why}
+        if pick.set is not None:
+            track["dj"]["set"] = pick.set
     return {"tracks": tracks, "relaxed": answer.relaxed}
 
 

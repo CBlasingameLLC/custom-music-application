@@ -9,6 +9,7 @@ import { bumpLibrary, desktop, go, library, loadAbout, loadSettings, notifyError
 import { STREAM_QUALITIES } from '../items.js';
 import { ACCENTS, accentHex, readableOn } from '../appearance.js';
 import { checkForNewEpisodes } from '../podcasts.js';
+import { dj, setSets } from '../dj.js';
 import { lockScreenReport } from '../player.js';
 import { installAdvice, openedAsApp, signInAdvice } from '../install.js';
 import { savedKey, signOutHere } from '../remember.js';
@@ -115,6 +116,7 @@ function ListenCard({ settings }) {
 /** What the DJ draws on and how it chooses, in the words the code uses (the numbers are the ones it runs with). */
 function DjCard() {
   const [tick, setTick] = useState(0);
+  const { sets } = useStore(dj);
   const { data } = useAsync(() => api('/dj/status'), [tick]);
   async function forget() {
     if (!(await confirmDialog({ title: 'Forget the skips', message: 'The DJ will forget which songs you skipped. What you played is not touched.', confirm: 'Forget', danger: true }))) return;
@@ -129,13 +131,16 @@ function DjCard() {
     ['Played lately', `${fmt.number(data.kinds.familiar)} (in the last 180 days)`],
     ['To rediscover', `${fmt.number(data.kinds.rediscover)} (played, but not for 180 days or more)`],
     ['Never played', fmt.number(data.kinds.new)],
+    ['Albums it can play in order', `${fmt.number(data.albums)} (albums with four songs or more)`],
     ['Skips noted', `${fmt.number(data.skips)} (${fmt.number(data.skips_30d)} in the last 30 days)`],
   ];
   return html`<${Card} icon="sparkles" title="DJ" hint="An endless queue chosen from your listening history, with the reason for each song. It works inside the app, where your library is, from what you have played: no account, no model, nothing sent anywhere. Start it from Home.">
     ${rows && html`<ul class="diag-list" aria-label="What the DJ has to draw on">${rows.map(([label, detail]) => html`<li class="diag" key=${label}><${Icon} name="info" size=${15} /><strong>${label}</strong><span>${detail}</span></li>`)}</ul>`}
+    <${Switch} checked=${sets} onChange=${setSets}>Play in sets: a run of an album in its own order, more of one artist, a genre or a decade, instead of one song at a time<//>
     <details class="how">
       <summary>How the DJ chooses</summary>
       <ul>
+        <li><strong>Sets.</strong> The queue is a programme of short sets of three to five songs, each with an idea that is named under the song: a run of an album in its own order (from the first song while you have played fewer than a third of its songs, from the song that ranks best once you know it), more of one artist from more than one album, songs of one genre or one decade by different artists, what you played within 20 minutes of the song that is playing, songs you played most in one year and have not played since, and songs added in the last 30 days that you have not played. A set is never of the type of the one before it, and a theme (this album, this artist, this genre) does not come back inside eight sets. What you played lately rests: a song played just now ranks lower, and so does its artist, by an amount that halves with every three days since. Switch sets off for the DJ to choose one song at a time.</li>
         <li><strong>What goes with what is playing.</strong> The last three songs steer the next ones: songs you played within 20 minutes of them, songs of the same genre and the same years, and what you play a lot (the song, and the artist).</li>
         <li><strong>Familiar, Mixed, New to you.</strong> Songs are of three kinds: played lately, not played for 180 days or more (to rediscover) and never played. The slider is the share of each: 75, 20 and 5 percent at Familiar; 50, 25 and 25 at Mixed; 15, 25 and 60 at New to you. Moving it changes what is waiting in the queue.</li>
         <li><strong>Time of day.</strong> A song you mostly play around this hour of the day weighs more.</li>

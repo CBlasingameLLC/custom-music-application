@@ -12,6 +12,10 @@ It asks the listening history and never a model, and every reason it gives is so
   last two loosens them, and the answer says so.
 
 The same ask against the same history gives the same songs: nothing here is random but the seed the caller sends.
+
+With `sets` on (what the app asks for) the queue is not one song at a time but a programme of short sets, each with an idea that is named and counted (see `djsets`): a run of an album in its own order, more of
+one artist, a few years, a genre, what was played together, what has not been heard for months, what was just added. The rules above hold for the songs of every set (the same artist twice in a row is the
+point of a set of one artist's, and nothing else).
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from typing import Any
 
 DAY = 86400
 KINDS = ("familiar", "rediscover", "new")
+UNKNOWN_ALBUM, UNKNOWN_ARTIST = "Unknown Album", "Unknown Artist"  # (what the library calls an album that has no name, and an artist that has none)
 
 # The slider: the share of each kind at Familiar (0), Mixed (0.5) and New to you (1), and the straight line between them.
 SHARE_STOPS = ((0.0, (0.75, 0.20, 0.05)), (0.5, (0.50, 0.25, 0.25)), (1.0, (0.15, 0.25, 0.60)))
@@ -94,6 +99,8 @@ class Ask:
     kinds: tuple[str, ...] = ()  # the kind of each of the last songs the DJ added, oldest first: the shares carry on from them
     seed: int = 0
     offset_minutes: int = 0  # the listener's clock: minutes east of UTC
+    sets: bool = False  # play in sets (`djsets`) and not one song at a time
+    tail: tuple[tuple[str, str], ...] = ()  # the set (its type and its theme) each of the last songs the DJ added was in, oldest first: what the next sets are not to repeat
 
 
 @dataclass
@@ -103,6 +110,8 @@ class Pick:
     why: str
     reasons: list[str]
     score: float
+    set: dict[str, Any] | None = None  # the set it is in: its type, its theme, its name, which of how many it is, and what was counted for the whole set (None: chosen on its own)
+    own: str = ""  # what was counted for this song alone (the first of its reasons that is not about the set it is in)
 
 
 @dataclass
@@ -127,6 +136,8 @@ class Song:
     plays: int
     last_played: int | None
     key: str  # the artist, as the history compares artists
+    album: str = ""
+    album_artist: str = ""  # (these two as the library names the album: the album artist or else the artist, and the album or else Unknown Album)
     artist_plays: int = 0  # how often the artist was played, over every song of theirs in the library
     together: float = 0.0  # weighted: how much it was played with the songs that steer
     together_n: int = 0
@@ -147,6 +158,7 @@ class Profile:
     max_artist_plays: int
     max_song_plays: int
     hours: list[int]
+    artist_last: dict[str, int] = field(default_factory=dict)  # when each artist was last played (seconds since the epoch)
 
 
 # ------------------------------------------------------------------------------------------------- reading the history
@@ -181,20 +193,23 @@ def _profile(conn: sqlite3.Connection, offset_minutes: int) -> Profile:
         artist_plays: Counter[str] = Counter()
         raw: dict[str, str] = {}
         max_song = 1
-        for row in conn.execute("SELECT t.artist, t.album_artist, h.plays FROM tracks t JOIN track_plays h ON h.track_id = t.id WHERE t.is_missing = 0"):
+        last: dict[str, int] = {}
+        for row in conn.execute("SELECT t.artist, t.album_artist, h.plays, h.last_played FROM tracks t JOIN track_plays h ON h.track_id = t.id WHERE t.is_missing = 0"):
             key = artist_key(row["artist"], row["album_artist"])
             if not key:
                 continue
             artist_plays[key] += row["plays"]
             raw.setdefault(key, (row["artist"] or row["album_artist"]).strip())
             max_song = max(max_song, row["plays"])
+            if row["last_played"] is not None:
+                last[key] = max(last.get(key, 0), row["last_played"])
         hours = [0] * 24
         for row in conn.execute(
             "SELECT ((played_at_epoch + ?) / 3600) % 24 AS hour, COUNT(*) AS n FROM play_history WHERE track_id IS NOT NULL GROUP BY hour", (offset_minutes * 60,)
         ):
             hours[row["hour"]] = row["n"]
         top = [raw[key] for key, _ in artist_plays.most_common(40)]
-        return Profile(dict(artist_plays), raw, top, max(artist_plays.values(), default=1), max_song, hours)
+        return Profile(dict(artist_plays), raw, top, max(artist_plays.values(), default=1), max_song, hours, last)
 
     return _held_read(conn, ("profile", offset_minutes), read)
 
@@ -226,7 +241,7 @@ KIND_WHERE = {
     "rediscover": "h.plays > 0 AND h.last_played < :forgotten",
 }
 SONG_COLUMNS = (
-    "t.id, t.title, t.artist, t.album_artist, t.genre, t.year, t.favorite, COALESCE(t.rating, 0) AS rating, t.date_added, "
+    "t.id, t.title, t.artist, t.album_artist, t.album, t.genre, t.year, t.favorite, COALESCE(t.rating, 0) AS rating, t.date_added, "
     "COALESCE(h.plays, 0) AS plays, h.last_played"
 )
 
@@ -237,6 +252,7 @@ def _song(row: sqlite3.Row, now_epoch: int) -> Song:
     return Song(
         row["id"], kind, (row["title"] or "").strip(), (row["artist"] or row["album_artist"] or "").strip(), (row["genre"] or "").strip(),
         row["year"] or None, bool(row["favorite"]), row["rating"] or 0, _parse_added(row["date_added"]), plays, last, artist_key(row["artist"], row["album_artist"]),
+        row["album"] or UNKNOWN_ALBUM, row["album_artist"] or row["artist"] or UNKNOWN_ARTIST,
     )
 
 
@@ -353,30 +369,32 @@ def _hour_label(hour: int) -> str:
     return f"{hour % 12 or 12} {'am' if hour < 12 else 'pm'}"
 
 
-def _words(song: Song, now: datetime, local_hour: int, seeds: list[sqlite3.Row], zone: timezone) -> None:
-    """Put the reasons for a song in order of how much each counted. Each is a number the history gave: nothing here is said that was not counted."""
+def _words(song: Song, now: datetime, local_hour: int, seeds: list[sqlite3.Row], zone: timezone, weigh: dict[str, float] | None = None) -> None:
+    """Put the reasons for a song in order of how much each counted. Each is a number the history gave: nothing here is said that was not counted.
+    `weigh` moves the reasons of some parts up or down the order (a set that says "more of this artist" has no need for the song to say it again)."""
     reasons: list[tuple[float, str]] = []
     parts = song.parts
+    moved = weigh or {}
     if parts.get("together", 0) > 0 and song.together_n:
-        reasons.append((parts["together"], f"You played it within 20 minutes of “{song.together_seed or 'a song in this queue'}” {_times(song.together_n)}"))
+        reasons.append((parts["together"] + moved.get("together", 0.0), f"You played it within 20 minutes of “{song.together_seed or 'a song in this queue'}” {_times(song.together_n)}"))
     if parts.get("genre", 0) > 0:
         seed = next((s for s in seeds if (s["genre"] or "").strip().lower() == song.genre.lower()), None)
         if seed is not None:
-            reasons.append((parts["genre"], f"Same genre as “{(seed['title'] or '').strip()}” ({song.genre})"))
+            reasons.append((parts["genre"] + moved.get("genre", 0.0), f"Same genre as “{(seed['title'] or '').strip()}” ({song.genre})"))
     if parts.get("era", 0) > 0 and song.year:
         seed = next((s for s in seeds if s["year"] and abs(s["year"] - song.year) <= 8), None)
         if seed is not None:
             title = (seed["title"] or "").strip()
-            reasons.append((parts["era"], f"From the same year as “{title}” ({song.year})" if seed["year"] == song.year else f"From the same years as “{title}” ({seed['year']} and {song.year})"))
+            reasons.append((parts["era"] + moved.get("era", 0.0), f"From the same year as “{title}” ({song.year})" if seed["year"] == song.year else f"From the same years as “{title}” ({seed['year']} and {song.year})"))
     if parts.get("artist", 0) > 0.5 and song.artist:
-        reasons.append((parts["artist"], f"By {song.artist}, whom you have played {_times(song.artist_plays)}"))
+        reasons.append((parts["artist"] + moved.get("artist", 0.0), f"By {song.artist}, whom you have played {_times(song.artist_plays)}"))
     if parts.get("song", 0) > 0 and song.plays >= 3:
-        reasons.append((parts["song"] + SONG_REASON_BIAS, f"You have played it {_times(song.plays)}"))
+        reasons.append((parts["song"] + SONG_REASON_BIAS + moved.get("song", 0.0), f"You have played it {_times(song.plays)}"))
     if parts.get("favorite", 0) > 0:
-        reasons.append((parts["favorite"], "You starred it" if song.favorite else f"You rated it {song.rating} stars"))
+        reasons.append((parts["favorite"] + moved.get("favorite", 0.0), "You starred it" if song.favorite else f"You rated it {song.rating} stars"))
     if parts.get("time", 0) > 0 and song.hours is not None:
         window = sum(song.hours[(local_hour + d) % 24] for d in range(-TIME_WINDOW, TIME_WINDOW + 1))
-        reasons.append((parts["time"], f"{round(100 * window / sum(song.hours))}% of your plays of it are around {_hour_label(local_hour)}"))
+        reasons.append((parts["time"] + moved.get("time", 0.0), f"{round(100 * window / sum(song.hours))}% of your plays of it are around {_hour_label(local_hour)}"))
     if song.kind == "rediscover" and song.last_played is not None:
         last = _month(datetime.fromtimestamp(song.last_played, zone), now)
         text = (f"You played it {_times(song.best_year_n)} in {song.best_year} and not since {last}"
@@ -513,7 +531,9 @@ def next_songs(conn: sqlite3.Connection, ask: Ask) -> Answer:
         return blocked, again, full
 
     taken: set[int] = set(ask.queued)  # (a song already waiting in the queue is never added a second time, however small the library)
-    for _ in range(count):
+
+    def pick_one() -> Song | None:
+        """The one song that the shares and the rules choose next (a library too small for the rules loosens them, one at a time, and the answer says which)."""
         order = sorted(KINDS, key=lambda k: (-(wanted[KINDS.index(k)] * (sum(done.values()) + 1) - done[k]), KINDS.index(k)))
         chosen: Song | None = None
         for level in range(len(RELAXED) + 1):
@@ -526,14 +546,33 @@ def next_songs(conn: sqlite3.Connection, ask: Ask) -> Answer:
                 if level and RELAXED[level - 1] not in answer.relaxed:
                     answer.relaxed.append(RELAXED[level - 1])
                 break
+        return chosen
+
+    def add(song: Song, why: str | None = None, reasons: list[str] | None = None, in_set: dict[str, Any] | None = None, own: str = "") -> None:
+        """Put a song at the end of the answer, with the reasons it has (or the ones it is given), and count it towards the shares and the rules."""
+        taken.add(song.id)
+        _words(song, now, local_hour, seeds, zone)
+        answer.picks.append(Pick(
+            song.id, song.kind, song.reasons[0][1] if why is None and song.reasons else (why or ""), [text for _, text in song.reasons[:3]] if reasons is None else reasons, round(song.score, 4), in_set,
+            own or (song.reasons[0][1] if song.reasons else ""),
+        ))
+        played.append(song.id)
+        spread.append(song.key)
+        done[song.kind] += 1
+
+    if ask.sets:
+        from musictoolkit.recommend import djsets  # (it builds on this module, so it is read when it is wanted)
+
+        djsets.fill(djsets.Run(
+            conn=conn, ask=ask, now=now, zone=zone, local_hour=local_hour, count=count, profile=profile, answer=answer, pool=pool, by_kind=by_kind, hidden=hidden, skips=skips, sitting=sitting,
+            seeds=seeds, most_together=most_together, played=played, spread=spread, cap=cap, wanted=wanted, done=done, taken=taken, rules=rules, pick_one=pick_one, add=add,
+        ))
+        return answer
+    for _ in range(count):
+        chosen = pick_one()
         if chosen is None:
             break
-        taken.add(chosen.id)
-        _words(chosen, now, local_hour, seeds, zone)
-        answer.picks.append(Pick(chosen.id, chosen.kind, chosen.reasons[0][1] if chosen.reasons else "", [text for _, text in chosen.reasons[:3]], round(chosen.score, 4)))
-        played.append(chosen.id)
-        spread.append(chosen.key)
-        done[chosen.kind] += 1
+        add(chosen)
     return answer
 
 
@@ -571,4 +610,9 @@ def status(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "FROM tracks t LEFT JOIN track_plays h ON h.track_id = t.id WHERE t.is_missing = 0 AND t.no_audio = 0", (forgotten, forgotten),
     ).fetchone()
     skips = conn.execute("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN skipped_at_epoch >= ? THEN 1 ELSE 0 END), 0) AS month FROM track_skips", (int(now.timestamp()) - 30 * DAY,)).fetchone()
-    return {"songs": row["songs"], "kinds": {"familiar": row["familiar"], "rediscover": row["rediscover"], "new": row["new"]}, "skips": skips["total"], "skips_30d": skips["month"]}
+    from musictoolkit.recommend import djsets  # (it builds on this module)
+
+    return {
+        "songs": row["songs"], "kinds": {"familiar": row["familiar"], "rediscover": row["rediscover"], "new": row["new"]}, "skips": skips["total"], "skips_30d": skips["month"],
+        "albums": len(djsets._album_index(conn)),
+    }
