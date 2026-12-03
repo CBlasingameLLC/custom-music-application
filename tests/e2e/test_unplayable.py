@@ -553,9 +553,13 @@ def test_the_bar_that_stays_on_the_screen_is_one_row_on_a_phone(phone, live) -> 
     wait_until(phone, "document.querySelectorAll('.fix-card').length === 2")
     tick(phone, "Adam and Eve")
 
+    phone.add_style_tag(content="html, body, button { font-family: 'DejaVu Sans', sans-serif !important; }")  # (a wide font: what a phone, or a machine with few fonts, falls back to; the bar has to stay one row in it)
     bar = phone.locator(".fix-bar")
     box = bar.bounding_box()
     assert box is not None and box["height"] < 80
+    label, button = bar.locator(".fix-chosen").bounding_box(), bar.get_by_role("button").bounding_box()
+    assert label is not None and button is not None and abs((label["y"] + label["height"] / 2) - (button["y"] + button["height"] / 2)) < 6, "the label and the button are on one row"
+    assert button["x"] + button["width"] <= 16 + 358 + 1, "and the button does not run over the edge"
     expect(bar.locator(".fix-chosen")).to_have_text("1 album ticked")
     expect(bar.get_by_role("button")).to_have_text(["Move 3 files to the trash"])
     assert phone.evaluate("getComputedStyle(document.querySelector('.fix-bar')).position") == "sticky"

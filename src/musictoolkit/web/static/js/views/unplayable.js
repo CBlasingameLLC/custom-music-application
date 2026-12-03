@@ -99,7 +99,7 @@ export function UnplayableView() {
           <${Button} small disabled=${busy} onClick=${() => tick(found, true)}>Tick all<//>
           <${Button} small disabled=${busy} onClick=${() => tick(found, false)}>Untick all<//>
         </div>
-        <div class="enrich-bar fix-bar">
+        <div class="enrich-bar fix-bar one-row">
           <span class="fix-chosen">${chosenLine(chosen.length)}</span>
           <span class="spacer"></span>
           <${Button} kind="primary" icon="trash" disabled=${busy || !chosen.length} onClick=${move}>Move ${fmt.plural(files, 'file')} to the trash<//>
