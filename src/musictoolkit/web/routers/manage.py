@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from musictoolkit.db.connection import connect
-from musictoolkit.ingest import scanner
+from musictoolkit.ingest import scanner, tracklistcache
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.jobs import Job, JobHandle
 from musictoolkit.web.queries import tracks_by_ids
@@ -52,6 +52,13 @@ def submit_scan(ctx: AppContext, roots: list[str], title: str = "Scanning librar
                 for key, value in asdict(result).items():
                     setattr(totals, key, getattr(totals, key) + value)
                 handle.log(f"{root}: {result}")
+            try:  # songs came or went: the albums that have a tracklist kept are put in its order again (no network)
+                changed = tracklistcache.rearrange(conn)
+                conn.commit()
+                if changed:
+                    handle.log(f"Put the songs of {changed:,} album{'' if changed == 1 else 's'} in the order of their tracklists again")
+            except Exception as exc:  # (the order is a convenience: a scan does not fail for it)
+                handle.log(f"Could not put the songs in the order of their tracklists ({type(exc).__name__})")
         finally:
             conn.close()
         return {**asdict(totals), "offline_roots": offline}

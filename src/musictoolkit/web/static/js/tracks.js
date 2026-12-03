@@ -7,6 +7,7 @@ import { addToQueue, player, playQueue, toggle, updateTrack } from './player.js'
 import { addToBurnList, desktop, enc, go, notifyError, openMenu, toast, ui } from './state.js';
 import { openAddToPlaylist, openTrackInfo } from './dialogs.js';
 import { openTagEditor } from './tagtools.js';
+import { MISSING } from './tracklistrows.js';
 
 export const ROW_HEIGHT = 52;
 export const COMPACT_ROW_HEIGHT = 40;
@@ -272,13 +273,14 @@ export function TrackTable({
     const next = new Set(base);
     for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
       const t = itemAt(i);
-      if (t) next.add(t.id);
+      if (t && !t.ghost) next.add(t.id); // (a track that the library does not have is not a song to select)
     }
     setSelected(next);
   }
 
   function select(event, index, track) {
     setCursor(index);
+    if (track.ghost) return;
     pending.current = null;
     kept.current = { index: null, at: 0 };
     if (event.shiftKey && anchor.current !== null) {
@@ -332,12 +334,12 @@ export function TrackTable({
     anchor.current = to;
     const track = itemAt(to);
     pending.current = track ? null : to;
-    setSelected(new Set(track ? [track.id] : []));
+    setSelected(new Set(track && !track.ghost ? [track.id] : []));
   }
 
   function menuForCursor() {
     const track = cursor === null ? null : itemAt(cursor);
-    if (!track) return;
+    if (!track || track.ghost) return;
     const box = document.getElementById(rowId(cursor))?.getBoundingClientRect();
     rowMenu({ clientX: (box?.left ?? 0) + 48, clientY: (box?.bottom ?? 0) - 6 }, cursor, track);
   }
@@ -375,10 +377,10 @@ export function TrackTable({
     } else if (key === 'Enter' && !control) {
       let index = cursor;
       if (index === null && selected.size === 1) for (let i = 0; i < (total ?? 0); i++) if (selected.has(itemAt(i)?.id)) index = i;
-      if (index === null) return;
+      if (index === null || itemAt(index)?.ghost) return;
       handled();
       onPlay?.(index);
-    } else if (key === ' ' && modifier && cursor !== null && itemAt(cursor)) {
+    } else if (key === ' ' && modifier && cursor !== null && itemAt(cursor) && !itemAt(cursor).ghost) {
       handled();
       const next = new Set(selected);
       const id = itemAt(cursor).id;
@@ -388,7 +390,7 @@ export function TrackTable({
     } else if ((key === 'a' || key === 'A') && modifier) {
       event.preventDefault();
       const all = new Set();
-      for (const items of cache.current.pages.values()) items.forEach((t) => all.add(t.id));
+      for (const items of cache.current.pages.values()) items.forEach((t) => !t.ghost && all.add(t.id));
       setSelected(all);
     } else if (key === 'Delete' && onRemove && selected.size) {
       onRemove(loadedSelection());
@@ -398,7 +400,7 @@ export function TrackTable({
       handled();
       menuForCursor();
     } else if (!modifier && !event.altKey && !control && /^[0-5]$/.test(key)) {
-      const targets = selected.size ? loadedSelection() : cursor !== null && itemAt(cursor) ? [itemAt(cursor)] : [];
+      const targets = selected.size ? loadedSelection() : cursor !== null && itemAt(cursor) && !itemAt(cursor).ghost ? [itemAt(cursor)] : [];
       if (!targets.length) return;
       handled();
       const stars = Number(key);
@@ -421,6 +423,15 @@ export function TrackTable({
     const style = { top: index * rowHeight + 'px', height: rowHeight + 'px', gridTemplateColumns: gridTemplate };
     if (!track) {
       return html`<div class="trow skeleton" role="row" aria-hidden="true" key=${'s' + index} style=${style}>${cols.map((c) => html`<div role="gridcell" class="tcell ${c}"><span class="bar"></span></div>`)}</div>`;
+    }
+    if (track.ghost) {
+      // A track that the album has and the library does not: a row of its own, greyed out, that cannot be played, selected or acted on.
+      const ghostCell = (c) => (c === 'num' ? html`<div role="gridcell" class="tcell num"><span class="num-text">${numbering === 'track' ? track.track || '' : index + 1}</span></div>`
+        : c === 'title' ? html`<div role="gridcell" class="tcell title"><div class="title-text"><span class="t1">${track.title}<span class="badge missing">${MISSING}</span></span></div></div>`
+        : c === 'time' ? html`<div role="gridcell" class="tcell dim time">${track.duration ? fmt.time(track.duration) : ''}</div>`
+        : html`<div role="gridcell" class="tcell ${c}"></div>`);
+      return html`<div class="trow ghost ${cursor === index ? 'cursor' : ''}" role="row" id=${rowId(index)} aria-rowindex=${index + 2} aria-disabled="true" key=${track.id + ':' + index} style=${style}
+        onClick=${() => setCursor(index)}>${cols.map(ghostCell)}</div>`;
     }
     const isCurrent = track.id === currentId;
     const isSelected = selected.has(track.id);

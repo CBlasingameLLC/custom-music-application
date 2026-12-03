@@ -404,6 +404,21 @@ p a:not([class]), li a:not([class]), dd a:not([class]), .subtle a:not([class]), 
 /* a file that is only tags: listed, but there is nothing in it to play */
 .trow.no-audio .t1, .trow.no-audio .t2, .trow.no-audio .tcell.dim, .trow.no-audio .tcell.artist, .trow.no-audio .tcell.album { opacity: 0.55; }
 .trow.no-audio .t1 .badge { opacity: 1; }
+/* a track that the album has and the library does not: greyed out, and nothing to press */
+.trow.ghost { opacity: 0.5; cursor: default; }
+.trow.ghost:hover { background: transparent; }
+.trow.ghost .badge.missing { margin-left: 8px; font-weight: 400; }
+.album-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
+.album-note p { margin: 0; max-width: 72ch; }
+.card-sub.of { margin-top: 2px; }
+.short-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px 16px; margin: 6px 0 16px; }
+.short-album { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: var(--radius, 10px); text-decoration: none; color: inherit; min-width: 0; }
+.short-album:hover { background: var(--hover, rgba(127, 127, 127, 0.12)); }
+.short-album .cover { flex: none; }
+.short-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.short-text strong, .short-text .subtle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter { display: block; height: 5px; border-radius: 3px; background: var(--border, rgba(127, 127, 127, 0.3)); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent); }
 .trow.drop-before { box-shadow: 0 -2px 0 var(--accent); }
 .tcell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 12px; color: var(--text-dim); display: flex; align-items: center; }
 .tcell.title { gap: 12px; color: var(--text); }

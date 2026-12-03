@@ -68,6 +68,44 @@ def releases_for_disc(disc_id: str, toc: str) -> list[dict]:
     return (data.get("disc") or {}).get("release-list") or data.get("release-list") or []
 
 
+def releases_of_group(group: str) -> list[dict]:
+    """The releases of a release group (the editions of an album), each with its status, its date and how many tracks each of its discs has (up to a hundred of them)."""
+    if not _configured:
+        raise RuntimeError("musicbrainz_client.configure() must be called first")
+    try:
+        data = musicbrainzngs.browse_releases(release_group=group, includes=["media"], limit=100)
+    except musicbrainzngs.ResponseError as exc:
+        if getattr(exc.cause, "code", None) == 404:
+            return []
+        raise
+    return data.get("release-list") or []
+
+
+def release_with_tracks(release: str) -> dict | None:
+    """One release with its discs and their tracks (None when MusicBrainz does not know it)."""
+    if not _configured:
+        raise RuntimeError("musicbrainz_client.configure() must be called first")
+    try:
+        return musicbrainzngs.get_release_by_id(release, includes=["recordings", "artist-credits"]).get("release")
+    except musicbrainzngs.ResponseError as exc:
+        if getattr(exc.cause, "code", None) == 404:
+            return None
+        raise
+
+
+class Lookup:
+    """What `ingest.tracklists.look_up` asks of MusicBrainz, over the functions above (the library behind them keeps to one request a second)."""
+
+    def search_groups(self, query: str) -> list[dict]:
+        return search_release_groups(query, limit=10)
+
+    def releases_of(self, group: str) -> list[dict]:
+        return releases_of_group(group)
+
+    def release(self, release: str) -> dict | None:
+        return release_with_tracks(release)
+
+
 def ping(app_name: str, app_version: str, contact: str) -> tuple[bool, str]:
     """Look up one well-known artist, introducing the app the way MusicBrainz asks, to learn whether it is reachable."""
     try:

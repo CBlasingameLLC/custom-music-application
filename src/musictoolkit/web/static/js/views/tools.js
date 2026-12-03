@@ -5,6 +5,7 @@ import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js'
 import { href, jobs, library, loadSettings, notifyError, onJobFinished, toast, trackJob } from '../state.js';
 import { cardStatus as namesStatus } from '../namerows.js';
 import { cardStatus as unplayableStatus } from '../unplayablerows.js';
+import { cardStatus as tracklistsStatus } from '../tracklistrows.js';
 import { cardStatus as spreadsheetStatus } from '../spreadsheetrows.js';
 
 // ------------------------------------------------------------ hub
@@ -80,6 +81,13 @@ const TOOLS = [
     blurb: 'Every album, song and artist you have, as an Excel workbook or CSV files, to keep track of what you own. Nothing in the library is changed.',
     status: (d) => spreadsheetStatus(d.spreadsheet),
   },
+  {
+    path: '/tools/tracklists',
+    icon: 'list',
+    title: 'Complete albums',
+    blurb: 'Ask MusicBrainz what each album holds. An album you have only some of lists every song, the ones you do not have greyed out, and its songs come in the order the artist chose.',
+    status: (d) => tracklistsStatus(d.tracklists),
+  },
 ];
 
 export function ToolsView() {
@@ -94,7 +102,8 @@ export function ToolsView() {
   const { data: addMusic } = useAsync(() => api('/tools/add-music/info').catch(() => null), [rev]);
   const { data: unplayable } = useAsync(() => api('/tools/unplayable/info').catch(() => null), [rev]);
   const { data: spreadsheet } = useAsync(() => api('/tools/spreadsheet/info').catch(() => null), [rev]);
-  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable, spreadsheet };
+  const { data: tracklists } = useAsync(() => api('/tools/tracklists/info').catch(() => null), [rev]);
+  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable, spreadsheet, tracklists };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">

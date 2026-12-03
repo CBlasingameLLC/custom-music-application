@@ -109,6 +109,18 @@ def test_a_song_by_itself_is_the_same_song_as_in_its_album(rest: Rest) -> None:
     assert rest.ok("getSong", id=song["id"])["song"] == song and song["title"] == "Porch Light"
 
 
+def test_the_songs_of_an_album_are_in_the_order_of_its_tracklist_when_it_has_one(rest: Rest, web: SimpleNamespace) -> None:
+    add_songs(web, [("/x/a.mp3", "Alpha", "Zed", "Odd Order", 0), ("/x/b.mp3", "Beta", "Zed", "Odd Order", 0), ("/x/c.mp3", "Gamma", "Zed", "Odd Order", 0)])
+    album = album_named(rest, "Odd Order")["id"]
+    assert titles(songs_of(rest, album)) == ["Alpha", "Beta", "Gamma"]  # (no numbers: the order they were added in)
+    with web.ctx.db() as conn:
+        for title, place in (("Gamma", 1), ("Alpha", 2), ("Beta", 3)):
+            conn.execute("INSERT INTO track_order (track_id, disc, position) SELECT id, 1, ? FROM tracks WHERE title = ?", (place, title))
+        conn.commit()
+
+    assert titles(songs_of(rest, album)) == ["Gamma", "Alpha", "Beta"]
+
+
 @pytest.mark.parametrize("given", ["999999", "al-WyJ4IiwgInkiXQ", "al-!!!", "ar-QQ", "pl-1", "abc"])
 def test_an_album_or_a_song_that_is_not_there_is_not_found(rest: Rest, given: str) -> None:
     rest.fails("getAlbum", 70, id=given)

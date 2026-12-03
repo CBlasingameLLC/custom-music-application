@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from musictoolkit.ingest import tracklistcache
+from musictoolkit.ingest.tracklists import Found, Match, Track, Tracklist
 from musictoolkit.spreadsheet import library, xlsx
 from musictoolkit.web import queries
 from tests import xlsx_support
@@ -106,7 +108,7 @@ def test_an_album_is_its_name_and_artist_with_what_its_songs_add_up_to(conn) -> 
     (row,) = rows(conn, "Albums", where=False)
 
     assert row == [
-        "Alpha", "First", 1999, 3, None, 150.5, 5.0, "FLAC, MP3", "Pop, Rock", 5, dt.datetime(2024, 3, 9, 16, 0, 1), dt.datetime(2024, 6, 2, 9, 0),  # (the second song was played at 16:00:00 and again a second later)
+        "Alpha", "First", 1999, 3, None, None, None, 150.5, 5.0, "FLAC, MP3", "Pop, Rock", 5, dt.datetime(2024, 3, 9, 16, 0, 1), dt.datetime(2024, 6, 2, 9, 0),  # (the second song was played at 16:00:00 and again a second later)
     ]
 
 
@@ -146,11 +148,11 @@ def test_the_songs_of_an_album_that_have_no_audio_are_counted_and_a_whole_album_
     add(conn, "Plays", "Other", "Mixed")
     add(conn, "Silent", "Other", "Mixed", no_audio=1)
 
-    found = {row[1]: row[4] for row in rows(conn, "Albums", where=False)}
+    found = {row[1]: row[column("Without audio", False, "Albums")] for row in rows(conn, "Albums", where=False)}
 
     assert found == {"Adam and Eve": 3, "Mixed": 1}
     add(conn, "Fine", "Fine Artist", "Fine Album")
-    assert {row[1]: row[4] for row in rows(conn, "Albums", where=False)}["Fine Album"] is None, "no files without audio is an empty cell, not a nought"
+    assert {row[1]: row[column("Without audio", False, "Albums")] for row in rows(conn, "Albums", where=False)}["Fine Album"] is None, "no files without audio is an empty cell, not a nought"
 
 
 def test_a_year_of_nought_is_no_year(conn) -> None:
@@ -170,7 +172,7 @@ def test_an_album_of_songs_with_no_length_and_no_size_has_empty_cells_for_them(c
 
     (row,) = rows(conn, "Albums", where=False)
 
-    assert (row[5], row[6]) == (None, None)
+    assert (row[column("Length", False, "Albums")], row[column("Size (MB)", False, "Albums")]) == (None, None)
 
 
 def test_the_genres_of_an_album_are_the_three_that_most_of_its_songs_have(conn) -> None:
@@ -187,7 +189,61 @@ def test_an_album_with_no_genre_has_an_empty_cell_for_it(conn) -> None:
 
     (row,) = rows(conn, "Albums", where=False)
 
-    assert row[8] is None
+    assert row[column("Genres", False, "Albums")] is None
+
+
+def keep_tracklist(conn: sqlite3.Connection, artist: str, album: str, *titles: str) -> None:
+    tracks = [Track(1, number, title) for number, title in enumerate(titles, start=1)]
+    tracklistcache.save(conn, artist, album, Found(Tracklist("rel", "grp", artist, album, 1979, tracks), Match()), len(titles))
+    conn.commit()
+
+
+def test_an_album_with_a_tracklist_says_how_many_songs_it_has_on_the_whole_and_how_many_the_library_lacks(conn) -> None:
+    for title in ("A", "B", "C"):
+        add(conn, title, "Band", "Gold")
+    keep_tracklist(conn, "Band", "Gold", "A", "B", "C", "D", "E")
+
+    (row,) = rows(conn, "Albums", where=False)
+
+    assert (row[column("Songs", False, "Albums")], row[column("Songs on the album", False, "Albums")], row[column("Songs missing", False, "Albums")]) == (3, 5, 2)
+
+
+def test_a_whole_album_has_a_nought_for_the_songs_it_lacks_and_an_empty_cell_when_there_is_no_tracklist(conn) -> None:
+    for title in ("A", "B"):
+        add(conn, title, "Band", "Whole")
+    add(conn, "X", "Band", "Unasked")
+    add(conn, "Y", "Band", "Unasked")
+    keep_tracklist(conn, "Band", "Whole", "A", "B")
+
+    found = {row[1]: (row[column("Songs on the album", False, "Albums")], row[column("Songs missing", False, "Albums")]) for row in rows(conn, "Albums", where=False)}
+
+    assert found == {"Whole": (2, 0), "Unasked": (None, None)}
+
+
+def test_only_an_album_that_has_a_tracklist_is_looked_at_for_the_songs_it_lacks(conn, monkeypatch: pytest.MonkeyPatch) -> None:
+    for album in ("Whole", "Unasked", "Nothing"):
+        for title in ("A", "B"):
+            add(conn, title, "Band", album)
+    keep_tracklist(conn, "Band", "Whole", "A", "B")
+    tracklistcache.save(conn, "Band", "Nothing", None, 2)
+    conn.commit()
+    looked: list[str] = []
+    real = tracklistcache.standing
+    monkeypatch.setattr(tracklistcache, "standing", lambda conn, artist, album, songs=None: (looked.append(album), real(conn, artist, album, songs))[1])
+
+    rows(conn, "Albums", where=False)
+
+    assert looked == ["Whole"]  # (a library of thousands of albums is not asked about each of them)
+
+
+def test_a_tracklist_that_does_not_fit_the_songs_says_nothing(conn) -> None:
+    for title in ("Alpha", "Beta", "Gamma"):
+        add(conn, title, "Band", "Odd")
+    keep_tracklist(conn, "Band", "Odd", "A", "B", "C", "D")
+
+    (row,) = rows(conn, "Albums", where=False)
+
+    assert (row[column("Songs on the album", False, "Albums")], row[column("Songs missing", False, "Albums")]) == (None, None)
 
 
 def test_where_an_album_is_is_its_folder_or_that_it_is_in_several(conn) -> None:

@@ -11,6 +11,7 @@ import { jam } from '../jam.js';
 import { desktop, enc, go, href, jobs, layout, library, loadPlaylists, notifyError, route, setTheme, ui, updates } from '../state.js';
 import { taskLine } from '../trashrows.js';
 import { taskLine as unplayableLine } from '../unplayablerows.js';
+import { taskLine as tracklistsLine } from '../tracklistrows.js';
 
 // ------------------------------------------------------------ sidebar
 
@@ -138,6 +139,7 @@ function summarize(job) {
   if (job.kind === 'add-music') return `${fmt.plural((r.unpacked || []).length, 'zip')} unpacked · ${fmt.plural(r.files || 0, 'file')}${(r.problems || []).length ? ` · ${r.problems.length} left alone` : ''}`;
   if (job.kind === 'trash') return taskLine(r, fmt.bytes);
   if (job.kind === 'unplayable-trash') return unplayableLine(r, fmt.bytes);
+  if (job.kind === 'tracklists') return tracklistsLine(r);
   if (job.kind === 'names-scan') return `${fmt.plural(r.edited_songs || 0, 'song')} to fill in · ${fmt.plural(r.fixes || 0, 'folder')}`;
   if (job.kind === 'albums-scan') return `${r.fixes || 0} ${r.fixes === 1 ? 'album' : 'albums'} to fix \u00b7 ${r.edited_songs || 0} ${r.edited_songs === 1 ? 'song' : 'songs'} to write to`;
   if (job.kind === 'organize-preview') return `${r.moves || 0} to move · ${r.unchanged || 0} already in place${r.collisions ? ` · ${r.collisions} names taken` : ''}`;

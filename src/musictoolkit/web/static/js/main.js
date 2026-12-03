@@ -31,6 +31,7 @@ import { FillNamesView } from './views/fillnames.js';
 import { FixAlbumsView } from './views/fixalbums.js';
 import { MissingView } from './views/missing.js';
 import { UnplayableView } from './views/unplayable.js';
+import { TracklistsView } from './views/tracklists.js';
 import { SpreadsheetView } from './views/spreadsheet.js';
 import { RadioView } from './views/radio.js';
 import { PodcastsView, PodcastView } from './views/podcasts.js';
@@ -73,6 +74,7 @@ function View() {
       if (second === 'duplicates') return html`<${DuplicatesView} />`;
       if (second === 'missing') return html`<${MissingView} />`;
       if (second === 'unplayable') return html`<${UnplayableView} />`;
+      if (second === 'tracklists') return html`<${TracklistsView} />`;
       if (second === 'spreadsheet') return html`<${SpreadsheetView} />`;
       return html`<${ToolsView} />`;
     case 'settings': return html`<${SettingsView} />`;

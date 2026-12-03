@@ -3,6 +3,7 @@ import { api, html, hashHue, scrollBehavior, useEffect, useLayoutEffect, useRef,
 import { Icon } from './icons.js';
 import { artSrc, fallbackIcon, itemKey } from './items.js';
 import { closeMenu, dismissToast, href, enc, jobs, menu, modals, notifyError, toasts } from './state.js';
+import { ofLine } from './tracklistrows.js';
 
 const THUMBS = [64, 128, 256, 512, 1024];
 const pickThumb = (cssPixels) => THUMBS.find((t) => t >= cssPixels * (window.devicePixelRatio || 1)) || 1024;
@@ -154,6 +155,7 @@ export function AlbumCard({ album, onPlay }) {
     </div>
     <div class="card-title">${album.album}</div>
     <div class="card-sub">${[album.year, album.artist].filter(Boolean).join(' · ')}</div>
+    ${album.of ? html`<div class="card-sub of">${ofLine(album.have, album.of)}</div>` : null}
   </a>`;
 }
 
