@@ -1,0 +1,444 @@
+"""Fill in from file names in the browser: the card on the tools page, a look, the folders with what will be written, writing what is ticked, undo, and what the page does at a phone's width."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import mutagen
+import pytest
+from playwright.sync_api import expect
+
+from tests.conftest import make_stub, make_track
+from tests.e2e.conftest import add_library, api, wait_until
+from tests.e2e.test_accessibility import settled, violations
+
+expect.set_options(timeout=15_000)
+
+
+def tags_of(path: Path) -> dict:
+    tags = mutagen.File(path, easy=True).tags or {}
+    return {key: tags[key][0] for key in tags.keys()}
+
+
+def blanks(live) -> dict[str, Path]:
+    """Added to the test library (nine songs that are tagged and filed Artist/Album): three more of those, so that the folders are known to be the albums; an album and a folder of Artist - Title
+    names that have no tags at all; and a name that says nothing."""
+    root, found = live.library, {}
+    for number in range(1, 4):
+        found[f"Extra {number}"] = make_track(root / "Extra Artist" / "Extra Album", f"{number:02d} - Extra {number}.mp3", title=f"Extra {number}", artist="Extra Artist", album="Extra Album", tracknumber=number)
+    for number, title in enumerate(["In the Flesh", "The Thin Ice", "Another Brick in the Wall"], start=1):
+        found[title] = make_track(root / "Pink Floyd" / "The Wall", f"{number:02d} - {title}.mp3")
+    for name in ("Queen - Bohemian Rhapsody", "Aurora Vale - Tune 9", "Some Unknown - Thing"):
+        found[name] = make_track(root / "Downloads" / "Mix", f"{name}.mp3")
+    found["Track 01"] = make_track(root / "Misc Tapes" / "Tape 1", "Track 01.mp3")
+    return found
+
+
+def with_blanks(page, live) -> dict[str, Path]:
+    files = blanks(live)
+    add_library(page, live)
+    return files
+
+
+def open_page(page) -> None:
+    page.evaluate("location.hash = '#/tools/names'")
+    expect(page.get_by_role("heading", name="Fill in from file names", level=1)).to_be_visible()
+
+
+def look(page) -> None:
+    page.get_by_role("button", name="Read the file names").click()
+    expect(page.locator(".fix-look")).to_be_visible()
+
+
+def cards(page):
+    return page.locator(".fix-card")
+
+
+def card(page, folder: str, kind: str):
+    return page.locator(".fix-card", has=page.locator(".fix-title strong", has_text=folder)).filter(has=page.locator(".chip", has_text=kind))
+
+
+def write(page, songs: int) -> None:
+    page.get_by_role("button", name=f"Write to {songs} songs").click()
+    page.locator(".modal").get_by_role("button", name=f"Write to {songs} songs").click()
+
+
+# ============================================================================================================================== the tools page
+
+
+def test_the_tools_page_has_a_card_that_says_how_many_songs_have_no_title_and_opens_the_page(page, live) -> None:
+    with_blanks(page, live)
+
+    page.evaluate("location.hash = '#/tools'")
+    tool = page.locator(".tool-card", has_text="Fill in from file names")
+
+    expect(tool).to_be_visible()
+    expect(tool.locator("h2")).to_have_text("Fill in from file names")
+    expect(tool.locator(".tool-status")).to_have_text("7 songs with no title")
+    tool.click()
+    expect(page.get_by_role("heading", name="Fill in from file names", level=1)).to_be_visible()
+
+
+def test_the_page_tells_how_many_songs_have_no_title_number_artist_or_album(page, live) -> None:
+    with_blanks(page, live)
+
+    open_page(page)
+
+    stats = page.locator(".stat-row .stat")
+    expect(stats).to_have_count(4)
+    for number, what in enumerate(["songs have no title", "songs have no track number", "songs have no artist", "songs have no album"]):
+        expect(stats.nth(number).locator("strong")).to_have_text("7")
+        expect(stats.nth(number).locator("span")).to_have_text(what)
+    expect(cards(page)).to_have_count(0)
+
+
+def test_the_card_on_the_tools_page_says_what_a_look_found(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+
+    page.evaluate("location.hash = '#/tools'")
+
+    expect(page.locator(".tool-card", has_text="Fill in from file names").locator(".tool-status")).to_have_text("6 folders to fill in")
+
+
+# ============================================================================================================================== a look
+
+
+def test_a_look_shows_each_folder_with_what_will_be_written_and_the_guesses_unticked(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".fix-look")).to_have_text("7 songs would be written to, in 6 folders: 6 titles, 3 track numbers, 7 artists, 7 albums.")
+    expect(cards(page)).to_have_count(6)
+    wall = card(page, "Pink Floyd / The Wall", "Titles")
+    expect(wall.locator("input[type=checkbox]")).to_be_checked()
+    expect(wall).to_contain_text("All 3 songs written to")
+    expect(wall.locator(".fix-says li")).to_have_text([
+        "A title from the name of the file is written to 3 songs.", "A track number from the name of the file is written to 3 songs.", "The album from the name of the folder is written to 3 songs.",
+    ])
+    rows = wall.locator(".fix-row")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0).locator(".fix-song")).to_have_text("01 - In the Flesh.mp3")
+    expect(rows.nth(0).locator(".fix-change")).to_have_text(["TitleIn the Flesh", "Track1", "AlbumThe Wall"])
+    guess = card(page, "Pink Floyd / The Wall", "Guesses")
+    expect(guess.locator("input[type=checkbox]")).not_to_be_checked()
+    expect(guess).to_have_class("fix-card off")
+    expect(guess.locator(".fix-says li")).to_have_text(["A guess at the artist from the name of the folder or file is written to 3 songs."])
+    expect(page.locator(".fix-chosen")).to_have_text("3 folders ticked")
+    expect(page.get_by_role("button", name="Write to 7 songs", exact=True)).to_be_enabled()
+    expect(page.locator(".hint-card")).to_contain_text("Your library is filed by album (12 of 12 songs that have an album are in a folder of that name)")
+
+
+def test_an_artist_the_library_has_is_written_with_the_title_and_one_it_does_not_is_a_guess(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+
+    mix = card(page, "Downloads / Mix", "Titles")
+    expect(mix.locator(".fix-says li")).to_have_text([
+        "A title from the name of the file is written to 3 songs.", "The artist from the name of the files is written to 1 song.", "The album from the name of the folder is written to 3 songs.",
+    ])
+    expect(mix.locator(".fix-row", has_text="Aurora Vale - Tune 9.mp3").locator(".fix-change")).to_have_text(["TitleTune 9", "ArtistAurora Vale", "AlbumMix"])
+    expect(card(page, "Downloads / Mix", "Guesses").locator(".fix-row .fix-change")).to_have_text(["ArtistQueen", "ArtistSome Unknown"])
+
+
+def test_the_kinds_can_be_shown_one_at_a_time_and_each_kind_says_what_it_is(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+
+    chips = page.locator(".chip-row[aria-label='Which folders'] button")
+    expect(chips).to_have_text(["All 6", "Titles 2", "Numbers, albums and artists 1", "Guesses 3"])
+    chips.nth(3).click()
+
+    expect(cards(page)).to_have_count(3)
+    expect(chips.nth(3)).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".dup-help")).to_contain_text("These are guesses, so they start unticked.")
+    chips.nth(0).click()
+    expect(cards(page)).to_have_count(6)
+    expect(page.locator(".dup-help")).to_have_count(0)
+
+
+def test_ticking_a_folder_and_a_kind_changes_what_is_written_and_a_song_in_two_folders_is_counted_once(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    wall_guess = card(page, "Pink Floyd / The Wall", "Guesses").locator("input[type=checkbox]")
+
+    wall_guess.check()
+    expect(page.get_by_role("button", name="Write to 7 songs", exact=True)).to_be_enabled()
+    expect(page.locator(".fix-chosen")).to_have_text("4 folders ticked")
+    card(page, "Pink Floyd / The Wall", "Titles").locator("input[type=checkbox]").uncheck()
+    expect(page.locator(".fix-chosen")).to_have_text("3 folders ticked")
+    expect(page.get_by_role("button", name="Write to 7 songs", exact=True)).to_be_enabled()  # (the three songs of the album are still written to: with their artist, and nothing else)
+    page.get_by_role("button", name="Tick all", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("6 folders ticked")
+    expect(page.get_by_role("button", name="Write to 7 songs", exact=True)).to_be_enabled()
+    page.get_by_role("button", name="Untick all", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("No folder is ticked")
+    expect(page.get_by_role("button", name="Write to 0 songs")).to_be_disabled()
+
+
+def test_all_of_a_kind_can_be_ticked_and_unticked_at_once(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    page.locator(".chip-row[aria-label='Which folders'] button").nth(3).click()
+
+    page.get_by_role("button", name="Tick all of this kind", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("6 folders ticked")
+    page.get_by_role("button", name="Untick all of this kind", exact=True).click()
+
+    expect(page.locator(".fix-chosen")).to_have_text("3 folders ticked")
+
+
+def test_a_look_that_finds_nothing_says_so(page, live) -> None:
+    add_library(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.get_by_role("heading", name="Nothing is blank that the names can fill in")).to_be_visible()
+    expect(page.locator(".fix-look")).to_have_text("Nothing is blank that the names of your files and folders can fill in.")
+
+
+def test_what_was_left_alone_is_listed_with_the_reason(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+
+    page.locator(".fix-left summary").click()
+
+    expect(page.locator(".fix-left summary")).to_have_text("Left alone (1)")
+    expect(page.locator(".fix-left li")).to_have_text("Misc Tapes / Tape 1 1 song: the file names say no title: they are only numbers, or words like Track 01 or Untitled.")
+
+
+def test_a_long_list_is_shown_a_page_at_a_time(page, live) -> None:
+    for folder in range(21):
+        make_track(live.library / f"Folder {folder:02d}", "01 - Tune.mp3")
+    add_library(page, live)
+    open_page(page)
+    look(page)
+    page.locator(".chip-row[aria-label='Which folders'] button").nth(1).click()
+
+    expect(cards(page)).to_have_count(20)
+    page.get_by_role("button", name="Show more (1 left)").click()
+
+    expect(cards(page)).to_have_count(21)
+    expect(page.get_by_role("button", name="Show more")).to_have_count(0)
+
+
+def test_songs_in_a_format_that_cannot_be_written_are_told(page, live) -> None:
+    files = blanks(live)
+    (live.library / "Pink Floyd" / "The Wall" / "04 - Hey You.wma").write_bytes(files["In the Flesh"].read_bytes())
+    add_library(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.get_by_text("1 song is in a format whose tags cannot be written, so it stays as it is.")).to_be_visible()
+
+
+# ============================================================================================================================== writing
+
+
+def test_the_ticked_folders_are_written_to_the_files_and_the_page_looks_again_and_the_guesses_wait(page, live) -> None:
+    files = with_blanks(page, live)
+    open_page(page)
+    look(page)
+
+    write(page, 7)
+
+    expect(page.get_by_text("Updated tags on 7 songs")).to_be_visible()
+    assert tags_of(files["The Thin Ice"]) == {"title": "The Thin Ice", "tracknumber": "2", "album": "The Wall"}
+    assert tags_of(files["Aurora Vale - Tune 9"]) == {"title": "Tune 9", "artist": "Aurora Vale", "album": "Mix"}
+    assert tags_of(files["Queen - Bohemian Rhapsody"]) == {"title": "Bohemian Rhapsody", "album": "Mix"}, "Queen is only a guess: it was not ticked"
+    assert tags_of(files["Track 01"]) == {"album": "Tape 1"}
+    expect(cards(page)).to_have_count(3)
+    expect(page.locator(".fix-look")).to_have_text("6 songs would be written to, in 3 folders: 6 artists.")
+    expect(page.locator(".stat-row .stat").nth(0)).to_contain_text("1")
+
+
+def test_the_guesses_are_written_when_they_are_ticked(page, live) -> None:
+    files = with_blanks(page, live)
+    open_page(page)
+    look(page)
+    page.locator(".chip-row[aria-label='Which folders'] button").nth(3).click()
+    page.get_by_role("button", name="Tick all of this kind", exact=True).click()
+    page.locator(".chip-row[aria-label='Which folders'] button").nth(0).click()
+
+    write(page, 7)
+
+    expect(page.get_by_text("Updated tags on 7 songs")).to_be_visible()
+    assert tags_of(files["Queen - Bohemian Rhapsody"]) == {"title": "Bohemian Rhapsody", "album": "Mix", "artist": "Queen"}
+    assert tags_of(files["In the Flesh"]) == {"title": "In the Flesh", "tracknumber": "1", "album": "The Wall", "artist": "Pink Floyd"}
+    expect(page.get_by_role("heading", name="Nothing could be filled in")).to_be_visible()
+
+
+def test_it_can_be_undone_from_the_message_and_the_blanks_come_back(page, live) -> None:
+    files = with_blanks(page, live)
+    before = {name: tags_of(path) for name, path in files.items()}
+    open_page(page)
+    look(page)
+    write(page, 7)
+    expect(page.get_by_text("Updated tags on 7 songs")).to_be_visible()
+
+    page.get_by_role("button", name="Undo", exact=True).first.click()
+
+    expect(page.get_by_text("Undone: 7 songs restored")).to_be_visible()
+    assert {name: tags_of(path) for name, path in files.items()} == before
+    expect(cards(page)).to_have_count(6)  # (the page looked again: the blanks are back)
+
+
+def test_it_can_be_undone_later_from_the_recent_changes_of_the_page(page, live) -> None:
+    files = with_blanks(page, live)
+    before = {name: tags_of(path) for name, path in files.items()}
+    open_page(page)
+    look(page)
+    write(page, 7)
+    expect(page.get_by_text("Updated tags on 7 songs")).to_be_visible()
+    page.evaluate("location.hash = '#/tools'")
+    page.evaluate("location.hash = '#/tools/names'")
+
+    recent = page.locator(".batch-row")
+    expect(recent).to_have_count(1)
+    expect(recent).to_contain_text("7 songs · album, artist, title, track")
+    recent.get_by_role("button", name="Undo").click()
+
+    expect(page.get_by_text("Undone: 7 songs restored")).to_be_visible()
+    assert {name: tags_of(path) for name, path in files.items()} == before
+    expect(page.locator(".batch-row")).to_have_count(0)
+
+
+def test_a_folder_that_changed_after_the_look_is_skipped_and_told_and_the_rest_is_written(page, live) -> None:
+    files = with_blanks(page, live)
+    open_page(page)
+    look(page)
+    with live.ctx.db() as conn:  # (a song of the album is given a title by something else after the look)
+        conn.execute("UPDATE tracks SET title = 'Thin Ice' WHERE file_path LIKE '%Thin Ice%'")
+        conn.commit()
+
+    write(page, 7)
+
+    expect(page.get_by_text("1 folder changed since you looked and was skipped. Look again to see it.")).to_be_visible()
+    expect(page.get_by_text("Updated tags on 4 songs")).to_be_visible()
+    assert tags_of(files["Some Unknown - Thing"])["title"] == "Thing" and tags_of(files["In the Flesh"]) == {}
+    wall = card(page, "Pink Floyd / The Wall", "Titles")  # (the new look has the album as it is now: one of its songs has a title)
+    expect(wall.locator(".fix-says li").first).to_have_text("A title from the name of the file is written to 2 songs.")
+
+
+def test_a_look_is_kept_when_the_page_is_left_and_come_back_to(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    card(page, "Pink Floyd / The Wall", "Titles").locator("input[type=checkbox]").uncheck()
+
+    page.evaluate("location.hash = '#/songs'")
+    page.evaluate("location.hash = '#/tools/names'")
+
+    expect(cards(page)).to_have_count(6)
+    expect(page.locator(".fix-look")).to_contain_text("7 songs would be written to")
+    expect(page.locator(".fix-chosen")).to_have_text("3 folders ticked")  # (the choice starts again: the ticks are the page's)
+    expect(page.get_by_role("button", name="Write to 7 songs", exact=True)).to_be_enabled()
+
+
+def test_the_task_list_says_what_a_look_found(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+
+    page.get_by_role("button", name="Background tasks").click()
+
+    task = page.locator(".tasks-popover .task", has_text="Reading file names")
+    expect(task).to_contain_text("7 songs to fill in · 6 folders")
+
+
+def test_a_look_is_a_job_of_its_own_kind_with_its_own_title(page, live) -> None:
+    with_blanks(page, live)
+    open_page(page)
+
+    look(page)
+
+    jobs = [job for job in api(page, "/jobs")["jobs"] if job["kind"] == "names-scan"]
+    assert [(job["title"], job["status"]) for job in jobs] == [("Reading file names", "done")]
+
+
+# ============================================================================================================================== a phone and axe
+
+
+def test_the_page_does_not_run_over_the_edge_of_a_phone(phone, live) -> None:
+    with_blanks(phone, live)
+    open_page(phone)
+    look(phone)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 6")
+
+    assert phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    for box in phone.locator(".fix-card").all():
+        edge = box.bounding_box()
+        assert edge is not None and edge["x"] >= 0 and edge["x"] + edge["width"] <= 391
+    expect(phone.get_by_role("button", name="Write to 7 songs")).to_be_visible()
+
+
+def test_a_long_folder_name_and_file_name_stay_inside_the_card_on_a_phone(phone, live) -> None:
+    long = "A Very Long Folder Name That Goes On And On And On"
+    make_track(live.library / "Some Artist With A Long Name" / long, "01 - A Title That Is Also Very Long And Does Not Fit On One Line Of A Phone.mp3")
+    with_blanks(phone, live)
+    open_page(phone)
+    look(phone)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 8")
+
+    assert phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    head = card(phone, long, "Titles").locator(".fix-head")
+    box, name = head.locator("input[type=checkbox]").bounding_box(), head.locator(".fix-title").bounding_box()
+    assert box is not None and name is not None and box["x"] < name["x"]
+    assert name["y"] < box["y"] + box["height"] and box["y"] < name["y"] + name["height"]  # (one row: the box is not left alone above the name)
+
+
+def test_the_bar_that_stays_on_the_screen_is_one_row_on_a_phone_and_holds_only_the_choice_and_the_write_button(phone, live) -> None:
+    with_blanks(phone, live)
+    open_page(phone)
+    look(phone)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 6")
+
+    bar = phone.locator(".fix-bar")
+    box = bar.bounding_box()
+    assert box is not None and box["height"] < 80
+    expect(bar.locator(".fix-chosen")).to_have_text("3 folders ticked")
+    expect(bar.get_by_role("button")).to_have_text(["Write to 7 songs"])
+    assert phone.evaluate("getComputedStyle(document.querySelector('.fix-bar')).position") == "sticky"
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("state", ["before", "found", "open-kind", "left", "nothing"])
+def test_every_state_of_the_page_passes_axe_in_both_themes(page, live, state: str, theme: str) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    if state == "nothing":
+        add_library(page, live)
+    else:
+        with_blanks(page, live)
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
+    open_page(page)
+    if state != "before":
+        look(page)
+    if state == "open-kind":
+        page.locator(".chip-row[aria-label='Which folders'] button").nth(3).click()
+        expect(cards(page)).to_have_count(3)
+    if state == "left":
+        page.locator(".fix-left summary").click()
+        expect(page.locator(".fix-left li")).to_have_count(1)
+    settled(page)
+
+    assert violations(page) == []
+
+
+def test_a_file_that_is_only_tags_is_left_out_of_the_look(page, live) -> None:
+    make_stub(live.library / "Stubs" / "Empty Album", "01 - Hidden Song.mp3", title="", artist="", album="")
+    with_blanks(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".fix-look")).to_have_text("7 songs would be written to, in 6 folders: 6 titles, 3 track numbers, 7 artists, 7 albums.")
