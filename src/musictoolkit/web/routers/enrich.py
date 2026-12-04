@@ -49,7 +49,7 @@ def start(body: StartBody, ctx: AppContext = Depends(get_ctx)) -> dict:
             status_code=409,
             detail="MusicBrainz asks every app to send a contact email with its requests. Add yours in Settings first.",
         )
-    if ctx.jobs.is_busy("enrich"):
+    if ctx.jobs.is_busy("enrich") or ctx.jobs.is_busy("fixall"):
         raise HTTPException(status_code=409, detail="A lookup is already running")
 
     def run(handle: JobHandle) -> dict[str, Any]:

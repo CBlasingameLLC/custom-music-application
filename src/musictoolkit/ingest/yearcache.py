@@ -6,7 +6,7 @@ again by its folded names (`keys`: the same as the tracklists use), so that the 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
@@ -25,6 +25,11 @@ class Client(Protocol):
 
 def keys(artist: str, album: str) -> tuple[str, str]:
     return artist_key(artist), album_key(album)
+
+
+def unique(albums: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """The albums ((Album artist, Album) of each), each once however its songs spell it: the first time it is named is where it stands, the last spelling is the one that is kept."""
+    return list({keys(artist, album): (artist, album) for artist, album in albums}.values())
 
 
 def now() -> str:

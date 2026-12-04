@@ -133,6 +133,16 @@ def written_songs(fixes: Iterable[Fix]) -> int:
     return len({song_id for fix in fixes for song_id, _ in fix.edits})
 
 
+def merged(fixes: Iterable[Fix]) -> list[tuple[int, dict[str, Any]]]:
+    """What the fixes write, with one entry for each song (a song that two of them write to is one edit and one undo record, with both changes), in the order the songs first appear. The fixes
+    are taken in the order they are given, and what a later one writes to a song is what the song ends with: the order they were looked for in (the artists first)."""
+    together: dict[int, dict[str, Any]] = {}
+    for fix in fixes:
+        for song_id, changes in fix.edits:
+            together.setdefault(song_id, {}).update(changes)
+    return list(together.items())
+
+
 @dataclass
 class Left:
     album: str

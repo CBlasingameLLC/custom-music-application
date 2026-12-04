@@ -147,6 +147,25 @@ def test_the_albums_are_asked_about_in_the_background_and_every_answer_is_kept(l
     assert (row["artist_key"], row["album_key"], row["status"], row["year"], row["group_mbid"]) == ("aliceinchains", "dirt", "found", 1992, "g-dirt")
 
 
+def test_the_job_says_which_album_it_is_at_and_how_far_it_has_come(library, brain) -> None:
+    web, _ = library
+    contact(web)
+    brain.gate = threading.Event()
+    response = web.client.post(f"{URL}/years/ask", json={"job_id": look(web)["job_id"]})
+    job = web.ctx.jobs.get(response.json()["job"]["id"])
+    try:
+        for _ in range(500):  # (it is at the first album, which MusicBrainz is slow to answer)
+            if job.message:
+                break
+            threading.Event().wait(0.01)
+        at = (job.done, job.total, job.message)
+    finally:
+        brain.gate.set()
+    web.ctx.jobs.wait(job.id, timeout=30)
+
+    assert at == (0, 1, "Dirt by Alice In Chains (1 of 1)") and (job.done, job.total) == (1, 1)
+
+
 def test_what_musicbrainz_does_not_know_is_kept_as_not_known_and_told_by_the_next_look(library, brain) -> None:
     web, _ = library
     contact(web)

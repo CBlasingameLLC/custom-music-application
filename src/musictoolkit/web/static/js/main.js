@@ -29,6 +29,7 @@ import { ConvertView } from './views/convert.js';
 import { DuplicatesView } from './views/duplicates.js';
 import { FillNamesView } from './views/fillnames.js';
 import { FixAlbumsView } from './views/fixalbums.js';
+import { FixAllView } from './views/fixall.js';
 import { MissingView } from './views/missing.js';
 import { UnplayableView } from './views/unplayable.js';
 import { TracklistsView } from './views/tracklists.js';
@@ -69,6 +70,7 @@ function View() {
       if (second === 'add-music') return html`<${AddMusicView} />`;
       if (second === 'names') return html`<${FillNamesView} />`;
       if (second === 'albums') return html`<${FixAlbumsView} />`;
+      if (second === 'fixall') return html`<${FixAllView} />`;
       if (second === 'organize') return html`<${OrganizeView} />`;
       if (second === 'convert') return html`<${ConvertView} />`;
       if (second === 'duplicates') return html`<${DuplicatesView} />`;

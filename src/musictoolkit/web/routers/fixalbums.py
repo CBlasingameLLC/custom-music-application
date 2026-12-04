@@ -5,6 +5,7 @@ fixes that are still exactly what was shown: one that has changed since (a scan,
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -23,7 +24,8 @@ PAGE = 20
 MAX_PAGE = 100
 LEFT_SHOWN = 200  # albums that were left alone, listed (the report counts all of them)
 STOP_AFTER_FAILURES = 3  # answers in a row that failed, after which asking MusicBrainz stops (the network is down, or it is not answering)
-WRITING = ("tags", "organize", "organize-undo", "dedupe", "dedupe-restore", "dedupe-purge")  # jobs that write or move the songs' files
+WRITING = ("tags", "organize", "organize-undo", "dedupe", "dedupe-restore", "dedupe-purge", "fixall")  # jobs that write or move the songs' files
+Say = Callable[[int, int, str | None], None]  # how a job that asks MusicBrainz says how far it is: albums done, albums to ask, and what it is asking now (None: no change)
 GROUPING = (
     "SELECT COUNT(*) AS albums, COALESCE(SUM(n = 1), 0) AS one_song FROM "
     f"(SELECT COUNT(*) AS n FROM tracks t WHERE t.is_missing = 0 GROUP BY {ALBUM_ARTIST_SQL}, {ALBUM_SQL})"
@@ -154,16 +156,9 @@ def apply(body: ApplyBody, ctx: AppContext = Depends(get_ctx)) -> dict:
         with ctx.db() as conn:
             handle.update(message="Looking at the library one more time…")
             fresh = {fix.key: fix for fix in _plan(conn).fixes}
-            merged: dict[int, dict[str, Any]] = {}
-            stale = 0
-            for fix in chosen:
-                current = fresh.get(fix.key)
-                if current is None or current.edits != fix.edits:  # (it is not what the person was shown: it is not written)
-                    stale += 1
-                    continue
-                for song_id, changes in fix.edits:  # (it is what was shown: the same as `current.edits`; a song that two fixes write to is written once, with both)
-                    merged.setdefault(song_id, {}).update(changes)
-            result = tagedit.edit_each(conn, list(merged.items()), on_progress=progress)
+            shown = [fix for fix in chosen if fix.key in fresh and fresh[fix.key].edits == fix.edits]  # (what is not what the person was shown is not written)
+            stale = len(chosen) - len(shown)
+            result = tagedit.edit_each(conn, albumfix.merged(shown), on_progress=progress)  # (a song that two fixes write to is written once, with both)
         ctx.previews.pop("albums", None)  # what was shown has been used up
         return {**result.to_dict(), "albums": len(chosen) - stale, "stale": stale}
 
@@ -183,43 +178,48 @@ def ask_years(body: AskBody, ctx: AppContext = Depends(get_ctx)) -> dict:
     cfg = ctx.config.musicbrainz
     if not cfg.contact.strip():
         raise HTTPException(status_code=409, detail="MusicBrainz asks every app to send a contact email with its requests. Add yours in Settings first.")
-    wanted = list({yearcache.keys(artist, album): (artist, album) for artist, album in held["report"].ask_years}.values())  # (an album once, however its songs spell it)
+    wanted = yearcache.unique(held["report"].ask_years)  # (an album once, however its songs spell it)
     if not wanted:
         raise HTTPException(status_code=409, detail="There is no album to ask about")
-    if ctx.jobs.is_busy("years"):
+    if ctx.jobs.is_busy("years") or ctx.jobs.is_busy("fixall"):
         raise HTTPException(status_code=409, detail="MusicBrainz is already being asked")
 
-    def run(handle: JobHandle) -> dict[str, Any]:
-        musicbrainz_client.configure(cfg.app_name, cfg.app_version, cfg.contact.strip())
-        lookup = musicbrainz_client.Lookup()
-        last = yearsmod.last_year()
-        asked = found = nothing = failed = failures = 0
-        stopped = ""
-        total = len(wanted)
-        with ctx.db() as conn:
-            for number, (artist, album) in enumerate(wanted, start=1):
-                handle.check()
-                handle.update(done=number - 1, total=total, message=f"{album} by {artist} ({number:,} of {total:,})")
-                try:
-                    year, group = yearcache.look_up(lookup, artist, album, last)
-                except Exception as exc:  # the network or the service: stop if it keeps happening
-                    failed += 1
-                    failures += 1
-                    handle.log(f"{album} by {artist}: {type(exc).__name__}")
-                    if failures >= STOP_AFTER_FAILURES:
-                        stopped = f"MusicBrainz did not answer ({type(exc).__name__}); stopped after {_plural(asked, 'album')} of {total:,}."
-                        break
-                    continue
-                failures = 0
-                asked += 1
-                yearcache.save(conn, artist, album, year, group)
-                conn.commit()
-                if year:
-                    found += 1
-                else:
-                    nothing += 1
-            handle.update(done=asked, total=total)
-        return {"asked": asked, "found": found, "none": nothing, "failed": failed, "stopped": stopped}
+    return {"job": ctx.jobs.submit("years", f"Asking MusicBrainz for the year of {_plural(len(wanted), 'album')}", lambda handle: ask_for_years(ctx, handle, wanted), lane="network").to_dict()}
 
-    return {"job": ctx.jobs.submit("years", f"Asking MusicBrainz for the year of {_plural(len(wanted), 'album')}", run, lane="network").to_dict()}
+
+def ask_for_years(ctx: AppContext, handle: JobHandle, wanted: list[tuple[str, str]], say: Say | None = None) -> dict[str, Any]:
+    """Ask MusicBrainz, one album after the other, the year of each of `wanted` ((Album artist, Album) of each), and keep each answer as it comes: a stop, or three failures in a row (the network
+    is down, or it is not answering), keeps what was done. What the job of `/years/ask` does, and what *Fix everything* does as a step; `say` is where the progress goes (the job's, by default)."""
+    say = say or (lambda done, total, message: handle.update(done=done, total=total, message=message))
+    cfg = ctx.config.musicbrainz
+    musicbrainz_client.configure(cfg.app_name, cfg.app_version, cfg.contact.strip())
+    lookup = musicbrainz_client.Lookup()
+    last = yearsmod.last_year()
+    asked = found = nothing = failed = failures = 0
+    stopped = ""
+    total = len(wanted)
+    with ctx.db() as conn:
+        for number, (artist, album) in enumerate(wanted, start=1):
+            handle.check()
+            say(number - 1, total, f"{album} by {artist} ({number:,} of {total:,})")
+            try:
+                year, group = yearcache.look_up(lookup, artist, album, last)
+            except Exception as exc:  # the network or the service: stop if it keeps happening
+                failed += 1
+                failures += 1
+                handle.log(f"{album} by {artist}: {type(exc).__name__}")
+                if failures >= STOP_AFTER_FAILURES:
+                    stopped = f"MusicBrainz did not answer ({type(exc).__name__}); stopped after {_plural(asked, 'album')} of {total:,}."
+                    break
+                continue
+            failures = 0
+            asked += 1
+            yearcache.save(conn, artist, album, year, group)
+            conn.commit()
+            if year:
+                found += 1
+            else:
+                nothing += 1
+        say(asked, total, None)
+    return {"asked": asked, "found": found, "none": nothing, "failed": failed, "stopped": stopped}
 
