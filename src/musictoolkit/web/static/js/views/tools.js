@@ -12,6 +12,14 @@ import { cardStatus as spreadsheetStatus } from '../spreadsheetrows.js';
 
 const TOOLS = [
   {
+    path: '/tools/fixall',
+    icon: 'sparkles',
+    title: 'Fix everything',
+    wide: true,
+    blurb: 'Run the fixes below one after another, in the order in which each helps the next: names from file names, missing tags, albums and artists, years, and what each album holds. You see what each step would do first, and every step is one batch that can be undone.',
+    status: (d) => (d.fixall?.last?.finished_at ? `Last run ${fmt.ago(Date.parse(d.fixall.last.finished_at) / 1000)}` : ''),
+  },
+  {
     path: '/tools/add-music',
     icon: 'download',
     title: 'Add music',
@@ -103,11 +111,12 @@ export function ToolsView() {
   const { data: unplayable } = useAsync(() => api('/tools/unplayable/info').catch(() => null), [rev]);
   const { data: spreadsheet } = useAsync(() => api('/tools/spreadsheet/info').catch(() => null), [rev]);
   const { data: tracklists } = useAsync(() => api('/tools/tracklists/info').catch(() => null), [rev]);
-  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable, spreadsheet, tracklists };
+  const { data: fixall } = useAsync(() => api('/tools/fixall/info').catch(() => null), [rev]);
+  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable, spreadsheet, tracklists, fixall };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">
-      ${TOOLS.map((tool) => html`<a class="tool-card" href=${href(tool.path)} key=${tool.path}>
+      ${TOOLS.map((tool) => html`<a class="tool-card ${tool.wide ? 'tool-wide' : ''}" href=${href(tool.path)} key=${tool.path}>
         <span class="tool-icon"><${Icon} name=${tool.icon} size=${22} /></span>
         <h2>${tool.title}</h2>
         <p>${tool.blurb}</p>

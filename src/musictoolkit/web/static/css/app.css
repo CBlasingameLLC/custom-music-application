@@ -697,6 +697,7 @@ pre.line { margin: 8px 0; padding: 8px 10px; background: var(--bg); border-radiu
 .tool-card:hover { border-color: var(--accent); background: var(--bg-elev-2); transform: translateY(-2px); }
 .tool-card h2 { margin: 4px 0 0; font-size: 16px; }
 .tool-card p { margin: 0; color: var(--text-dim); font-size: 13.5px; line-height: 1.45; flex: 1; }
+.tool-wide { grid-column: 1 / -1; }
 .tool-icon { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--bg-active); color: var(--accent); }
 .tool-status { margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--accent); min-height: 1.2em; }
 .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 4px 0 16px; }
@@ -865,6 +866,13 @@ input.mono { font-size: 13.5px; }
 .fix-notes { grid-column: 1 / -1; font-size: 12.5px; }
 .fix-more { margin: 0; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .fix-ticks { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 4px; }
+.fixall-line { margin: 0; padding: 12px 14px 4px; font-size: 14px; line-height: 1.5; }
+.fixall-help { margin: 0; padding: 0 14px 12px; font-size: 13px; line-height: 1.45; }
+.fix-card input[type=checkbox]:disabled { cursor: not-allowed; }
+.fixall-run { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
+.fixall-done { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev); }
+.fixall-done .spacer { flex: 1; }
+.fixall-result { flex: 1 1 100%; margin: 0; font-size: 13px; line-height: 1.45; }
 .fix-bar { position: sticky; top: -1px; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); margin: 0 0 6px; padding-top: 10px; }
 .fix-chosen { font-weight: 600; }
 /* A bar whose label and button stay on one row, whatever the font a phone falls back to: the label gives way (cut short), the button never wraps under it. */
