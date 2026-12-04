@@ -9,7 +9,7 @@ export const KINDS = ['artists', 'join', 'compilation', 'names'];
 export const KIND_TITLES = { artists: 'Artists written two ways', join: 'Albums in pieces', compilation: 'Compilations', names: 'Named from your listening history' };
 const KIND_HELP = {
   artists: 'One artist is written two ways in your files (“Metallica” and “Metallica” with a mark after it, “METALLICA”, “Beyonce” and “Beyoncé”), so your library has two artists, with a profile each. The spelling most of the songs use is written to the others.',
-  join: 'The songs of one album are filed under different artists, or under different spellings of its name. The Album artist and the name are written so that your library has them as one album.',
+  join: 'The songs of one album are filed under different artists, or under different spellings of its name, or with an edition in it (“Dirt” and “Dirt (2022 Remaster)”). The Album artist and the name are written so that your library has them as one album.',
   compilation: 'Songs of one folder that share an album name and have no artist in common. “Various Artists” is written as their Album artist, so that they are one album.',
   names: 'These songs have no album of their own: it is empty, or it only repeats the name of the song. Your listening history says which album you played them on. These are suggestions, so they start unticked.',
 };
@@ -103,6 +103,11 @@ export function leftLine(item) {
 export function staleLine(result) {
   const stale = (result && result.stale) || 0;
   return stale ? `${plural(stale, 'album')} changed since you looked and ${stale === 1 ? 'was' : 'were'} skipped. Look again to see ${stale === 1 ? 'it' : 'them'}.` : '';
+}
+
+/** How many songs are written to when these are ticked (each is {song_ids: [...]}): a song that two of them write to, its artist and its album, is one song. */
+export function songsWritten(chosen) {
+  return new Set(chosen.flatMap((one) => one.song_ids || [])).size;
 }
 
 /** What the bar says of the choice: how many albums are ticked (the button beside it says how many songs are written to). */

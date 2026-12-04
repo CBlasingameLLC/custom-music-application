@@ -12,8 +12,10 @@ not guess at anything the files do not say:
   with a mark after it, "METALLICA", "Beyonce" and "Beyoncé") is two artists to the library, with two profiles. The spelling most songs use (and not one with a symbol at its end) is
   written to the songs that have another. Guests are not this: "A feat. B" is filed under A when the file is read (see names.py), and needs no writing.
 
-- Songs are one album when their Album names are the same (case, accents, spaces and punctuation aside, and a disc in the name taken out). "Graduation (Deluxe)" is another album
-  than "Graduation".
+- Songs are one album when their Album names are the same (case, accents, spaces and punctuation aside, a disc in the name taken out, and an edition taken out: a bracketed or
+  "- " part of the name that says remaster, deluxe, expanded, anniversary, edition, reissue, bonus, version, mono, stereo, explicit, clean, collector, special, platinum, legacy,
+  digital or standard). "Dirt" and "Dirt (2022 Remaster)" are one album, which is written with the name most of its songs use (of equals the one without the edition); "Dirt (Live)"
+  and "Dirt II" are other albums. Two editions that number their songs differently are two albums of one name, and are left alone (see below).
 - **The Album artist** is one of the names that the songs already carry: the one that most songs have (alone, or among guests, or before a "feat."), and at least 70 percent of them
   have it. A song whose credits do not name that artist at all is left alone (it may be another album of the same name).
 - **A compilation**: when no artist is on enough of the songs, the songs of one folder that have the same Album, at least three of them and most of them with a track number (a
@@ -40,7 +42,7 @@ from typing import Any
 from musictoolkit.ingest import names as artistnames
 from musictoolkit.ingest import tagwrite
 from musictoolkit.ingest.albumnames import Name, tidy
-from musictoolkit.recommend.planner import NOT_AN_ARTIST, fold
+from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, fold
 
 VARIOUS = "Various Artists"
 SHARE = 70  # percent of an album's songs that have to carry the artist for it to be the album's
@@ -120,6 +122,11 @@ class Fix:
         }
 
 
+def written_songs(fixes: Iterable[Fix]) -> int:
+    """How many songs the fixes write to: a song that two of them write to (its artist and its album) is one song."""
+    return len({song_id for fix in fixes for song_id, _ in fix.edits})
+
+
 @dataclass
 class Left:
     album: str
@@ -149,7 +156,7 @@ class Report:
 
     @property
     def edited_songs(self) -> int:
-        return sum(fix.changed for fix in self.fixes)
+        return written_songs(self.fixes)
 
     @property
     def named_songs(self) -> int:
@@ -339,7 +346,7 @@ def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, c
     ordered = sorted(edits, key=lambda item: (item[0].song.track <= 0, item[0].disc or 1, item[0].song.track, item[0].song.title.casefold(), item[0].song.id))  # (the numbered by disc and track, then the rest by title)
     sources = Counter(entry.song.credit for entry, changes in edits if "album_artist" in changes)
     return Fix(
-        key=f"{fold(name)}|{fold(artist or '')}|{scope}", album=name, artist=(artist or "") if joined else "", kind=kind, songs=len(group), changed=len(edits),
+        key=f"{album_key(name)}|{fold(artist or '')}|{scope}", album=name, artist=(artist or "") if joined else "", kind=kind, songs=len(group), changed=len(edits),
         artist_set=artist_set, album_set=album_set, disc_set=disc_set, named=named, sources=sources.most_common(SHOWN_SOURCES), copies=_copies(members) if kind != "names" else 0,
         folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry in group))[:SHOWN_FOLDERS],
         rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_SONGS]], edits=[(entry.song.id, changes) for entry, changes in edits],
@@ -428,7 +435,7 @@ def analyze(songs: Iterable[Song], names: Mapping[int, Name] | None = None) -> R
     for song in songs:
         entry = _entry(song, names.get(song.id))
         if fold(entry.album):
-            clusters[fold(entry.album)].append(entry)
+            clusters[album_key(entry.album)].append(entry)  # (an edition in the name is not part of it: "Dirt" and "Dirt (2022 Remaster)" are one album)
 
     applied: dict[int, dict[str, Any]] = {song_id: dict(changes) for song_id, changes in spelled.items()}
     for entries in clusters.values():

@@ -75,12 +75,12 @@ ALBUM_NAMES = ["Graduation", "Greatest Hits", "The Wall", "Now 54", "Homogénic"
 
 
 def random_library(conn, seed: int, albums: int = 60) -> None:
-    """Albums with the mess a library has: guests in the artist, no album artist, spellings, discs in the name, compilations of many artists, singles that are named after
+    """Albums with the mess a library has: guests in the artist, no album artist, spellings, editions in the name, an artist written with a mark after it, discs in the name, compilations of many artists, singles that are named after
     themselves, songs with no album, empty strings and NULLs. Each album has its own folder and its own track numbers."""
     rng = random.Random(seed)
     row = 0
     for number in range(albums):
-        kind = rng.choice(["guests", "guests", "spelling", "discs", "compilation", "compilation", "clean", "single", "noalbum"])
+        kind = rng.choice(["guests", "guests", "spelling", "editions", "stray", "discs", "compilation", "compilation", "clean", "single", "noalbum"])
         artist = rng.choice(ARTISTS)
         name = rng.choice(ALBUM_NAMES) + (f" {number}" if rng.random() < 0.5 else "")
         folder = f"/music/{number:03d}"
@@ -91,6 +91,10 @@ def random_library(conn, seed: int, albums: int = 60) -> None:
                 columns["artist"] = artist + rng.choice(["", "", " feat. Someone", ", Another", " & Third", " (with Fourth)"])
             elif kind == "spelling":
                 columns.update(album_artist=artist, album=rng.choice([name, name, name.upper(), name.lower(), name + " ", " " + name]))
+            elif kind == "editions":
+                columns.update(album_artist=artist, album=rng.choice([name, name, name + " (Remastered)", name + " (Deluxe Edition)", name + " - 2011 Remaster", name.upper() + " [Expanded]"]))
+            elif kind == "stray":
+                columns.update(artist=artist + rng.choice(["", "", "\U0001f918", " ", "\u2122"]), album_artist=rng.choice([None, None, artist]))
             elif kind == "discs":
                 disc = rng.randint(1, 2)
                 columns.update(album_artist=artist, album=f"{name} [Disc {disc}]", track_number=track if disc == 1 else track + 100, file_path=f"{folder}/d{disc}-{track:02d}.mp3")
@@ -151,11 +155,13 @@ def test_no_song_is_in_two_fixes_and_a_fix_never_writes_what_is_already_there(co
     report = albumfix.analyze(songs.values())
 
     written = [song_id for fix in report.fixes for song_id, _ in fix.edits]
-    assert len(written) == len(set(written)) == report.edited_songs
+    assert len(set(written)) == report.edited_songs
+    kinds = {song_id: [fix.kind for fix in report.fixes if any(one == song_id for one, _ in fix.edits)] for song_id in set(written)}
+    assert all(len(here) == 1 or here == ["artists", here[1]] for here in kinds.values()), "a song is in two fixes only when one is the artists' (the other writes its album)"
     for fix in report.fixes:
         for song_id, changes in fix.edits:
             song = songs[song_id]
-            now = {"album_artist": song.album_artist, "album": song.album, "disc_number": song.disc}
+            now = {"artist": song.artist, "album_artist": song.album_artist, "album": song.album, "disc_number": song.disc}
             assert changes and all(now[column] != value for column, value in changes.items()), (song, changes)
 
 

@@ -776,3 +776,61 @@ def test_a_song_with_guests_is_in_the_artists_albums_as_the_file_is_read_and_the
     look(page)
 
     expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")
+
+
+# ============================================================================================================================== an edition in the name, and a song that two fixes write to
+
+
+def with_dirt(page, live) -> dict[str, Path]:
+    """The test library, and Dirt: three songs on the album and a fourth that has a mark after its artist and an edition in the name of its album (two fixes write to it)."""
+    files = {}
+    for number, (title, artist, album) in enumerate(
+        [("Rooster", "Alice In Chains", "Dirt"), ("Them Bones", "Alice In Chains", "Dirt"), ("Down in a Hole", "Alice In Chains", "Dirt"), ("Would?", "Alice In Chains\U0001f918", "Dirt (2022 Remaster)")], start=1
+    ):
+        files[title] = make_track(live.library / "Alice In Chains" / "Dirt", f"{number:02d} - {title}.mp3", title=title, artist=artist, album=album, tracknumber=number)
+    add_library(page, live)
+    return files
+
+
+def test_an_album_with_an_edition_in_its_name_is_one_album_with_the_one_without(page, live) -> None:
+    files = with_dirt(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(cards(page)).to_have_count(2)
+    album = card(page, "Dirt")
+    expect(album.locator(".chip")).to_have_text("Albums in pieces")
+    expect(album.locator(".fix-says")).to_have_text("The album name “Dirt” is written to 1 song.")
+    expect(album.locator(".fix-row .fix-change").first.locator("s")).to_have_text("Dirt (2022 Remaster)")
+    expect(album.locator(".fix-row .fix-change").first.locator("b")).to_have_text("Dirt")
+    assert tags_of(files["Would?"])["album"] == "Dirt (2022 Remaster)"
+
+
+def test_a_song_that_two_cards_write_to_is_counted_once_and_written_once_with_both(page, live) -> None:
+    files = with_dirt(page, live)
+    open_page(page)
+    look(page)
+
+    expect(page.locator(".fix-look")).to_contain_text("1 song would be written to, in 1 album and 1 artist.")
+    expect(page.locator(".fix-chosen")).to_have_text("1 album and 1 artist ticked")
+    expect(page.get_by_role("button", name="Write to 1 song")).to_be_enabled()  # (it is one song: two cards write to it)
+    card(page, "Alice In Chains").locator("input[type=checkbox]").uncheck()
+    expect(page.locator(".fix-chosen")).to_have_text("1 album ticked")
+    expect(page.get_by_role("button", name="Write to 1 song")).to_be_enabled()
+    card(page, "Alice In Chains").locator("input[type=checkbox]").check()
+    card(page, "Dirt").locator("input[type=checkbox]").uncheck()
+    expect(page.get_by_role("button", name="Write to 1 song")).to_be_enabled()
+    card(page, "Dirt").locator("input[type=checkbox]").check()
+
+    page.get_by_role("button", name="Write to 1 song").click()
+    expect(page.locator(".modal")).to_contain_text("shown for 1 album and 1 artist are written into the files themselves")
+    page.locator(".modal").get_by_role("button", name="Write to 1 song").click()
+
+    expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")
+    assert {key: tags_of(files["Would?"])[key] for key in ("artist", "album")} == {"artist": "Alice In Chains", "album": "Dirt"}
+    assert [one["name"] for one in api(page, "/artists?q=Alice")["items"]] == ["Alice In Chains"]
+    page.locator(".batch-row").first.get_by_role("button", name="Undo").click()
+    expect(page.locator(".fix-look")).to_contain_text("1 song would be written to, in 1 album and 1 artist")
+    assert {key: tags_of(files["Would?"])[key] for key in ("artist", "album")} == {"artist": "Alice In Chains\U0001f918", "album": "Dirt (2022 Remaster)"}
+
