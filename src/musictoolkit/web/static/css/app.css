@@ -299,6 +299,8 @@ input.short { width: 90px; }
 .page-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .section-title { margin: 28px 0 14px; }
 .hint-card { display: flex; align-items: center; gap: 10px; margin: 24px 0 0; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--bg-elev); border: 1px solid var(--border); font-size: 13px; }
+.hint-card.fix-ask { flex-wrap: wrap; margin: 14px 0; }
+.hint-card.fix-ask > span { flex: 1 1 320px; min-width: 0; }
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 64px 24px; color: var(--text-dim); }
 .empty h1, .empty h2 { color: var(--text); font-size: 20px; }
 .empty-icon { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }

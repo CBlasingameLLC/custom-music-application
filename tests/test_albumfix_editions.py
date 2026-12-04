@@ -186,7 +186,7 @@ def test_the_same_fixes_are_found_in_whatever_order_the_songs_come() -> None:
     second = analyze(list(reversed(songs)))
 
     assert [(fix.key, fix.album, sorted(fix.edits)) for fix in first.fixes] == [(fix.key, fix.album, sorted(fix.edits)) for fix in second.fixes]
-    assert albumfix.KINDS == ("artists", "join", "compilation", "names")
+    assert albumfix.KINDS == ("artists", "join", "compilation", "years", "names")
 
 
 def test_a_song_that_two_fixes_write_to_is_one_song() -> None:

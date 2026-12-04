@@ -707,7 +707,7 @@ def test_the_songs_the_history_names_are_in_the_rows_with_the_plays_and_the_othe
 
     assert row == {
         "id": weak.id, "title": "Life Sentence", "file": f"{weak.id:04d}.mp3", "artist_from": "JPEGMAFIA", "artist_to": "JPEGMAFIA", "album_from": "Life Sentence", "album_to": "LP!",
-        "disc_to": 0, "plays": 2, "also": [{"album": "Greatest Hits", "plays": 9}],
+        "disc_to": 0, "year_from": 0, "year_to": 0, "plays": 2, "also": [{"album": "Greatest Hits", "plays": 9}],
     }
 
 
@@ -734,7 +734,7 @@ def test_a_row_says_what_the_song_has_and_what_it_will_have() -> None:
 
     assert row == {
         "id": songs[2].id, "title": "Hey You", "file": f"{songs[2].id:04d}.flac", "artist_from": "Pink Floyd feat. X", "artist_to": "Pink Floyd", "album_from": "the wall [Disc 2]",
-        "album_to": "The Wall", "disc_to": 2, "plays": 0, "also": [],
+        "album_to": "The Wall", "disc_to": 2, "year_from": 0, "year_to": 0, "plays": 0, "also": [],
     }
 
 
@@ -773,7 +773,7 @@ def test_the_report_tells_its_figures_and_the_kinds() -> None:
 
     assert summary == {
         "songs": 4, "albums_before": 2, "albums_after": 1, "one_song_before": 1, "one_song_after": 0, "unwritable": 0, "fixes": 1, "edited_songs": 1, "named_songs": 0,
-        "left": 0, "kinds": {"artists": 0, "join": 1, "compilation": 0, "names": 0},
+        "left": 0, "years_to_ask": 0, "kinds": {"artists": 0, "join": 1, "compilation": 0, "years": 0, "names": 0},
     }
 
 
@@ -785,7 +785,7 @@ def test_a_fix_and_what_is_left_are_told_as_plain_dictionaries() -> None:
 
     assert told == {
         "id": 0, "album": "Hits", "artist": "A", "kind": "join", "songs": 4, "changed": 1, "artist_set": 1, "album_set": 0, "disc_set": 0, "named": 0, "folders": ["one"],
-        "rows": report.fixes[0].rows, "sources": [{"credit": "A feat. B", "songs": 1}], "copies": 0,
+        "rows": report.fixes[0].rows, "sources": [{"credit": "A feat. B", "songs": 1}], "copies": 0, "year": 0, "year_set": 0, "source": "",
     }
     assert albumfix.Left("Hits", 2, "why").to_dict() == {"album": "Hits", "songs": 2, "why": "why"}
     assert isinstance(report.fixes[0], Fix)

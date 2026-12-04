@@ -10,7 +10,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from musictoolkit.ingest import albumfix, albumnames, tagedit
+from musictoolkit.ingest import albumfix, albumnames, tagedit, yearcache
+from musictoolkit.ingest import years as yearsmod
+from musictoolkit.integrations import musicbrainz_client
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.jobs import JobHandle
 from musictoolkit.web.queries import ALBUM_ARTIST_SQL, ALBUM_SQL
@@ -20,6 +22,7 @@ router = APIRouter(prefix="/api/tools/albums")
 PAGE = 20
 MAX_PAGE = 100
 LEFT_SHOWN = 200  # albums that were left alone, listed (the report counts all of them)
+STOP_AFTER_FAILURES = 3  # answers in a row that failed, after which asking MusicBrainz stops (the network is down, or it is not answering)
 WRITING = ("tags", "organize", "organize-undo", "dedupe", "dedupe-restore", "dedupe-purge")  # jobs that write or move the songs' files
 GROUPING = (
     "SELECT COUNT(*) AS albums, COALESCE(SUM(n = 1), 0) AS one_song FROM "
@@ -52,9 +55,9 @@ def _kind(kind: str) -> str:
 
 
 def _plan(conn) -> albumfix.Report:
-    """The library as it is now, with the albums that the listening history gives to the songs that have none."""
+    """The library as it is now, with the albums that the listening history gives to the songs that have none, and the years that MusicBrainz gave for the albums that it was asked about."""
     songs = albumfix.load(conn)
-    return albumfix.analyze(songs, albumnames.propose(songs, albumnames.read_history(conn)))
+    return albumfix.analyze(songs, albumnames.propose(songs, albumnames.read_history(conn)), yearcache.read_all(conn))
 
 
 @router.get("/info")
@@ -66,6 +69,7 @@ def info(ctx: AppContext = Depends(get_ctx)) -> dict:
         batches = tagedit.list_batches(conn, 5)
     return {
         "has_folders": bool(ctx.config.library.roots),
+        "contact_set": bool(ctx.config.musicbrainz.contact.strip()),
         "albums": figures["albums"], "one_song": figures["one_song"], "history": history, "batches": batches,
         # the last look, so leaving the page and coming back does not lose it
         "scan": {"job_id": held["job_id"], **held["summary"]} if held else None,
@@ -85,9 +89,10 @@ def scan(ctx: AppContext = Depends(get_ctx)) -> dict:
             handle.update(message="Reading your listening history…")
             names = albumnames.propose(songs, albumnames.read_history(conn))
             history = albumnames.describe(conn)
+            asked = yearcache.read_all(conn)
         handle.check()
         handle.update(message=f"Looking at {_plural(len(songs), 'song')}…")
-        report = albumfix.analyze(songs, names)
+        report = albumfix.analyze(songs, names, asked)
         summary = {**report.summary(), "history": history}
         ctx.previews["albums"] = {"job_id": handle.id, "report": report, "summary": summary}
         return summary
@@ -164,3 +169,57 @@ def apply(body: ApplyBody, ctx: AppContext = Depends(get_ctx)) -> dict:
 
     title = f"Writing album tags to {_plural(songs, 'song')}"
     return {"job": ctx.jobs.submit("tags", title, run).to_dict()}
+
+
+class AskBody(BaseModel):
+    job_id: str
+
+
+@router.post("/years/ask")
+def ask_years(body: AskBody, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Ask MusicBrainz, in the background, the year of each album of the look whose songs say a year that cannot be right and nothing else says which it is. What it answers is kept as it comes
+    (a stop, or a failure of the network, keeps what was done); the page then looks again, and the songs of the albums it knows are given the year."""
+    held = _held(ctx, body.job_id)
+    cfg = ctx.config.musicbrainz
+    if not cfg.contact.strip():
+        raise HTTPException(status_code=409, detail="MusicBrainz asks every app to send a contact email with its requests. Add yours in Settings first.")
+    wanted = list({yearcache.keys(artist, album): (artist, album) for artist, album in held["report"].ask_years}.values())  # (an album once, however its songs spell it)
+    if not wanted:
+        raise HTTPException(status_code=409, detail="There is no album to ask about")
+    if ctx.jobs.is_busy("years"):
+        raise HTTPException(status_code=409, detail="MusicBrainz is already being asked")
+
+    def run(handle: JobHandle) -> dict[str, Any]:
+        musicbrainz_client.configure(cfg.app_name, cfg.app_version, cfg.contact.strip())
+        lookup = musicbrainz_client.Lookup()
+        last = yearsmod.last_year()
+        asked = found = nothing = failed = failures = 0
+        stopped = ""
+        total = len(wanted)
+        with ctx.db() as conn:
+            for number, (artist, album) in enumerate(wanted, start=1):
+                handle.check()
+                handle.update(done=number - 1, total=total, message=f"{album} by {artist} ({number:,} of {total:,})")
+                try:
+                    year, group = yearcache.look_up(lookup, artist, album, last)
+                except Exception as exc:  # the network or the service: stop if it keeps happening
+                    failed += 1
+                    failures += 1
+                    handle.log(f"{album} by {artist}: {type(exc).__name__}")
+                    if failures >= STOP_AFTER_FAILURES:
+                        stopped = f"MusicBrainz did not answer ({type(exc).__name__}); stopped after {_plural(asked, 'album')} of {total:,}."
+                        break
+                    continue
+                failures = 0
+                asked += 1
+                yearcache.save(conn, artist, album, year, group)
+                conn.commit()
+                if year:
+                    found += 1
+                else:
+                    nothing += 1
+            handle.update(done=asked, total=total)
+        return {"asked": asked, "found": found, "none": nothing, "failed": failed, "stopped": stopped}
+
+    return {"job": ctx.jobs.submit("years", f"Asking MusicBrainz for the year of {_plural(len(wanted), 'album')}", run, lane="network").to_dict()}
+
