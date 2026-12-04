@@ -315,8 +315,24 @@ def test_the_answer_has_only_the_songs_that_were_named(conn) -> None:
 
 
 def test_a_name_is_told_as_a_plain_dictionary() -> None:
-    assert Name("LP!", 2, (("Greatest Hits", 9),)).to_dict() == {"album": "LP!", "plays": 2, "others": [{"album": "Greatest Hits", "plays": 9}]}
-    assert Name("LP!", 2).to_dict() == {"album": "LP!", "plays": 2, "others": []}
+    plain = {"source": "history", "year": 0, "track": 0, "disc": 0}
+    assert Name("LP!", 2, (("Greatest Hits", 9),)).to_dict() == {"album": "LP!", "plays": 2, "others": [{"album": "Greatest Hits", "plays": 9}], **plain}
+    assert Name("LP!", 2).to_dict() == {"album": "LP!", "plays": 2, "others": [], **plain}
+    found = Name("First Light", 0, (), "musicbrainz", 1993, 3, 1)
+    assert found.to_dict() == {"album": "First Light", "plays": 0, "others": [], "source": "musicbrainz", "year": 1993, "track": 3, "disc": 1}
+
+
+def test_the_songs_that_have_lost_their_album_are_those_with_a_title_and_an_album_that_is_empty_or_only_the_title() -> None:
+    songs = [
+        song("Sweat", "Northern Lights", "Sweat", id=1),  # (only its title)
+        song("Hush", "Northern Lights", "", id=2),  # (no album)
+        song("Intro", "Northern Lights", "First Light", id=3),  # (an album of its own)
+        song("", "Northern Lights", "", id=4),  # (no title: nothing to look it up by)
+        song("First Light", "Northern Lights", "First Light", id=5),  # (the title song of an album that another song is on)
+        song("Sweat", "Southern Lights", "Sweat", id=6),  # (another artist's)
+    ]
+
+    assert [one.id for one in albumnames.lost(songs)] == [1, 2, 6]
 
 
 def test_two_spellings_with_as_many_plays_are_told_by_their_letters(conn) -> None:

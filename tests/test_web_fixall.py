@@ -111,6 +111,7 @@ def test_before_a_look_the_page_is_told_the_steps_and_that_there_is_no_look_and_
         "steps": [
             {"key": "names", "title": "Names from file names", "network": False},
             {"key": "tags", "title": "Missing tags from MusicBrainz", "network": True},
+            {"key": "songalbums", "title": "Albums of songs that have none, from MusicBrainz", "network": True},
             {"key": "albums", "title": "Albums and artists", "network": False},
             {"key": "years", "title": "Years from MusicBrainz", "network": True},
             {"key": "tracklists", "title": "What each album holds", "network": True},
@@ -146,7 +147,7 @@ def test_without_the_contact_address_the_look_says_which_steps_cannot_be_run(lib
 
     by = rows(look(web))
 
-    assert {key: row["available"] for key, row in by.items()} == {"names": True, "tags": False, "albums": True, "years": False, "tracklists": False}
+    assert {key: row["available"] for key, row in by.items()} == {"names": True, "tags": False, "songalbums": False, "albums": True, "years": False, "tracklists": False}
     assert "contact email" in by["tags"]["why"]
 
 
@@ -154,7 +155,7 @@ def test_with_the_contact_address_every_step_can_be_run(library) -> None:
     web, _ = library
     contact(web)
 
-    assert [row["available"] for row in look(web)["steps"]] == [True] * 5
+    assert [row["available"] for row in look(web)["steps"]] == [True] * 6
 
 
 def test_a_look_is_held_so_that_leaving_the_page_and_coming_back_does_not_lose_it(library) -> None:
@@ -246,7 +247,7 @@ def test_a_step_that_is_not_one_is_refused(library, recorder) -> None:
 
     response = run(web, ["names", "everything"])
 
-    assert response.status_code == 422 and "names, tags, albums, years, tracklists" in response.json()["detail"] and recorder.calls == []
+    assert response.status_code == 422 and "names, tags, songalbums, albums, years, tracklists" in response.json()["detail"] and recorder.calls == []
 
 
 def test_no_step_chosen_is_refused(library, recorder) -> None:
@@ -1223,11 +1224,13 @@ def test_an_album_that_musicbrainz_did_not_answer_for_is_told_by_the_tracklists_
 
 
 def test_every_step_can_be_run_one_after_the_other_on_a_library_that_needs_all_of_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_realalbum import recording, release
     from tests.test_web_enrich import RECORDINGS
 
     music = tmp_path / "music"
     names_library(music)
     make_track(music / "Sparse", "01 - Glacier.mp3")
+    single = make_track(music / "Singles", "Gold Digger.mp3", title="Gold Digger", artist="Kanye West", album="Gold Digger")  # (a song that has lost its album: it is its own title)
     for album, folder, dates in (("Dirt", "d", ["1970", "1970-01-01", "1970"]), ("Facelift", "f", ["1990", "1990", "1970"])):
         for number, date in enumerate(dates, start=1):
             make_track(music / folder, f"{number:02d}.mp3", title=f"{album} {number}", artist="Alice In Chains", albumartist="Alice In Chains", album=album, tracknumber=number, date=date)
@@ -1239,6 +1242,10 @@ def test_every_step_can_be_run_one_after_the_other_on_a_library_that_needs_all_o
         def releases_of(self, group_id: str) -> list[dict]:
             return []
 
+        def search_recordings(self, artist: str, title: str) -> list[dict]:
+            self.asked.append(f"{artist} - {title}")
+            return [recording("Gold Digger", "Kanye West feat. Jamie Foxx", release("Late Registration", "2005-08-30", number="5"), length=None)] if title == "Gold Digger" else []
+
     fake = Both()
     monkeypatch.setattr(musicbrainz_client, "Lookup", lambda: fake)
     monkeypatch.setattr(musicbrainz_client, "configure", lambda *args: None)
@@ -1249,10 +1256,13 @@ def test_every_step_can_be_run_one_after_the_other_on_a_library_that_needs_all_o
     assert [(step["key"], step["status"]) for step in result["steps"]] == [(key, "done") for key in fixall.STEPS]
     by = {step["key"]: step for step in result["steps"]}
     assert by["names"]["songs"] == 8 and by["tags"]["detail"]["edited"] >= 1 and by["years"]["songs"] == 3 and by["tracklists"]["detail"]["asked"] >= 1
+    assert (by["songalbums"]["songs"], by["songalbums"]["detail"]["asked"], by["songalbums"]["detail"]["found"], by["songalbums"]["detail"]["named"]) == (1, 1, 1, 1)
+    assert "Kanye West - Gold Digger" in fake.asked  # (the artist before the guests, the title as the song has it)
+    assert tags_of(single)["album"] == "Late Registration" and tags_of(single)["tracknumber"] == "5" and tags_of(single)["date"] == "2005"
     assert result["cancelled"] is False and result["finished_at"]
     last = web.client.get(f"{URL}/info").json()["last"]
     assert [step["key"] for step in last["steps"]] == list(fixall.STEPS)
-    assert [bool(step["batches"]) for step in last["steps"]] == [True, True, True, True, False]
+    assert [bool(step["batches"]) for step in last["steps"]] == [True, True, True, True, True, False]
 
 
 # ============================================================================================================================== stopping in a step

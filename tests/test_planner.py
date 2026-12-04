@@ -416,3 +416,24 @@ def test_two_libraries_are_never_taken_for_one(tmp_path: Path) -> None:
     finally:
         one.close()
         two.close()
+
+
+@pytest.mark.parametrize(
+    ("title", "asked"),
+    [
+        ("Sweat", "Sweat"),
+        ("Sweat (feat. Someone)", "Sweat"),
+        ("Sweat [feat. Someone]", "Sweat"),
+        ("Sweat - Remastered 2011", "Sweat"),
+        ("Sweat (Remastered 2011) - Live", "Sweat - Live"),
+        ("  Sweat   it  out ", "Sweat it out"),
+        ("(feat. Someone)", "(feat. Someone)"),  # (nothing left of it: the title as it is)
+        ("(Remastered)", "(Remastered)"),
+        ("", ""),
+        ("   ", ""),
+        (None, ""),
+    ],
+)
+def test_the_title_of_a_song_is_asked_for_without_what_only_says_which_version_it_is(title, asked: str) -> None:
+    assert planner.song_name(title) == asked
+

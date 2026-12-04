@@ -38,6 +38,8 @@ CASES = {
     "kindTitle": [["join"], ["compilation"], ["names"], ["other"], ["artists"], ["years"]],
     "kindHelp": [["join"], ["compilation"], ["names"], ["other"], ["artists"], ["years"]],
     "startsTicked": [["join"], ["compilation"], ["names"], ["artists"], ["years"]],
+    "startsTickedItem": [[{"kind": "join"}], [{"kind": "join", "suggested": True}], [{"kind": "names"}], [{"kind": "names", "suggested": True}], [{"kind": "years", "suggested": False}], [{"kind": "artists"}]],
+    "suggestionLabel": [[fix()], [fix(suggested=True)], [fix(kind="names", suggested=True)], [fix(kind="compilation", suggested=True)], [fix(kind="names", suggested=False)]],
     "by": [[fix()], [fix(kind="compilation", artist="Various Artists")], [fix(kind="compilation", artist="")], [fix(kind="names", artist="")], [fix(kind="names", artist="Dead Kennedys")], [fix(kind="artists", artist="Metallica")]],
     "howMany": [[fix()], [fix(songs=4, changed=4)], [fix(songs=1, changed=1)], [fix(songs=1200, changed=1000)]],
     "written": [
@@ -59,6 +61,12 @@ CASES = {
         [fix(kind="years", album="Dirt", artist="Alice In Chains", artist_set=0, year=1992, year_set=3, source="musicbrainz")],
         [fix(kind="years", album="Dirt", artist="Alice In Chains", artist_set=0, year=1992, year_set=1, source="songs")],
         [fix(artist_set=0, album_set=2, year=1992, year_set=2, source="songs", album="Dirt", artist="A")],
+        [fix(kind="names", artist_set=0, named=2, source="musicbrainz", track_set=2, year=2004, year_set=2, album="The College Dropout")],
+        [fix(kind="names", artist_set=0, named=1, source="both", album="LP!")],
+        [fix(artist_set=1, named=1, source="musicbrainz", track_set=1, year=2005, year_set=1, album="Late Registration")],
+        [fix(kind="names", artist_set=0, named=1, source="history", album="Dirt")],
+        [fix(kind="names", artist_set=0, named=1, source="both", year=2005, year_set=1, album="LP!")],
+        [fix(kind="names", artist_set=0, named=1, source="", album="LP!")],
     ],
     "replaced": [[fix()], [fix(sources=[])], [{"sources": None}], [fix(sources=[{"credit": "A", "songs": 1200}])]],
     "rowChanges": [
@@ -72,6 +80,9 @@ CASES = {
         [{"artist_from": "A", "artist_to": "A", "album_from": "Dirt", "album_to": "Dirt", "disc_to": 0, "year_from": 0, "year_to": 1992}],
         [{"artist_from": "A", "artist_to": "A", "album_from": "Dirt", "album_to": "Dirt", "disc_to": 0, "year_from": 1992, "year_to": 1992}],
         [{"artist_from": "A", "artist_to": "A", "album_from": "Dirt", "album_to": "Dirt", "disc_to": 0}],
+        [{"artist_from": "Kanye West", "artist_to": "Kanye West", "album_from": "Jesus Walks", "album_to": "The College Dropout", "disc_to": 0, "track_from": 1, "track_to": 4, "year_from": 0, "year_to": 2004}],
+        [{"artist_from": "A", "artist_to": "A", "album_from": "", "album_to": "Hits", "disc_to": 2, "track_from": 0, "track_to": 7}],
+        [{"artist_from": "A", "artist_to": "A", "album_from": "Dirt", "album_to": "Dirt", "disc_to": 0, "track_from": 3, "track_to": 0}],
     ],
     "rowNotes": [
         [{"plays": 0, "also": []}],
@@ -79,6 +90,8 @@ CASES = {
         [{"plays": 4, "also": [{"album": "Greatest Hits", "plays": 9}, {"album": "Live", "plays": 1}]}],
         [{"plays": 2}],
         [{}],
+        [{"plays": 0, "also": [], "named_by": "musicbrainz"}],
+        [{"plays": 3, "also": [], "named_by": "history"}],
     ],
     "moreSongs": [[fix(changed=10), 6], [fix(changed=7), 6], [fix(changed=6), 6], [fix(changed=3), 3], [fix(changed=3), 6]],
     "lookLine": [
@@ -96,8 +109,13 @@ CASES = {
         [{"fixes": 2, "edited_songs": 5, "albums_before": 9, "albums_after": 9, "one_song_before": 5, "one_song_after": 5, "left": 0, "kinds": {"years": 2}}],
         [{"fixes": 1, "edited_songs": 4, "albums_before": 9, "albums_after": 9, "one_song_before": 5, "one_song_after": 5, "left": 0, "kinds": {"join": 0, "years": 1}}],
     ],
-    "askLine": [[0, True], [1, True], [7, True], [1, False], [7, False]],
+    "askLine": [[0, True], [1, True], [7, True], [1, False], [7, False], [7, True, True], [1, False, True], [0, True, True], [7, True, False]],
     "askLabel": [[1], [7], [1200]],
+    "foundLine": [[0, True], [1, True], [705, True], [1, False], [705, False]],
+    "foundLabel": [[1], [705]],
+    "foundAskedLine": [[{"asked": 7, "found": 7}], [{"asked": 1, "found": 1}], [{"asked": 7, "found": 5}], [{"asked": 7, "found": 6}], [{"asked": 3, "found": 0}], [{"asked": 0, "found": 0}],
+                       [{"asked": 4, "found": 2, "stopped": "MusicBrainz did not answer (TimeoutError); stopped after 4 songs of 9."}], [{"asked": 0, "found": 0, "stopped": "MusicBrainz did not answer (TimeoutError); stopped after 0 songs of 9."}], [None]],
+    "foundSoFarLine": [[None], [{"asked": 0, "found": 0, "none": 0}], [{"asked": 1, "found": 1, "none": 0}], [{"asked": 705, "found": 512, "none": 193}]],
     "askedLine": [[{"asked": 7, "found": 7}], [{"asked": 1, "found": 1}], [{"asked": 7, "found": 5}], [{"asked": 7, "found": 6}], [{"asked": 3, "found": 0}], [{"asked": 0, "found": 0}],
                   [{"asked": 4, "found": 2, "stopped": "MusicBrainz did not answer (TimeoutError); stopped after 4 albums of 9."}], [{"asked": 0, "found": 0, "stopped": "MusicBrainz did not answer (TimeoutError); stopped after 0 albums of 9."}], [None]],
     "nowLabel": [[{"kind": "years"}], [{"kind": "join"}], [{"kind": "artists"}]],
@@ -142,12 +160,13 @@ def said(tmp_path_factory: pytest.TempPathFactory) -> dict:
 def test_the_kinds_are_in_the_order_they_are_listed_and_have_a_title_and_a_help_each(said: dict) -> None:
     assert said["kinds"] == ["artists", "join", "compilation", "years", "names"]
     assert said["titles"] == {
-        "artists": "Artists written two ways", "join": "Albums in pieces", "compilation": "Compilations", "years": "Years that cannot be right", "names": "Named from your listening history",
+        "artists": "Artists written two ways", "join": "Albums in pieces", "compilation": "Compilations", "years": "Years that cannot be right", "names": "Albums for songs that have none",
     }
-    assert said["kindTitle"] == ["Albums in pieces", "Compilations", "Named from your listening history", "other", "Artists written two ways", "Years that cannot be right"]
+    assert said["kindTitle"] == ["Albums in pieces", "Compilations", "Albums for songs that have none", "other", "Artists written two ways", "Years that cannot be right"]
     assert said["kindHelp"][0].startswith("The songs of one album are filed under different artists")
     assert "with an edition in it (“Dirt” and “Dirt (2022 Remaster)”)" in said["kindHelp"][0]
     assert said["kindHelp"][1].startswith("Songs of one folder that share an album name and have no artist in common. “Various Artists” is written")
+    assert said["kindHelp"][2].startswith("These songs have no album of their own: it is empty, or it only repeats the name of the song. Your listening history says which album you played them on, and where it says nothing MusicBrainz says which album each was first released on")
     assert said["kindHelp"][2].endswith("These are suggestions, so they start unticked.")
     assert said["kindHelp"][3] == ""
     assert said["kindHelp"][5].startswith("Some songs of these albums have the year 1970 (what a program writes when it does not know the year)")
@@ -157,6 +176,14 @@ def test_the_kinds_are_in_the_order_they_are_listed_and_have_a_title_and_a_help_
 
 def test_what_the_history_suggests_starts_unticked_and_the_rest_ticked(said: dict) -> None:
     assert said["startsTicked"] == [True, True, False, True, True]  # (the years are ticked: what the songs say or MusicBrainz says is written with its source on the card)
+
+
+def test_an_album_that_has_songs_named_by_musicbrainz_starts_unticked_whatever_its_kind(said: dict) -> None:
+    assert said["startsTickedItem"] == [True, False, False, False, True, True]
+
+
+def test_a_card_that_has_songs_named_by_musicbrainz_says_so_unless_its_kind_does(said: dict) -> None:
+    assert said["suggestionLabel"] == ["", "With songs named by MusicBrainz", "", "With songs named by MusicBrainz", ""]
 
 
 def test_an_album_is_by_its_album_artist_or_various_artists_or_nobody(said: dict) -> None:
@@ -196,6 +223,21 @@ def test_what_is_written_is_said_for_each_thing_that_is_written(said: dict) -> N
     assert written[12] == []
     assert written[13] == ["The artist is written as “Metallica” in 1 song."]
     assert written[14] == ["The artist is written as “Metallica” in 3 songs."]
+    assert written[18] == [
+        "The number of the song on the album is written to 2 songs.", "The year 2004 is written to 2 songs: the year this album came out, as MusicBrainz has it.",
+        "2 songs are given the album “The College Dropout” that MusicBrainz knows them first on.",
+    ]
+    assert written[19] == ["1 song is given the album “LP!” from your listening history, or the first album that MusicBrainz knows it on."]
+    assert written[20] == [
+        "The Album artist “Kanye West” is written to 1 song.", "The number of the song on the album is written to 1 song.",
+        "The year 2005 is written to 1 song: the year this album came out, as MusicBrainz has it.", "1 song is given the album “Late Registration” that MusicBrainz knows it first on.",
+    ]
+    assert written[21] == ["1 song is given the album “Dirt” from your listening history."]
+    assert written[22] == [
+        "The year 2005 is written to 1 song: the year this album came out, as MusicBrainz has it.",
+        "1 song is given the album “LP!” from your listening history, or the first album that MusicBrainz knows it on.",
+    ]
+    assert written[23] == ["1 song is given the album “LP!” from your listening history."]  # (a card from before there were sources is the history's)
 
 
 def test_what_is_replaced_is_listed_with_how_many_songs_had_it(said: dict) -> None:
@@ -213,6 +255,11 @@ def test_what_a_song_is_given_is_listed_as_changes_side_by_side_and_what_it_keep
     assert changes[6] == [{"label": "Year", "from": "1970", "to": "1992"}]
     assert changes[7] == [{"label": "Year", "from": "(no year)", "to": "1992"}]
     assert changes[8] == [] and changes[9] == []  # (a year that is what it was, and a row from before there were years, are no change)
+    assert changes[10] == [
+        {"label": "Album", "from": "Jesus Walks", "to": "The College Dropout"}, {"label": "Track", "from": "1", "to": "4"}, {"label": "Year", "from": "(no year)", "to": "2004"},
+    ]
+    assert changes[11] == [{"label": "Album", "from": "(no album)", "to": "Hits"}, {"label": "Disc", "from": "", "to": "2"}, {"label": "Track", "from": "(no number)", "to": "7"}]
+    assert changes[12] == []  # (a song that keeps its number is not told to have one)
 
 
 def test_what_the_history_says_of_a_song_it_names(said: dict) -> None:
@@ -222,6 +269,8 @@ def test_what_the_history_says_of_a_song_it_names(said: dict) -> None:
         ["Played 4 times on this album in your history.", "Also played on Greatest Hits (9), Live (1)."],
         ["Played 2 times on this album in your history."],
         [],
+        ["The first album that MusicBrainz knows this song on."],
+        ["Played 3 times on this album in your history."],
     ]
 
 
@@ -251,13 +300,46 @@ def test_a_card_says_what_the_songs_have_now_by_its_kind(said: dict) -> None:
 
 
 def test_the_albums_that_musicbrainz_could_be_asked_about_are_told_with_what_asking_needs(said: dict) -> None:
-    nothing, one, many, one_without, many_without = said["askLine"]
+    nothing, one, many, one_without, many_without, *songs_first_cases = said["askLine"]
     assert nothing == ""
     assert one == "1 album has songs with the year 1970 (or another that cannot be right) and nothing in the songs says what year it is. MusicBrainz may know."
     assert many == "7 albums have songs with the year 1970 (or another that cannot be right) and nothing in the songs says what year they are. MusicBrainz may know."
     assert one_without == one + " MusicBrainz asks every app to send a contact email with its requests: add yours in Settings first."
     assert many_without == many + " MusicBrainz asks every app to send a contact email with its requests: add yours in Settings first."
+    songs_first, one_without_first, nothing_first, not_first = songs_first_cases
+    first = " Ask about the songs above first: once they are on their real albums, fewer albums are left to ask about."
+    assert songs_first == many.replace(" MusicBrainz may know.", " MusicBrainz may know." + first)
+    assert one_without_first == one.replace(" MusicBrainz may know.", " MusicBrainz may know." + first) + " MusicBrainz asks every app to send a contact email with its requests: add yours in Settings first."
+    assert nothing_first == "" and not_first == many
     assert said["askLabel"] == ["Ask MusicBrainz about 1 album", "Ask MusicBrainz about 7 albums", "Ask MusicBrainz about 1,200 albums"]
+
+
+def test_the_songs_that_musicbrainz_could_be_asked_the_album_of_are_told_with_what_asking_needs(said: dict) -> None:
+    nothing, one, many, one_without, many_without = said["foundLine"]
+    assert nothing == ""
+    assert one == "1 song has no album of its own (it is empty, or only the name of the song) and your listening history does not say which. MusicBrainz may know which album it was first released on."
+    assert many == "705 songs have no album of their own (it is empty, or only the name of the song) and your listening history does not say which. MusicBrainz may know which album each was first released on."
+    assert one_without == one + " MusicBrainz asks every app to send a contact email with its requests: add yours in Settings first."
+    assert many_without == many + " MusicBrainz asks every app to send a contact email with its requests: add yours in Settings first."
+    assert said["foundLabel"] == ["Ask MusicBrainz about 1 song", "Ask MusicBrainz about 705 songs"]
+
+
+def test_what_musicbrainz_answered_of_the_albums_of_songs_is_told(said: dict) -> None:
+    every, the_one, some, all_but_one, none, nobody, stopped, stopped_with_none, no_result = said["foundAskedLine"]
+    assert every == "MusicBrainz knows an album of all 7 songs." and the_one == "MusicBrainz knows an album of the song."
+    assert some == "MusicBrainz knows an album of 5 of the 7 songs it was asked about; it has none for the other 2."
+    assert all_but_one == "MusicBrainz knows an album of 6 of the 7 songs it was asked about; it has none for the other."
+    assert none == "MusicBrainz knows an album of 0 of the 3 songs it was asked about; it has none for the other 3."
+    assert nobody == "MusicBrainz was not asked about any song." and no_result == "MusicBrainz was not asked about any song."
+    assert stopped == "MusicBrainz did not answer (TimeoutError); stopped after 4 songs of 9. It knows an album of 2 songs."
+    assert stopped_with_none == "MusicBrainz did not answer (TimeoutError); stopped after 0 songs of 9."
+
+
+def test_what_musicbrainz_has_been_asked_so_far_is_told(said: dict) -> None:
+    assert said["foundSoFarLine"] == [
+        "", "", "MusicBrainz has been asked about 1 song that had lost its album: it knows an album of 1.",
+        "MusicBrainz has been asked about 705 songs that had lost their album: it knows an album of 512.",
+    ]
 
 
 def test_what_musicbrainz_answered_is_told(said: dict) -> None:
@@ -314,7 +396,7 @@ def test_the_question_before_writing_says_what_is_written_and_where_it_can_be_un
     one, some, many, only_artists, both, none_of_them, *_ = said["confirmText"]
     assert one == {
         "title": "Write to 1 song?",
-        "message": "The artist, the Album artist, the album name, the disc number and the year shown for 1 album are written into the files themselves, so every other program sees them too. "
+        "message": "The artist, the Album artist, the album name, the disc number, the number of the song and the year shown for 1 album are written into the files themselves, so every other program sees them too. "
                    "You can undo this from the “Updated tags” message, or from Recent changes on this page.",
         "confirm": "Write to 1 song",
     }
@@ -323,7 +405,7 @@ def test_the_question_before_writing_says_what_is_written_and_where_it_can_be_un
     assert "shown for 1 artist are written" in only_artists["message"] and only_artists["title"] == "Write to 2 songs?"
     assert "shown for 3 albums and 2 artists are written" in both["message"] and both["confirm"] == "Write to 5 songs"
     assert "shown for 2 albums are written" in none_of_them["message"]
-    assert "the album name, the disc number and the year shown for" in one["message"]
+    assert "the album name, the disc number, the number of the song and the year shown for" in one["message"]
     years_only, all_three = said["confirmText"][6:]
     assert "shown for 3 album years are written" in years_only["message"] and years_only["title"] == "Write to 3 songs?"
     assert "shown for 2 albums, 1 artist and 1 album year are written" in all_three["message"] and all_three["confirm"] == "Write to 9 songs"

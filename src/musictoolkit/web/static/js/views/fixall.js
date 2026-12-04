@@ -8,7 +8,7 @@ import { undoTagEdit } from '../tagtools.js';
 import { NOT_HERE, chosenLine, confirmText, finishedLine, lookLine, notHereLine, resultLine, runTitle, startsTicked, statusClass, statusLabel, stepHelp, stepLine, timeLine } from '../fixallrows.js';
 
 const WATCHED = ['fixall-plan', 'fixall'];
-const BUSY = [...WATCHED, 'tags', 'organize', 'organize-undo', 'dedupe', 'dedupe-restore', 'dedupe-purge', 'enrich', 'years', 'tracklists'];
+const BUSY = [...WATCHED, 'tags', 'organize', 'organize-undo', 'dedupe', 'dedupe-restore', 'dedupe-purge', 'enrich', 'years', 'tracklists', 'song-albums'];
 
 const when = (iso) => {
   const date = new Date(iso);
@@ -22,6 +22,7 @@ function Step({ step, ticked, onTick }) {
       <input type="checkbox" checked=${ticked} disabled=${!step.available} onChange=${(event) => onTick(event.target.checked)} aria-label=${`Run ${step.title}`} />
       <span class="fix-title"><strong>${step.title}</strong></span>
       ${step.network && html`<span class="chip">Asks MusicBrainz</span>`}
+      ${step.suggested && html`<span class="chip ok">A suggestion</span>`}
       <span class="spacer"></span>
       ${why && html`<span class="subtle">${why}</span>`}
     </header>

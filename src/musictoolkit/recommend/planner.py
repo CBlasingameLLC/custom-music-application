@@ -91,6 +91,12 @@ def artist_key(name: Any) -> str:
     return fold(_LEADING_THE.sub("", str(name or "")))
 
 
+def song_name(title: Any) -> str:
+    """The title of a song as it is asked for: without its bracketed parts and its last " - ..." part that only say which version it is (feat., remastered, edit, mix...)."""
+    plain = " ".join(str(title or "").split())
+    return " ".join(_without(plain, _SONG_NOISE).split()) or plain
+
+
 @lru_cache(maxsize=1 << 18)
 def title_key(title: Any) -> str:
     return fold(_without(title, _SONG_NOISE)) or fold(title)

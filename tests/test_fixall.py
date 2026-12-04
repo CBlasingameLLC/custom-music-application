@@ -47,13 +47,22 @@ def by_key(rows: list[dict]) -> dict[str, dict]:
 # ============================================================================================================================== the steps
 
 
-def test_the_steps_are_five_in_the_order_in_which_each_helps_the_next() -> None:
-    assert fixall.STEPS == ("names", "tags", "albums", "years", "tracklists")
+def test_the_steps_are_six_in_the_order_in_which_each_helps_the_next() -> None:
+    assert fixall.STEPS == ("names", "tags", "songalbums", "albums", "years", "tracklists")
     assert set(fixall.TITLES) == set(fixall.STEPS)
 
 
-def test_the_steps_that_ask_musicbrainz_are_the_three_that_need_the_network() -> None:
-    assert fixall.NETWORK == {"tags", "years", "tracklists"}
+def test_the_steps_that_ask_musicbrainz_are_the_four_that_need_the_network() -> None:
+    assert fixall.NETWORK == {"tags", "songalbums", "years", "tracklists"}
+
+
+def test_the_step_that_writes_what_a_database_suggests_is_the_one_that_starts_unticked() -> None:
+    assert fixall.SUGGESTED == {"songalbums"} and fixall.SUGGESTED <= set(fixall.STEPS)
+
+
+def test_the_fixes_that_can_give_a_song_its_album_are_the_names_and_the_albums_that_are_joined_but_not_the_artists_or_the_years() -> None:
+    assert fixall.REAL_ALBUM_KINDS == ("names", "join", "compilation")
+    assert set(fixall.REAL_ALBUM_KINDS) <= set(albumfix.KINDS)
 
 
 def test_what_the_names_say_for_sure_is_written_and_the_guesses_are_not() -> None:
@@ -92,9 +101,9 @@ def test_the_plan_has_a_row_for_each_step_in_the_order_they_run() -> None:
 def test_with_nothing_to_do_no_step_has_work_and_none_takes_time() -> None:
     rows = make_plan()
 
-    assert [row["work"] for row in rows] == [False] * 5
-    assert [row["minutes"] for row in rows] == [0] * 5
-    assert [row["available"] for row in rows] == [True] * 5 and [row["why"] for row in rows] == [""] * 5
+    assert [row["work"] for row in rows] == [False] * 6
+    assert [row["minutes"] for row in rows] == [0] * 6
+    assert [row["available"] for row in rows] == [True] * 6 and [row["why"] for row in rows] == [""] * 6
 
 
 def test_the_names_step_counts_only_what_the_names_say_for_sure() -> None:
@@ -150,6 +159,28 @@ def test_the_tags_step_has_work_when_matches_wait_even_if_no_song_is_to_be_looke
     assert (row["count"], row["waiting"], row["questions"], row["minutes"], row["work"]) == (0, 3, 0, 0, True)
 
 
+def test_the_songalbums_step_asks_about_the_songs_that_have_lost_their_album_and_writes_the_albums_it_already_knows() -> None:
+    row = by_key(make_plan(lost_asks=700, lost_named=40))["songalbums"]
+
+    assert (row["count"], row["waiting"], row["questions"], row["minutes"], row["work"], row["suggested"]) == (700, 40, 700, 14, True, True)
+
+
+def test_the_songalbums_step_has_work_when_albums_are_known_even_if_no_song_is_to_be_asked() -> None:
+    row = by_key(make_plan(lost_named=3))["songalbums"]
+
+    assert (row["count"], row["waiting"], row["questions"], row["minutes"], row["work"]) == (0, 3, 0, 0, True)
+
+
+def test_the_songalbums_step_has_nothing_to_do_when_no_song_has_lost_its_album() -> None:
+    row = by_key(make_plan())["songalbums"]
+
+    assert (row["count"], row["waiting"], row["questions"], row["work"]) == (0, 0, 0, False)
+
+
+def test_only_the_step_that_writes_what_a_database_suggests_is_told_to_start_unticked() -> None:
+    assert {row["key"] for row in make_plan() if row["suggested"]} == {"songalbums"}
+
+
 def test_the_tracklists_step_asks_about_the_albums_that_were_not_asked_about() -> None:
     row = by_key(make_plan(due=250))["tracklists"]
 
@@ -163,22 +194,24 @@ def test_the_years_step_takes_a_minute_for_a_few_albums_and_the_names_step_none(
 
 
 def test_without_the_contact_address_the_steps_that_ask_musicbrainz_are_not_available_and_say_why() -> None:
-    rows = by_key(make_plan(names=[names_fix("titles", 1)], to_look_up=2, due=2, asks=[("A", "B")], contact=False))
+    rows = by_key(make_plan(names=[names_fix("titles", 1)], to_look_up=2, due=2, lost_asks=2, asks=[("A", "B")], contact=False))
 
-    assert [rows[key]["available"] for key in fixall.STEPS] == [True, False, True, False, False]
-    assert rows["tags"]["why"] == rows["years"]["why"] == rows["tracklists"]["why"] == fixall.NEEDS_CONTACT
+    assert [rows[key]["available"] for key in fixall.STEPS] == [True, False, False, True, False, False]
+    assert rows["tags"]["why"] == rows["songalbums"]["why"] == rows["years"]["why"] == rows["tracklists"]["why"] == fixall.NEEDS_CONTACT
     assert rows["names"]["why"] == rows["albums"]["why"] == ""
     assert "contact email" in fixall.NEEDS_CONTACT and "Settings" in fixall.NEEDS_CONTACT
 
 
 def test_a_step_that_cannot_be_run_still_says_how_long_it_would_take() -> None:  # (the page decides what to show: the reason, until the address is given)
-    rows = by_key(make_plan(to_look_up=300, due=250, asks=[("A", "B")], contact=False))
+    rows = by_key(make_plan(to_look_up=300, due=250, lost_asks=700, asks=[("A", "B")], contact=False))
 
-    assert [(rows[key]["available"], rows[key]["questions"], rows[key]["minutes"]) for key in ("tags", "years", "tracklists")] == [(False, 300, 6), (False, 1, 1), (False, 250, 5)]
+    assert [(rows[key]["available"], rows[key]["questions"], rows[key]["minutes"]) for key in ("tags", "songalbums", "years", "tracklists")] == [
+        (False, 300, 6), (False, 700, 14), (False, 1, 1), (False, 250, 5)
+    ]
 
 
 def test_with_the_contact_address_every_step_is_available() -> None:
-    assert [row["available"] for row in make_plan(to_look_up=2, due=2, asks=[("A", "B")])] == [True] * 5
+    assert [row["available"] for row in make_plan(to_look_up=2, due=2, lost_asks=2, asks=[("A", "B")])] == [True] * 6
 
 
 # ============================================================================================================================== what a step wrote
