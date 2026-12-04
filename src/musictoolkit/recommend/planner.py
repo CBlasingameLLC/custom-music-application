@@ -53,12 +53,16 @@ MAX_NAME = 300  # characters of a name kept: no real name is longer
 _ASCII_NOISE = re.compile(r"[^a-z0-9]")
 _BRACKETED = re.compile(r"\s*[(\[][^()\[\]]*[)\]]")
 _DASHES = re.compile(r"\s+[–—]\s+")
+_YEAR_ONLY = re.compile(r"(?:19|20)\d\d")
 _LEADING_THE = re.compile(r"^\s*the\s+", re.IGNORECASE)
 _FEATURING = re.compile(r"\s*(?:\bfeat\b\.?|\bft\b\.?|\bfeaturing\b|;|/|,|\bwith\b)\s*", re.IGNORECASE)
 _SONG_NOISE = re.compile(r"\b(?:remaster(?:ed)?|mono|stereo|version|edit|mix|explicit|clean|bonus|feat|ft|featuring|with)\b", re.IGNORECASE)
 _ALBUM_NOISE = re.compile(
     r"\b(?:deluxe|expanded|remaster(?:ed)?|anniversary|edition|reissue|bonus|version|mono|stereo|explicit|clean|collector|special|platinum|legacy|digital|standard)\b", re.IGNORECASE
 )
+# What says that an album is another edition of the same songs (a remaster, a mono mix, the clean cut) and what says that it has more songs than the one it is an edition of (a deluxe edition):
+# the first are one album with it, the second are an album of their own that has the songs of the first on it too.
+_EXPANSION = re.compile(r"\b(?:deluxe|expanded|anniversary|bonus|collector|special|platinum|legacy)\b", re.IGNORECASE)
 
 
 def fold(text: Any) -> str:
@@ -79,11 +83,16 @@ def fold(text: Any) -> str:
 
 
 def _without(text: str, noise: re.Pattern) -> str:
-    """The name without its bracketed parts and its last " - ..." part that say which edition or version it is."""
+    """The name without its bracketed parts and its last " - ..." part that say which edition or version it is, and the year that comes before that part ("Hand of Doom - 2012 - Remaster")."""
     text = _DASHES.sub(" - ", str(text or ""))
     text = _BRACKETED.sub(lambda found: "" if noise.search(found.group()) else found.group(), text)
     head, dash, tail = text.rpartition(" - ")
-    return head if dash and head.strip() and noise.search(tail) else text
+    if not (dash and head.strip() and noise.search(tail)):
+        return text
+    before, before_dash, year = head.rpartition(" - ")
+    if before_dash and before.strip() and _YEAR_ONLY.fullmatch(year.strip()):  # (the year of the remaster is part of the part that says so)
+        return before
+    return head
 
 
 @lru_cache(maxsize=1 << 18)
@@ -105,6 +114,59 @@ def title_key(title: Any) -> str:
 @lru_cache(maxsize=1 << 18)
 def album_key(album: Any) -> str:
     return fold(_without(album, _ALBUM_NOISE)) or fold(album)
+
+
+class _Reissue:
+    """The part of an album's name that only says it is a re-release of the same songs: a part that has one of the words of `_ALBUM_NOISE` and none that says it has more songs."""
+
+    @staticmethod
+    def search(part: str) -> bool:
+        return bool(_ALBUM_NOISE.search(part)) and not _EXPANSION.search(part)
+
+
+def _edition_parts(album: Any) -> list[str]:
+    """The parts of an album's name that can say which edition it is: the bracketed ones, and what follows the last " - "."""
+    text = _DASHES.sub(" - ", str(album or ""))
+    parts = [found.group() for found in _BRACKETED.finditer(text)]
+    head, dash, tail = text.rpartition(" - ")
+    if dash and head.strip():
+        parts.append(tail)
+    return parts
+
+
+def is_expansion(album: Any) -> bool:
+    """Does the name say that the album is an edition with more songs than the plain one (Deluxe, Expanded, Anniversary, Bonus, Collector's, Special, Platinum, Legacy)? Only the part of the name
+    that says which edition it is counts: an album that is called "Special" is not one."""
+    return any(_EXPANSION.search(part) for part in _edition_parts(album))
+
+
+# What says that an album holds other recordings of the songs of another album (its instrumentals, its remixes, a live album, an acoustic one, a piano mix): its songs have the names of the
+# others and nearly their lengths, and are not them. Some words say it wherever they are in the name, some only in the part that says which edition it is ("Live Through This" is not live).
+_ALTERNATE_WORD = re.compile(r"\b(?:instrumentals?|remix(?:es|ed)?|karaoke|acoustic|unplugged|a\s?cap{1,2}ella|demos?)\b", re.IGNORECASE)
+_ALTERNATE_PART = re.compile(r"\b(?:live|mix(?:es)?|sessions?|stripped|reimagined|rehearsals?|outtakes?|rarities)\b", re.IGNORECASE)
+_ALTERNATE_LEAD = re.compile(r"^\s*live\s+(?:at|in|from|on|with)\b", re.IGNORECASE)
+
+
+def is_alternate(album: Any) -> bool:
+    """Does the name say that the album holds other recordings of songs and not the songs themselves ("Madvillainy Instrumentals", "Blue - Piano Mix", "Dirt (Live)", "Live at Leeds", "Songs
+    (Acoustic)")? Such an album neither lends a song to another album nor takes one from it."""
+    text = str(album or "")
+    return bool(_ALTERNATE_WORD.search(text) or _ALTERNATE_LEAD.match(text) or any(_ALTERNATE_PART.search(part) for part in _edition_parts(text)))
+
+
+_FILLER = re.compile(r"\b(?:edition|version|remaster(?:ed)?|reissue|standard|digital|explicit|clean|mono|stereo)\b", re.IGNORECASE)
+
+
+@lru_cache(maxsize=1 << 18)
+def edition_key(album: Any) -> str:
+    """`album_key` for the places where an edition with more songs is an album of its own ("Graduation" and "Graduation (Deluxe Edition)" are two albums, "Dirt" and "Dirt (2022 Remaster)" are one).
+    "(Deluxe Edition)", "[Deluxe]" and "- Deluxe Version" are one edition: of the part that says it has more songs, the words that only say it is an edition are taken out."""
+    text = _without(album, _Reissue)  # type: ignore[arg-type]
+    text = _BRACKETED.sub(lambda found: _FILLER.sub(" ", found.group()) if _EXPANSION.search(found.group()) else found.group(), text)
+    head, dash, tail = text.rpartition(" - ")
+    if dash and head.strip() and _EXPANSION.search(tail):
+        text = f"{head} - {_FILLER.sub(' ', tail)}"
+    return fold(text) or fold(album)
 
 
 @lru_cache(maxsize=1 << 18)

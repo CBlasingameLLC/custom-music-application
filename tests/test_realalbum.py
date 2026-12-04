@@ -288,6 +288,15 @@ def test_of_two_albums_of_one_day_an_album_comes_before_an_ep_and_before_a_mixta
     assert realalbum.choose(candidates(kept("B", id="b"), kept("A", id="a")), "Sweat", 189.0, LAST).album == "A"
 
 
+def test_of_two_albums_of_one_day_the_plain_edition_comes_before_the_deluxe_one_and_a_deluxe_one_that_is_earlier_still_wins() -> None:
+    same_day = candidates(kept("First Light (Deluxe Edition)", id="a"), kept("First Light", id="z"))
+    assert realalbum.choose(same_day, "Sweat", 189.0, LAST).album == "First Light"
+    assert realalbum.choose(list(reversed(same_day)), "Sweat", 189.0, LAST).album == "First Light"
+    earlier = candidates(kept("First Light (Deluxe Edition)", "1993-04-05"), kept("First Light", "1993-04-06"))
+    assert realalbum.choose(earlier, "Sweat", 189.0, LAST).album == "First Light (Deluxe Edition)"  # (a song that is only on the deluxe edition is on the deluxe edition)
+    assert realalbum.choose(candidates(kept("First Light (2011 Remaster)", id="a"), kept("First Light", id="z")), "Sweat", 189.0, LAST).album == "First Light (2011 Remaster)"  # (a remaster is no expansion)
+
+
 def test_a_release_with_a_date_that_cannot_be_right_comes_after_one_that_can_and_gives_no_year() -> None:
     assert realalbum.choose(candidates(kept("Odd", "1850"), kept("Right", "1999")), "Sweat", 189.0, LAST).album == "Right"
     odd = realalbum.choose(candidates(kept("Odd", "1850")), "Sweat", 189.0, LAST)

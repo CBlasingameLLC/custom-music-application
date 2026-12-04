@@ -749,3 +749,131 @@ def test_a_failure_of_the_network_is_not_hidden() -> None:
 
     with pytest.raises(OSError):
         T.look_up(Down([], {}, {}), "Pink Floyd", "The Wall", songs("Mother"))
+
+
+# ============================================================================================================================== a song on more than one album
+
+
+def other(id: int, title: str, album: str = "The Collection", length: float = 0.0) -> T.Other:
+    return T.Other(id, title, album, length)
+
+
+def test_a_title_that_starts_with_the_songs_own_number_is_matched_without_it() -> None:
+    assert T.song_title("01 - Intro", 1) == "Intro"
+    assert T.song_title("07. Intro", 7) == "Intro" and T.song_title("7) Intro", 7) == "Intro" and T.song_title("007 \u2013 Intro", 7) == "Intro"
+    assert T.song_title("01 - Intro", 2) == "01 - Intro" and T.song_title("01 - Intro", 0) == "01 - Intro"  # (a number that is not the song's own is part of its title)
+    assert T.song_title("99 Problems", 99) == "99 Problems" and T.song_title("7 Rings", 7) == "7 Rings"  # (a number and a space only is a title that starts with a number)
+    assert T.song_title("", 1) == "" and T.song_title("1 - ", 1) == "1 - "
+    assert T.song_title("12 - Intro", 12) == "Intro" and T.song_title("123 - Intro", 123) == "Intro"  # (a track number of two and of three digits)
+    assert T.song_title("1234 - Intro", 1234) == "1234 - Intro"  # (a year or a code, not a track)
+    assert T.have(5, "05 - Mother", 1, 5) == Have(5, "Mother", 1, 5)
+
+
+def test_a_song_that_carries_its_number_in_its_title_is_the_track() -> None:
+    layout = T.outline([T.have(1, "01 - In the Flesh?", 0, 1), T.have(2, "02 - The Thin Ice", 0, 2)], tracklist(WALL))
+
+    assert [row.song for row in layout.rows[:2]] == [1, 2] and layout.have == 2
+
+
+def test_a_second_copy_of_a_song_is_held_by_the_tracklist_and_does_not_count_against_it() -> None:
+    first = songs(*WALL)
+    copies = [Have(10 + number, title) for number, title in enumerate(WALL)]
+
+    result = T.match(first + copies, tracklist(WALL))
+
+    assert sorted(result.extra) == sorted(copy.id for copy in copies) and sorted(result.copies) == sorted(result.extra)
+    assert result.share(12) == 1.0
+    assert T.outline(first + copies, tracklist(WALL)).ordered is True
+
+
+def test_a_song_that_is_no_track_and_no_copy_of_one_is_not_held() -> None:
+    result = T.match(songs("Mother", "The Thin Ice", "Nope"), tracklist(WALL))
+
+    assert result.copies == [] and result.extra == [3] and result.share(3) == pytest.approx(2 / 3)
+
+
+def test_a_track_that_no_song_of_the_album_is_but_a_song_of_another_album_is_has_that_song() -> None:
+    elsewhere = other(50, "The Thin Ice", "Best Of", 180.002)
+
+    layout = T.outline(songs("Mother"), tracklist(WALL), [elsewhere])
+
+    assert (layout.have, layout.elsewhere, layout.owned, layout.total) == (1, 1, 2, 6)
+    assert [(row.track.title, row.song, row.also) for row in layout.rows if row.song is None and row.also is not None] == [("The Thin Ice", None, elsewhere)]
+    assert [row.track.title for row in layout.rows if row.song is None and row.also is None] == [title for title in WALL if title not in ("Mother", "The Thin Ice")]
+
+
+def test_a_song_of_the_album_is_never_given_a_track_by_a_song_of_another() -> None:
+    layout = T.outline(songs("Mother"), tracklist(WALL), [other(50, "Mother", length=180.001)])
+
+    assert layout.rows[WALL.index("Mother")].song == 1 and layout.rows[WALL.index("Mother")].also is None and layout.elsewhere == 0
+
+
+def test_the_version_of_a_title_does_not_tell_songs_apart_but_the_length_does() -> None:
+    track = tracklist(["Mother"]).tracks[0]  # (180.001 seconds)
+
+    assert T.borrow([track], [other(1, "Mother (Remastered 2011)", length=181.0)]) == {track.place: other(1, "Mother (Remastered 2011)", length=181.0)}
+    assert T.borrow([track], [other(1, "Mother", length=track.length_ms / 1000 + T.ELSEWHERE_SLACK)]) != {}
+    assert T.borrow([track], [other(1, "Mother", length=track.length_ms / 1000 + T.ELSEWHERE_SLACK + 0.01)]) == {}  # (an edit or a live take is another recording)
+    assert T.borrow([track], [other(1, "Mother", length=track.length_ms / 1000 - T.ELSEWHERE_SLACK - 0.01)]) == {}
+    assert T.borrow([track], [other(1, "Mother - Live", length=180.0)]) == {}
+
+
+def test_the_numbers_of_the_rule_are_ten_seconds_and_eight_letters() -> None:
+    track = Track(1, 1, "Mother", 180_000)
+
+    assert T.borrow([track], [other(1, "Mother", length=190.0)]) != {} and T.borrow([track], [other(1, "Mother", length=170.0)]) != {}  # (ten seconds, to the second)
+    assert T.borrow([track], [other(1, "Mother", length=190.5)]) == {} and T.borrow([track], [other(1, "Mother", length=169.5)]) == {}
+    assert T.borrow([track], [other(1, "Mother", length=210.0)]) == {}  # (a live take, half a minute longer)
+    assert T.borrow([track], [other(1, "Mother", length=185.0)]) != {}
+    eight, seven = Track(1, 1, "Paranoid"), Track(1, 2, "Pinball")  # (no length: the title has to say enough)
+    assert T.borrow([eight], [other(1, "Paranoid")]) != {} and T.borrow([seven], [other(1, "Pinball")]) == {}
+    assert T.borrow([Track(1, 3, "A.B.C.D.E.F.G.H")], [other(1, "ABCDEFGH")]) != {}  # (letters, not the marks between them)
+
+
+def test_a_song_whose_length_is_not_known_is_taken_for_a_track_only_when_its_title_says_enough() -> None:
+    long_title, short_title = Track(1, 1, "Another Brick in the Wall"), Track(1, 2, "Intro")  # (no length)
+
+    assert T.borrow([long_title], [other(1, "Another Brick in the Wall")]) != {}
+    assert T.borrow([long_title], [other(1, "Another Brick in the Wall", length=100.0)]) != {}
+    assert T.borrow([short_title], [other(1, "Intro")]) == {}
+    assert T.borrow([Track(1, 3, "Intro", 180_000)], [other(1, "Intro")]) == {}  # (the song has no length)
+    assert T.borrow([Track(1, 3, "Intro", 180_000)], [other(1, "Intro", length=181.0)]) != {}  # (a short title is enough when both lengths agree)
+
+
+def test_a_song_stands_for_one_track_of_an_album_only() -> None:
+    tracks = tracklist(["Mother", "Mother"]).tracks
+
+    assert list(T.borrow(tracks, [other(1, "Mother", length=180.001)])) == [(1, 1)]
+    assert list(T.borrow(tracks, [other(1, "Mother", length=180.001), other(2, "Mother", length=180.002)])) == [(1, 1), (1, 2)]
+
+
+def test_of_two_songs_that_could_be_the_track_the_one_nearest_in_length_is() -> None:
+    track = tracklist(["Mother"]).tracks[0]
+    near, far = other(2, "Mother", length=181.0), other(1, "Mother", length=185.0)
+
+    assert T.borrow([track], [far, near])[track.place] == near
+    assert T.borrow([track], [other(9, "Mother", length=181.0), other(8, "Mother", length=181.0)])[track.place].id == 8  # (equally near: the first song of the library)
+
+
+def test_a_song_with_no_title_is_not_a_track_of_another_album() -> None:
+    assert T.borrow(tracklist(WALL).tracks, [other(1, "", length=180.0), other(2, "  ", length=180.0)]) == {}
+    assert T.borrow([], [other(1, "Mother", length=180.0)]) == {}
+
+
+def test_an_album_that_is_named_the_larger_edition_takes_the_one_with_the_most_tracks() -> None:
+    editions = [edition("a", 12), edition("b", 12), edition("c", 20, date="2010")]
+
+    assert [one["id"] for one in T.pick_releases(editions, 2)][0] == "a"
+    assert [one["id"] for one in T.pick_releases(editions, 2, larger=True)] == ["c", "a"]
+    assert [one["id"] for one in T.pick_releases([edition("a", 12), edition("b", 12)], 2, larger=True)] == ["a"]  # (when none is larger, the usual one)
+
+
+def test_the_tracklist_of_an_album_that_says_it_is_the_deluxe_edition_is_the_deluxe_one_even_when_the_library_has_only_its_extra_songs() -> None:
+    deluxe = WALL + ["Hey You", "Comfortably Numb"]
+    fake = Fake([group(id="g1")], {"g1": [edition("usual1", 6), edition("usual2", 6), edition("deluxe", 8)]}, {"usual1": full("usual1", WALL), "deluxe": full("deluxe", deluxe)})
+
+    found = T.look_up(fake, "Pink Floyd", "The Wall (Deluxe Edition)", songs("Hey You", "Comfortably Numb"))
+
+    assert found is not None and found.tracklist.release == "deluxe" and found.match.share(2) == 1.0
+    assert [call for call in fake.asked if call[0] == "release"] == [("release", "deluxe")]
+    assert fake.asked[0] == ("search", 'releasegroup:"The Wall" AND artist:"Pink Floyd"')  # (the name asked for is the album's, whatever edition)

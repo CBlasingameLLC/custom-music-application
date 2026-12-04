@@ -108,7 +108,7 @@ def test_an_album_is_its_name_and_artist_with_what_its_songs_add_up_to(conn) -> 
     (row,) = rows(conn, "Albums", where=False)
 
     assert row == [
-        "Alpha", "First", 1999, 3, None, None, None, 150.5, 5.0, "FLAC, MP3", "Pop, Rock", 5, dt.datetime(2024, 3, 9, 16, 0, 1), dt.datetime(2024, 6, 2, 9, 0),  # (the second song was played at 16:00:00 and again a second later)
+        "Alpha", "First", 1999, 3, None, None, None, None, 150.5, 5.0, "FLAC, MP3", "Pop, Rock", 5, dt.datetime(2024, 3, 9, 16, 0, 1), dt.datetime(2024, 6, 2, 9, 0),  # (the second song was played at 16:00:00 and again a second later)
     ]
 
 
@@ -220,6 +220,51 @@ def test_a_whole_album_has_a_nought_for_the_songs_it_lacks_and_an_empty_cell_whe
     assert found == {"Whole": (2, 0), "Unasked": (None, None)}
 
 
+def test_a_song_that_is_on_another_album_is_a_track_of_this_one_and_is_not_missing_from_it(conn) -> None:
+    for title in ("Song Alpha", "Song Beta"):
+        add(conn, title, "Band", "Part")
+    for title in ("Song Alpha", "Song Beta", "Song Gamma"):
+        add(conn, title, "Band", "Whole")
+    keep_tracklist(conn, "Band", "Part", "Song Alpha", "Song Beta", "Song Gamma")
+    keep_tracklist(conn, "Band", "Whole", "Song Alpha", "Song Beta", "Song Gamma")
+
+    by_album = {row[column("Album", False, "Albums")]: row for row in rows(conn, "Albums", where=False)}
+
+    part, whole = by_album["Part"], by_album["Whole"]
+    assert [part[column(name, False, "Albums")] for name in ("Songs", "Songs on the album", "Songs missing", "Songs on other albums")] == [2, 3, 0, 1]
+    assert [whole[column(name, False, "Albums")] for name in ("Songs", "Songs on the album", "Songs missing", "Songs on other albums")] == [3, 3, 0, None]  # (none: no number is not a zero)
+
+
+def test_a_song_says_the_other_albums_that_have_it_as_a_track(conn) -> None:
+    add(conn, "Song Alpha", "Band", "Zebra Part")
+    add(conn, "Song Delta", "Band", "Zebra Part")  # (the bigger album comes first in the library's own order: not the order of the cell)
+    add(conn, "Song Alpha", "Band", "apple Part")
+    add(conn, "Song Beta", "Band", "Whole")
+    add(conn, "Song Gamma", "Band", "Whole")
+    keep_tracklist(conn, "Band", "Zebra Part", "Song Alpha", "Song Beta", "Song Delta")
+    keep_tracklist(conn, "Band", "apple Part", "Song Alpha", "Song Beta")
+    keep_tracklist(conn, "Band", "Whole", "Song Beta", "Song Gamma")
+
+    also = {(row[column("Album")], row[column("Title")]): row[column("Also on albums")] for row in rows(conn, "Songs")}
+
+    assert also[("Whole", "Song Beta")] == "apple Part; Zebra Part"  # (in the order a person reads them)
+    assert also[("Whole", "Song Gamma")] is None and also[("Zebra Part", "Song Alpha")] is None
+
+
+def test_the_two_tables_ask_the_tracklists_once_between_them(conn, monkeypatch: pytest.MonkeyPatch) -> None:
+    for title in ("Song Alpha", "Song Beta"):
+        add(conn, title, "Band", "Whole")
+    keep_tracklist(conn, "Band", "Whole", "Song Alpha", "Song Beta")
+    asked: list[str] = []
+    real = tracklistcache.standing
+    monkeypatch.setattr(tracklistcache, "standing", lambda conn, artist, album, songs=None, **kwargs: (asked.append(album), real(conn, artist, album, songs, **kwargs))[1])
+
+    for table in library.tables(conn, False)[:2]:
+        list(table.rows())
+
+    assert asked == ["Whole"]
+
+
 def test_only_an_album_that_has_a_tracklist_is_looked_at_for_the_songs_it_lacks(conn, monkeypatch: pytest.MonkeyPatch) -> None:
     for album in ("Whole", "Unasked", "Nothing"):
         for title in ("A", "B"):
@@ -229,7 +274,7 @@ def test_only_an_album_that_has_a_tracklist_is_looked_at_for_the_songs_it_lacks(
     conn.commit()
     looked: list[str] = []
     real = tracklistcache.standing
-    monkeypatch.setattr(tracklistcache, "standing", lambda conn, artist, album, songs=None: (looked.append(album), real(conn, artist, album, songs))[1])
+    monkeypatch.setattr(tracklistcache, "standing", lambda conn, artist, album, songs=None, **kwargs: (looked.append(album), real(conn, artist, album, songs, **kwargs))[1])
 
     rows(conn, "Albums", where=False)
 
@@ -278,7 +323,7 @@ def test_a_song_is_its_tags_as_they_are_and_what_the_library_knows_of_it(conn) -
     assert dict(zip([item.title for item in library.SONG_COLUMNS + library.WHERE_COLUMNS], row)) == {
         "Artist": "Catherine Wheel", "Album artist": "Catherine Wheel", "Album": "Adam and Eve", "Disc": 1, "Track": 2, "Title": "Phobia", "Year": 1997, "Genre": "Alternative",
         "Length": 240.4, "Format": "MP3", "Bitrate (kbps)": 256, "Size (MB)": 5.5, "Rating": 4, "Favorite": "Yes", "Plays": 2, "Last played": dt.datetime(2023, 11, 14, 22, 13, 21),
-        "Added": DAY, "Audio": "Yes", "Folder": "/music/Catherine Wheel/Adam and Eve", "File": "02 - Phobia.mp3",
+        "Added": DAY, "Audio": "Yes", "Also on albums": None, "Folder": "/music/Catherine Wheel/Adam and Eve", "File": "02 - Phobia.mp3",
     }
 
 
@@ -290,7 +335,8 @@ def test_a_tag_that_a_song_does_not_have_is_an_empty_cell_so_that_a_filter_can_f
     names = [item.title for item in library.SONG_COLUMNS + library.WHERE_COLUMNS]
     assert dict(zip(names, row)) == {
         "Artist": None, "Album artist": None, "Album": None, "Disc": None, "Track": None, "Title": None, "Year": None, "Genre": None, "Length": None, "Format": None,
-        "Bitrate (kbps)": None, "Size (MB)": None, "Rating": None, "Favorite": None, "Plays": 0, "Last played": None, "Added": None, "Audio": "Yes", "Folder": "/music", "File": "mystery.bin",
+        "Bitrate (kbps)": None, "Size (MB)": None, "Rating": None, "Favorite": None, "Plays": 0, "Last played": None, "Added": None, "Audio": "Yes", "Also on albums": None, "Folder": "/music",
+        "File": "mystery.bin",
     }
 
 
@@ -562,7 +608,7 @@ def test_the_workbook_has_a_sheet_for_each_table_with_the_rows_of_the_table(conn
     assert songs.values()[0] == [item.title for item in library.SONG_COLUMNS + library.WHERE_COLUMNS]
     grid = songs.grid()
     assert [row[column("Title")].value for row in grid[1:]] == ["One", "Two", "Three"]
-    assert songs.filter == "A1:T4" and songs.freeze == "A2"
+    assert songs.filter == "A1:U4" and songs.freeze == "A2"
     added = grid[1][column("Added")]
     assert (added.value, added.format) == (45413 + 10 / 24, "yyyy\\-mm\\-dd")
     assert grid[2][column("Audio")].value == "No audio" and grid[1][column("Last played")] is None
@@ -599,4 +645,4 @@ def test_another_program_reads_the_library_workbook_the_same_way(conn, tmp_path:
     songs = book["Songs"]
     values = {cell.value: cell for cell in songs[2]}
     assert values["=1+1"].data_type == "s" and values[1999].number_format == "0" and values[1.5].number_format == "0.0"
-    assert values[dt.timedelta(seconds=225)].number_format == "[h]:mm:ss" and songs.freeze_panes == "A2" and songs.auto_filter.ref == "A1:T2"
+    assert values[dt.timedelta(seconds=225)].number_format == "[h]:mm:ss" and songs.freeze_panes == "A2" and songs.auto_filter.ref == "A1:U2"

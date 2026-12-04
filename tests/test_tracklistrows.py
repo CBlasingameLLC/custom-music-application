@@ -25,6 +25,8 @@ out.of = [m.ofLine(7, 12), m.ofLine(1, 1), m.ofLine(0, 1), m.ofLine(1234, 2345),
 out.songs = [m.songsLine(album(used())), m.songsLine(album(null, 'never', 1)), m.songsLine(album(null, 'never', 1234)), m.songsLine(album({ used: false, title: 'X' }, 'found', 5)), m.songsLine(album(undefined, 'none', 2))];
 out.missingLine = [m.missingLine(used()), m.missingLine(used({ missing: 1 })), m.missingLine(used({ missing: 0 })), m.missingLine({ used: false, missing: 4 }), m.missingLine(null), m.missingLine(undefined), m.missingLine(used({ missing: 1500 }))];
 out.source = [m.sourceLine(used()), m.sourceLine(used({ year: null })), m.sourceLine(used({ extra: 1 })), m.sourceLine(used({ extra: 3 })), m.sourceLine({ used: false }), m.sourceLine(null)];
+out.lent = [m.sourceLine(used({ elsewhere: 1 })), m.sourceLine(used({ elsewhere: 2, extra: 1 })), m.sourceLine(used({ elsewhere: 0 }))];
+out.also = [m.alsoLabel({ album: 'The Metallica Collection' }), m.alsoTitle({ album: 'The Metallica Collection' })];
 out.notice = [m.noticeLine(album(used())), m.noticeLine(album({ used: false, title: 'The Wall' }, 'found', 5)), m.noticeLine(album(null, 'none')), m.noticeLine(album(null, 'never')), m.noticeLine(album(undefined, 'never'))];
 out.ask = [m.askLabel(album(null, 'never')), m.askLabel(album(null, 'none')), m.askLabel(album(used()))];
 out.intro = [m.introLine(null), m.introLine({ albums: 0, found: 0, none: 0 }), m.introLine({ albums: 1200, found: 0, none: 0 }), m.introLine({ albums: 1200, found: 1000, none: 20 }), m.introLine({ albums: 1, found: 1, none: 0 }), m.introLine({ albums: 3, found: 0, none: 2 })];
@@ -69,6 +71,18 @@ def test_where_the_tracklist_is_from_is_told_with_the_songs_that_are_not_on_it(s
     assert said["source"][2] == "The tracklist is that of “The Wall” (1979) on MusicBrainz, and your songs are in its order. 1 song of yours is not on it, and follows the rest."
     assert said["source"][3].endswith("3 songs of yours are not on it, and follow the rest.")
     assert said["source"][4] == said["source"][5] == ""
+
+
+def test_the_songs_that_are_on_another_album_are_told_before_the_ones_that_are_on_no_track(said: dict) -> None:
+    base = "The tracklist is that of “The Wall” (1979) on MusicBrainz, and your songs are in its order."
+    assert said["lent"][0] == base + " 1 song is on another album of yours and is listed here too."
+    assert said["lent"][1] == base + " 2 songs are on another album of yours and are listed here too. 1 song of yours is not on it, and follows the rest."
+    assert said["lent"][2] == base  # (none: nothing to say)
+
+
+def test_a_song_that_is_on_another_album_says_which_with_a_label_and_a_hint(said: dict) -> None:
+    assert said["also"][0] == "On The Metallica Collection"
+    assert said["also"][1] == "This song is a track of this album as well as of “The Metallica Collection”, where the file is. Opening “The Metallica Collection” shows it there too."
 
 
 def test_the_page_says_why_there_is_no_tracklist_when_there_is_none(said: dict) -> None:

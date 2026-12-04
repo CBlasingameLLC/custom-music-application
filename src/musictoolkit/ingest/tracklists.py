@@ -7,11 +7,14 @@ the songs have no track numbers (they come out in the order of their file names)
   holds more songs than that: a deluxe edition);
 - `parse_release` reads the tracklist of a release;
 - `match` says which song of the library is which track (the same title first, then a title that is alike, with the place on the album to tell two apart), which tracks no song is, and which songs are
-  no track;
+  no track (or a copy of one that is);
+- `borrow` says which of the tracks that no song of the album is, a song of another album of the library is: a song is on every album it is a track of, however the files are tagged (the title song of
+  *...And Justice For All* that the library has only in *The Metallica Collection* is on both);
 - `look_up` goes through the three, asking a `client` (the functions of `integrations/musicbrainz_client.py`) for each, and gives the first tracklist that holds at least half of the songs the library has.
 
 A tracklist is only taken for an album's when it holds half of the songs the library has of it (`MIN_SHARE`): a name that two albums share is not told apart by its name alone, and a wrong tracklist
-would grey out songs that are there. The songs are put in its order only when it holds four in five of them (`ORDER_SHARE`)."""
+would grey out songs that are there. The songs are put in its order only when it holds four in five of them (`ORDER_SHARE`). A second copy of a song that is a track is not a song the tracklist
+fails to hold: it counts as held (an album that was downloaded twice has every song twice)."""
 
 from __future__ import annotations
 
@@ -22,7 +25,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Protocol
 
-from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, artist_key, fold, title_key
+from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, artist_key, fold, is_expansion, title_key
 
 VARIOUS_ARTISTS = "89ad4ac3-39f7-470e-963a-56509c546377"  # (MusicBrainz's own artist for an album that is by many)
 MIN_SHARE = 0.5  # of the songs the library has of an album, the share that a tracklist has to hold to be taken for that album's
@@ -33,6 +36,8 @@ GROUP_LIKE = 0.9  # how alike an album's name and a release group's have to be
 GROUPS_TRIED = 2  # the release groups that are looked into, best first
 EDITIONS_TRIED = 2  # the editions of one group whose tracklists are fetched, when the first is not the album
 MAX_TRACKS = 500  # no album has more
+ELSEWHERE_SLACK = 10.0  # seconds that a song of another album and a track may differ in length by, for the song to be the track (an edit and a live take are other recordings)
+ELSEWHERE_LONG = 8  # letters of a title (folded) that make it say enough to be told from another song's when one of the two lengths is not known ("Intro" says too little)
 PRIMARY = {"album": 4, "ep": 3, "single": 2, "broadcast": 1}  # what a release group of this type is worth against another
 OTHER = {"live", "compilation", "soundtrack", "remix", "dj-mix", "mixtape/street", "demo", "spokenword", "interview", "audiobook", "audio drama"}  # (secondary types: not what a plain name means)
 
@@ -40,6 +45,7 @@ _QUOTE = re.compile(r'(["\\])')
 _BRACKETED = re.compile(r"\s*[(\[][^()\[\]]*[)\]]")
 _DISC = re.compile(r"\s*[(\[]?\b(?:disc|disk|cd)\s*\d+\b[)\]]?", re.IGNORECASE)
 _EDITION = re.compile(r"\b(?:deluxe|expanded|remaster(?:ed)?|anniversary|edition|reissue|bonus|version|mono|stereo|explicit|clean|collector|special|platinum|legacy|digital|standard)\b", re.IGNORECASE)
+_NUMBERED = re.compile(r"^\s*0*(\d{1,3})\s*[-–—.)]\s+(?=\S)")
 
 
 @dataclass(frozen=True)
@@ -86,17 +92,39 @@ class Have:
         return (self.disc or 1, self.track)
 
 
+def song_title(title: str, track: int) -> str:
+    """A song's title as it is matched with a track: without the number it starts with when that is the song's own number ("01 - Intro" at track 1 is "Intro"; "99 Problems" is left)."""
+    found = _NUMBERED.match(title or "")
+    return title[found.end():].strip() if found and track > 0 and int(found.group(1)) == track else title
+
+
+def have(id: int, title: str, disc: int = 0, track: int = 0) -> Have:
+    """The song of the library that is on the album, as it is matched with the tracks."""
+    return Have(id, song_title(title, track), disc, track)
+
+
+@dataclass(frozen=True)
+class Other:
+    """A song of the library that is on another album and may be a track of this one as well."""
+
+    id: int
+    title: str
+    album: str  # the album it is on (as the library files it)
+    length: float = 0.0  # seconds; 0 when the library does not know
+
+
 @dataclass
 class Match:
     """Which song is which track."""
 
     placed: dict[int, Track] = field(default_factory=dict)  # the id of a song: the track it is
     missing: list[Track] = field(default_factory=list)  # tracks that no song is, in the order of the album
-    extra: list[int] = field(default_factory=list)  # songs that are no track of the tracklist
+    extra: list[int] = field(default_factory=list)  # songs that are no track of the tracklist (a copy of one that is, too)
+    copies: list[int] = field(default_factory=list)  # of those, the songs that are a second copy of a song that is a track (an album that was downloaded twice has every song twice)
 
     def share(self, songs: int) -> float:
-        """How much of what the library has of the album the tracklist holds (0 to 1)."""
-        return len(self.placed) / songs if songs else 0.0
+        """How much of what the library has of the album the tracklist holds (0 to 1): a second copy of a song that it holds is held as well."""
+        return (len(self.placed) + len(self.copies)) / songs if songs else 0.0
 
 
 @dataclass
@@ -200,9 +228,10 @@ def release_tracks(release: Mapping[str, Any]) -> int:
     return sum(_int(medium.get("track-count")) for medium in release.get("medium-list") or [])
 
 
-def pick_releases(releases: Iterable[Mapping[str, Any]], wanted: int) -> list[Mapping[str, Any]]:
+def pick_releases(releases: Iterable[Mapping[str, Any]], wanted: int, larger: bool = False) -> list[Mapping[str, Any]]:
     """The editions of a release group whose tracklists are worth fetching, the best first: of the official ones (all of them when none is), the earliest of those that most editions are, and, when the
-    library holds more songs than that (a deluxe edition), the earliest of the smallest that holds as many as it does. At most `EDITIONS_TRIED`, each with a number of tracks of its own."""
+    library holds more songs than that (a deluxe edition), the earliest of the smallest that holds as many as it does. An album whose name says that it is the edition with more songs (`larger`:
+    "Graduation (Deluxe Edition)", which may hold only the extra songs) is the earliest of the one that has the most. At most `EDITIONS_TRIED`, each with a number of tracks of its own."""
     found = [release for release in releases if release.get("id") and release_tracks(release) > 0]
     official = [release for release in found if str(release.get("status") or "").casefold() == "official"]
     found = official or found
@@ -212,7 +241,9 @@ def pick_releases(releases: Iterable[Mapping[str, Any]], wanted: int) -> list[Ma
     usual = max(counts, key=lambda n: (counts[n], -n))
     best = {n: min((r for r in found if release_tracks(r) == n), key=lambda r: (str(r.get("date") or "9999"), str(r.get("id")))) for n in counts}
     order = [usual]
-    if wanted > usual:
+    if larger and max(counts) > usual:
+        order.insert(0, max(counts))
+    elif wanted > usual:
         bigger = sorted(n for n in counts if n >= wanted)
         if bigger:
             order.insert(0, bigger[0])
@@ -284,16 +315,48 @@ def match(songs: Iterable[Have], tracklist: Tracklist) -> Match:
         taken.add(track.place)
         result.placed[song.id] = track
     result.extra = [song.id for song in left if song.id not in used]
+    held = {title_key(track.title) for track in result.placed.values()}
+    by_id = {song.id: song for song in left}
+    result.copies = [song_id for song_id in result.extra if title_key(by_id[song_id].title) in held]
     result.missing = [track for track in tracklist.tracks if track.place not in taken]
     return result
 
 
+def _fits(track: Track, other: Other) -> bool:
+    """Is the song of another album the recording that the track is? It has the track's title (the title that only says which version it is aside), and when both lengths are known they are
+    within `ELSEWHERE_SLACK` seconds of each other; when one of them is not known, only a title that says enough is taken."""
+    if track.length_ms and other.length:
+        return abs(track.length_ms / 1000 - other.length) <= ELSEWHERE_SLACK
+    return len(fold(title_key(track.title))) >= ELSEWHERE_LONG
+
+
+def borrow(missing: Iterable[Track], pool: Iterable[Other]) -> dict[tuple[int, int], Other]:
+    """Of the tracks that no song of the album is, those that a song of another album is (the pool: the songs of the library by the same artist, on other albums): {place of the track: the song}.
+    A song is a track of every album that has it, so an album that the library has some of is not short of a song that it has on another. A song stands for one track of an album only."""
+    by_title: dict[str, list[Other]] = defaultdict(list)
+    for other in pool:
+        key = title_key(other.title)
+        if key:
+            by_title[key].append(other)
+    found: dict[tuple[int, int], Other] = {}
+    taken: set[int] = set()
+    for track in missing:
+        options = [other for other in by_title.get(title_key(track.title), []) if other.id not in taken and _fits(track, other)]
+        if not options:
+            continue
+        options.sort(key=lambda other: (abs(track.length_ms / 1000 - other.length) if track.length_ms and other.length else 0.0, other.id))
+        found[track.place] = options[0]
+        taken.add(options[0].id)
+    return found
+
+
 @dataclass(frozen=True)
 class Row:
-    """One track of an album, and the song of the library that is it (None: the library has none)."""
+    """One track of an album, and the song of the library that is it (None: the library has none on this album), and the song of another album that is it (`also`)."""
 
     track: Track
     song: int | None
+    also: Other | None = None
 
 
 @dataclass
@@ -302,18 +365,25 @@ class Outline:
 
     rows: list[Row]  # every track, in the order of the album
     extra: list[int]  # the songs of the library that are no track of it
-    have: int
+    have: int  # the tracks that a song of this album is
     total: int
     ordered: bool  # does the tracklist hold enough of the library's songs for them to be put in its order?
+    elsewhere: int = 0  # the tracks that no song of this album is and a song of another album is
+
+    @property
+    def owned(self) -> int:
+        """The tracks that the library has a song for, on this album or on another."""
+        return self.have + self.elsewhere
 
 
-def outline(songs: Iterable[Have], tracklist: Tracklist) -> Outline:
-    """The album as the tracklist has it, every track with the song that is it, or with none."""
+def outline(songs: Iterable[Have], tracklist: Tracklist, pool: Iterable[Other] = ()) -> Outline:
+    """The album as the tracklist has it, every track with the song that is it, or with none; a track that no song of the album is has the song of another album that is it (`pool`)."""
     songs = list(songs)
     result = match(songs, tracklist)
     song_at = {track.place: song for song, track in result.placed.items()}
-    rows = [Row(track, song_at.get(track.place)) for track in tracklist.tracks]
-    return Outline(rows, result.extra, len(result.placed), len(tracklist.tracks), result.share(len(songs)) >= ORDER_SHARE)
+    elsewhere = borrow(result.missing, pool)
+    rows = [Row(track, song_at.get(track.place), elsewhere.get(track.place)) for track in tracklist.tracks]
+    return Outline(rows, result.extra, len(result.placed), len(tracklist.tracks), result.share(len(songs)) >= ORDER_SHARE, len(elsewhere))
 
 
 # ------------------------------------------------------------ the three steps, in one
@@ -323,7 +393,7 @@ def look_up(client: Client, artist: str, album: str, songs: Sequence[Have]) -> F
     """The tracklist of an album: the release group that is it, then its editions best first, and the first that holds at least `MIN_SHARE` of the songs the library has."""
     groups = rank_groups(client.search_groups(query_for(artist, album)), artist, album)[:GROUPS_TRIED]
     for group in groups:
-        for edition in pick_releases(client.releases_of(str(group["id"])), len(songs)):
+        for edition in pick_releases(client.releases_of(str(group["id"])), len(songs), is_expansion(album)):
             tracklist = parse_release(client.release(str(edition["id"])) or {}, str(group["id"]))
             if tracklist is None:
                 continue

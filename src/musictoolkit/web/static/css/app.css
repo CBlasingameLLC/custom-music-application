@@ -410,6 +410,9 @@ p a:not([class]), li a:not([class]), dd a:not([class]), .subtle a:not([class]), 
 .trow.ghost { opacity: 0.5; cursor: default; }
 .trow.ghost:hover { background: transparent; }
 .trow.ghost .badge.missing { margin-left: 8px; font-weight: 400; }
+/* a song that is a track of this album but is filed under another: it says which, and is a link to it */
+.trow .badge.also { font-weight: 400; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.trow .badge.also:hover { text-decoration: underline; }
 .album-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 14px; }
 .album-note p { margin: 0; max-width: 72ch; }
 .card-sub.of { margin-top: 2px; }

@@ -9,8 +9,8 @@ were played (albumnames); MusicBrainz knows the albums of the rest. What is aske
   that it is credited to; not a guest) is the song's artist, and MusicBrainz is at least 90 percent sure of it. When the length of the file and the length of the recording are both known, they are within six seconds of each other: a radio edit and a
   live take are not the song that is in the file.
 - **Which release is its album**: an **official** release whose release group is an **Album** or an **EP**, with no other type than a mixtape (not a single, a compilation, a live album,
-  a soundtrack, a remix album, a demo), and not by Various Artists. Of those the **earliest**: the first album the song was on; a later one is a reissue or a collection. The album is
-  never one that only repeats the song's title (that tells nothing).
+  a soundtrack, a remix album, a demo), and not by Various Artists. Of those the **earliest**: the first album the song was on; a later one is a reissue or a collection (of two released on one day, the
+  plain edition and not the deluxe one). The album is never one that only repeats the song's title (that tells nothing).
 - **What it gives the song**: the album, the year (when it can be right), the disc (when it is after the first) and the number of the song on it. The artist of the album is the one the songs of the album are filed
   under (albumfix): MusicBrainz is asked what the album is, not who the person files it under. Nothing is guessed: a song MusicBrainz has no such album for is left as it is.
 
@@ -30,7 +30,7 @@ from typing import Any, Protocol
 from musictoolkit.ingest import names as artistnames
 from musictoolkit.ingest import years as yearsmod
 from musictoolkit.ingest.albumnames import Name, lost, only_repeats, tidy
-from musictoolkit.recommend.planner import NOT_AN_ARTIST, artist_key, artist_keys, song_name, title_key
+from musictoolkit.recommend.planner import NOT_AN_ARTIST, artist_key, artist_keys, is_expansion, song_name, title_key
 
 ASK_AGAIN_DAYS = 30  # a song that MusicBrainz had no album for is asked about again after this long
 MIN_SCORE = 90  # percent of sure that MusicBrainz must be that a recording is the one that was asked for
@@ -143,7 +143,7 @@ def choose(candidates: Iterable[Mapping[str, Any]], title: str, length: float, l
                 continue
             year, month, day = _when(str(release.get("date") or ""))
             dated = yearsmod.plausible(year, last)
-            rank = (not dated, year if dated else 0, month, day, ALBUM_TYPES.get(str(release.get("kind")), 9), len(release.get("other") or []), str(release.get("id") or ""))
+            rank = (not dated, year if dated else 0, month, day, is_expansion(album), ALBUM_TYPES.get(str(release.get("kind")), 9), len(release.get("other") or []), str(release.get("id") or ""))
             if best is None or rank < best[0]:
                 best = (rank, recording, release)
     if best is None:

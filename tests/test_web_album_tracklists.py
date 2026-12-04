@@ -91,7 +91,7 @@ def test_an_album_is_listed_with_every_track_and_the_ones_the_library_lacks_are_
     ]
     assert [row["id"] for row in body["rows"] if not row.get("ghost")] == [ids["In the Flesh?"], ids["The Thin Ice"], ids["Mother"]]
     assert body["tracklist"] == {
-        "used": True, "title": "The Wall", "year": 1979, "release": "rel-1", "fetched_at": "2026-12-03T10:00:00+00:00", "have": 3, "total": 6, "missing": 3, "extra": 0, "discs": 1,
+        "used": True, "title": "The Wall", "year": 1979, "release": "rel-1", "fetched_at": "2026-12-03T10:00:00+00:00", "have": 3, "total": 6, "missing": 3, "extra": 0, "elsewhere": 0, "discs": 1,
     }
 
 
@@ -275,3 +275,94 @@ def test_the_songs_of_an_album_with_no_tracklist_are_listed_by_their_numbers(web
     add(web, "A", track=1)
 
     assert [t["title"] for t in web.client.get("/api/tracks", params={"album": KEY}).json()["items"]] == ["A", "B"]
+
+
+# ============================================================================================================================== a song that is on more than one album
+
+
+def test_an_album_whose_second_copy_carries_the_numbers_in_its_titles_still_has_its_tracklist(web: SimpleNamespace) -> None:
+    for title, track in (("Intro", 1), ("Mother", 5), ("03 - Intro", 3), ("09 - Mother", 9), ("10 - Mother", 10)):  # (the copies are held by the tracklist: it fits)
+        add(web, title, track=track)
+    keep(web, ["Intro", "A", "B", "C", "Mother"])
+
+    body = album(web)
+
+    assert body["tracklist"]["used"] is True and (body["tracklist"]["have"], body["tracklist"]["missing"]) == (2, 3)
+    assert [row["title"] for row in body["rows"][:5]] == ["Intro", "A", "B", "C", "Mother"] and [row["title"] for row in body["rows"][5:]] == ["03 - Intro", "09 - Mother", "10 - Mother"]
+
+
+def two_albums(web: SimpleNamespace) -> dict[str, int]:
+    """Part has two songs of the three that its tracklist has, Whole has all three: the third song of Part is on Whole."""
+    ids: dict[str, int] = {}
+    for number, title in enumerate(("Song Alpha", "Song Beta"), start=1):
+        ids[f"part {title}"] = add(web, title, "Part", track=number)
+    for number, title in enumerate(("Song Alpha", "Song Beta", "Song Gamma"), start=1):
+        ids[f"whole {title}"] = add(web, title, "Whole", track=number)
+    keep(web, ["Song Alpha", "Song Beta", "Song Gamma"], album="Part")
+    keep(web, ["Song Alpha", "Song Beta", "Song Gamma"], album="Whole")
+    return ids
+
+
+PART, WHOLE = queries.album_key("Pink Floyd", "Part"), queries.album_key("Pink Floyd", "Whole")
+
+
+def test_a_song_of_another_album_is_in_its_place_on_this_one_and_says_which_album_it_is_on(web: SimpleNamespace) -> None:
+    ids = two_albums(web)
+
+    body = album(web, PART)
+
+    assert [(row["title"], row.get("borrowed", False), row.get("ghost", False)) for row in body["rows"]] == [("Song Alpha", False, False), ("Song Beta", False, False), ("Song Gamma", True, False)]
+    lent = body["rows"][2]
+    assert lent["id"] == ids["whole Song Gamma"] and lent["album"] == "Whole" and lent["album_key"] == WHOLE and (lent["disc"], lent["track"]) == (1, 3)
+    assert [row["id"] for row in body["tracks"]] == [ids["part Song Alpha"], ids["part Song Beta"], ids["whole Song Gamma"]]  # (what is played, queued and listed)
+    assert body["tracklist"]["have"] == 3 and body["tracklist"]["missing"] == 0 and body["tracklist"]["elsewhere"] == 1 and body["tracklist"]["total"] == 3
+    assert body["duration"] == 300
+
+
+def test_the_album_that_a_song_is_lent_by_is_as_it_was_and_the_song_keeps_its_own_place(web: SimpleNamespace) -> None:
+    two_albums(web)
+    with web.ctx.db() as conn:
+        conn.execute("UPDATE tracks SET track_number = 9, disc_number = 2 WHERE album = 'Whole' AND title = 'Song Gamma'")
+        conn.commit()
+
+    part = album(web, PART)
+    whole = album(web, WHOLE)
+
+    assert (part["rows"][2]["disc"], part["rows"][2]["track"]) == (1, 3)  # (its place on this album)
+    assert [row.get("borrowed", False) for row in whole["rows"]] == [False, False, False]
+    assert whole["tracklist"]["elsewhere"] == 0 and len(whole["tracks"]) == 3 and whole["duration"] == 300
+    gamma = next(row for row in whole["rows"] if row["title"] == "Song Gamma")
+    assert gamma["album"] == "Whole" and gamma["track"] == 3  # (the number the album has it at: it is on the third place of its own album as well)
+
+
+def test_an_album_card_counts_the_songs_that_are_on_another_album_as_songs_of_the_album(web: SimpleNamespace) -> None:
+    two_albums(web)
+
+    items = {item["album"]: item for item in web.client.get("/api/albums").json()["items"]}
+
+    assert (items["Part"]["have"], items["Part"]["of"], items["Part"]["tracks"]) == (3, 3, 2)  # (the library has all three songs of it; two files are filed under it)
+    assert (items["Whole"]["have"], items["Whole"]["of"], items["Whole"]["tracks"]) == (3, 3, 3)
+
+
+def test_an_album_whose_tracklist_does_not_fit_borrows_nothing(web: SimpleNamespace) -> None:
+    for title in ("Mother", "Alpha", "Beta", "Gamma", "Delta"):
+        add(web, title, "Odd")
+    add(web, "Song Gamma", "Whole", track=3)
+    keep(web, ["Song Alpha", "Song Beta", "Song Gamma"], album="Odd")  # (it holds none of the songs of Odd)
+
+    body = album(web, queries.album_key("Pink Floyd", "Odd"))
+
+    assert "rows" not in body and not any(row.get("borrowed") for row in body["tracks"])
+
+
+def test_the_song_that_is_lent_is_found_for_the_page_with_one_more_read_of_the_library_and_no_more_for_an_album_that_has_all_its_songs(web: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    two_albums(web)
+    asked: list[tuple] = []
+    real = cache.others_of
+    monkeypatch.setattr(cache, "others_of", lambda *args, **kwargs: (asked.append(args[1:]), real(*args, **kwargs))[1])
+
+    album(web, WHOLE)
+    assert asked == []  # (nothing is missing from it)
+    album(web, PART)
+    assert asked == [("Pink Floyd", "Part")]
+

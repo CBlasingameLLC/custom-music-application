@@ -29,9 +29,14 @@ export function missingLine(list) {
 export function sourceLine(list) {
   if (!list || !list.used) return '';
   const year = list.year ? ` (${list.year})` : '';
+  const lent = list.elsewhere ? ` ${plural(list.elsewhere, 'song')} ${list.elsewhere === 1 ? 'is' : 'are'} on another album of yours and ${list.elsewhere === 1 ? 'is' : 'are'} listed here too.` : '';
   const extra = list.extra ? ` ${plural(list.extra, 'song')} of yours ${list.extra === 1 ? 'is' : 'are'} not on it, and ${list.extra === 1 ? 'follows' : 'follow'} the rest.` : '';
-  return `The tracklist is that of “${list.title}”${year} on MusicBrainz, and your songs are in its order.${extra}`;
+  return `The tracklist is that of “${list.title}”${year} on MusicBrainz, and your songs are in its order.${lent}${extra}`;
 }
+
+/** The label on the row of a song that is on this album and on another one (the album it is filed under), and what it says when it is hovered. */
+export const alsoLabel = (track) => `On ${track.album}`;
+export const alsoTitle = (track) => `This song is a track of this album as well as of “${track.album}”, where the file is. Opening “${track.album}” shows it there too.`;
 
 /** What the album page says when there is no tracklist to use (or none yet): nothing when it has one that is used. */
 export function noticeLine(album) {

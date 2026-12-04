@@ -563,6 +563,118 @@ def test_a_tracklist_that_holds_too_few_of_the_songs_is_not_used_and_says_so(pag
     expect(rows(page)).to_have_count(5)
 
 
+# ============================================================================================================================== a song that is a track of two albums
+
+
+def with_a_collection(page, live) -> None:
+    """The three songs of The Wall that the library has, and a collection of the band ("Echoes") with one song of its own (Money). Its tracklist has a song that is filed under The Wall (The Thin Ice) and one that the
+    library does not have (Wish You Were Here). Both tracklists were found before (what MusicBrainz said is what the library kept, so that no look-up is needed)."""
+    for number, title in enumerate(sorted(WALL[:3]), start=1):
+        make_track(live.library / "Pink Floyd" / "The Wall", f"{number}.mp3", title=title, artist="Pink Floyd", album="The Wall")
+    make_track(live.library / "Pink Floyd" / "Echoes", "1.mp3", title="Money", artist="Pink Floyd", album="Echoes")
+    add_library(page, live)
+    with live.ctx.db() as conn:
+        for album, titles in (("The Wall", WALL), ("Echoes", ["Money", "The Thin Ice", "Wish You Were Here"])):
+            tracklist = T.Tracklist(f"r-{album}", f"g-{album}", "Pink Floyd", album, 1979, [T.Track(1, number, title) for number, title in enumerate(titles, start=1)])
+            cache.save(conn, "Pink Floyd", album, T.Found(tracklist, T.Match()), len(cache.songs_of(conn, "Pink Floyd", album)))
+        conn.commit()
+
+
+def test_a_song_that_is_filed_under_another_album_is_listed_on_this_one_in_its_place_and_says_where_it_is(page, live) -> None:
+    with_a_collection(page, live)
+
+    open_album(page, "Echoes")
+
+    expect(rows(page)).to_have_count(3)
+    titles = page.locator(".trow .title-text .t1")
+    expect(titles.nth(0)).to_have_text("Money")
+    expect(titles.nth(1)).to_contain_text("The Thin Ice")
+    expect(titles.nth(2)).to_contain_text("Wish You Were Here")
+    lent = rows(page).nth(1)
+    expect(lent).not_to_have_class(re.compile(r"\bghost\b"))  # (a song of the library: it plays, it is selected)
+    expect(lent.locator(".num-text")).to_have_text("2")
+    expect(lent.locator("a.badge.also")).to_have_text("On The Wall")
+    expect(lent.locator("a.badge.also")).to_have_attribute("href", f"#/album/{queries.album_key('Pink Floyd', 'The Wall')}")
+    expect(rows(page).nth(0).locator(".badge.also")).to_have_count(0)  # (Money is filed under this album: nothing to say of it)
+    expect(page.locator(".trow.ghost")).to_have_count(1)
+    expect(page.locator(".trow.ghost").locator(".badge.missing")).to_have_text("Not in your library")
+    expect(page.locator(".hero-text p").first).to_contain_text("2 of 3 songs")
+    expect(page.locator(".album-note")).to_contain_text("1 song is on another album of yours and is listed here too.")
+    expect(page.locator(".album-note")).to_contain_text("1 song is not in your library")
+
+
+def test_the_label_of_such_a_song_opens_the_album_it_is_filed_under_where_the_song_has_no_label(page, live) -> None:
+    with_a_collection(page, live)
+    open_album(page, "Echoes")
+
+    rows(page).nth(1).locator("a.badge.also").click()
+
+    expect(page.get_by_role("heading", name="The Wall", level=1)).to_be_visible()
+    expect(page.locator(".trow", has_text="The Thin Ice")).to_have_count(1)
+    expect(page.locator(".badge.also")).to_have_count(0)
+    expect(page.locator(".trow", has_text="Money")).to_have_count(0)  # (a track of the collection, not of The Wall)
+
+
+def test_the_album_is_played_with_the_song_of_the_other_album_in_its_place(page, live) -> None:
+    with_a_collection(page, live)
+    open_album(page, "Echoes")
+
+    page.locator(".hero-actions").get_by_role("button", name="Play", exact=True).click()
+
+    wait_until(page, f"{PLAYER}.then((m) => m.player.get().items.length === 2)")
+    assert queue(page) == ["Money", "The Thin Ice"]
+
+
+def test_edit_tags_of_an_album_does_not_take_the_songs_that_are_filed_under_another_album(page, live) -> None:
+    with_a_collection(page, live)
+    open_album(page, "Echoes")
+
+    page.locator(".hero-actions").get_by_role("button", name="Edit tags").click()
+
+    dialog = page.locator(".modal")
+    expect(dialog.get_by_label("Title")).to_have_value("Money")  # (one song, not two: another album's file is not edited from this page)
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    open_album(page)  # (The Wall: its own three songs)
+    page.locator(".hero-actions").get_by_role("button", name="Edit tags").click()
+    expect(page.locator(".modal")).to_contain_text("Edit tags for 3 songs")
+
+
+def test_the_cards_and_the_albums_in_part_count_a_song_that_is_a_track_of_two_albums_on_both(page, live) -> None:
+    with_a_collection(page, live)
+
+    page.evaluate("location.hash = '#/albums'")
+
+    expect(page.locator(".card", has_text="Echoes").locator(".card-sub.of")).to_have_text("2 of 3 songs")
+    expect(page.locator(".card", has_text="The Wall").locator(".card-sub.of")).to_have_text("3 of 8 songs")
+    open_page(page)
+    listed = page.locator(".short-album")
+    expect(listed.filter(has_text="Echoes")).to_contain_text("2 of 3 songs · 1 song missing")
+    expect(listed.filter(has_text="The Wall")).to_contain_text("3 of 8 songs · 5 songs missing")
+
+
+def test_a_deluxe_edition_is_an_album_of_its_own_with_a_tracklist_of_its_own_that_the_standard_album_does_not_share(page, live, brain) -> None:
+    for number, title in enumerate(sorted(WALL[:3]), start=1):
+        make_track(live.library / "Pink Floyd" / "The Wall", f"{number}.mp3", title=title, artist="Pink Floyd", album="The Wall")
+    for number, title in enumerate(["Hey You", "Mother"], start=1):
+        make_track(live.library / "Pink Floyd" / "The Wall (Deluxe Edition)", f"{number}.mp3", title=title, artist="Pink Floyd", album="The Wall (Deluxe Edition)")
+    add_library(page, live)
+    live.ctx.config.musicbrainz.contact = "me@example.com"
+    open_page(page)
+
+    look_up(page)
+
+    assert [call for call in brain.asked if call[0] == "search" and "Pink Floyd" in call[1]] == [("search", 'releasegroup:"The Wall" AND artist:"Pink Floyd"')] * 2  # (asked about twice: they are two albums)
+    open_album(page)
+    expect(rows(page)).to_have_count(8)
+    expect(page.locator(".trow:not(.ghost) .title-text .t1")).to_have_text(["In the Flesh?", "The Thin Ice", "Another Brick in the Wall, Part 1"])
+    expect(page.locator(".hero-text p").first).to_contain_text("3 of 8 songs")
+    open_album(page, "The Wall (Deluxe Edition)")
+    expect(rows(page)).to_have_count(8)
+    expect(page.locator(".trow:not(.ghost) .title-text .t1")).to_have_text(["Mother", "Hey You"])
+    expect(page.locator(".hero-text p").first).to_contain_text("2 of 8 songs")
+
+
 # ============================================================================================================================== a phone, and the pages in both themes
 
 
@@ -578,18 +690,32 @@ def test_the_pages_do_not_run_over_the_edge_of_a_phone(phone, live, brain) -> No
     assert overflow(phone) <= 0, "the album"
 
 
+def test_the_page_of_an_album_with_a_song_of_another_album_does_not_run_over_the_edge_of_a_phone(phone, live) -> None:
+    with_a_collection(phone, live)
+
+    open_album(phone, "Echoes")
+
+    expect(phone.locator("a.badge.also")).to_have_count(1)
+    assert overflow(phone) <= 0
+
+
 @pytest.mark.parametrize("theme", ["dark", "light"])
-@pytest.mark.parametrize("state", ["tool", "album", "album-without"])
+@pytest.mark.parametrize("state", ["tool", "album", "album-without", "album-lent"])
 def test_every_state_of_the_pages_passes_axe_in_both_themes(page, live, brain, state: str, theme: str) -> None:
-    with_albums(page, live)
+    if state == "album-lent":
+        with_a_collection(page, live)
+        open_album(page, "Echoes")
+        expect(page.locator("a.badge.also")).to_have_count(1)
+    else:
+        with_albums(page, live)
     if state == "album-without":
         open_album(page)
-    else:
+    elif state != "album-lent":
         open_page(page)
         look_up(page)
         if state == "album":
             open_album(page)
-    page.evaluate(f"document.documentElement.dataset.theme = {theme!r}")
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)  # (the accent follows the theme: the colour of a label is the one for that theme)
     settled(page)
 
     assert violations(page) == []

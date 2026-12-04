@@ -34,13 +34,14 @@ FILES = {"workbook": "xlsx", "albums": "csv", "songs": "csv", "artists": "csv"}
 
 ALBUM_COLUMNS = (
     Column("Artist", "text", 26), Column("Album", "text", 34), Column("Year", "plain", 7), Column("Songs", "count", 8), Column("Songs on the album", "count", 10), Column("Songs missing", "count", 9),
-    Column("Without audio", "count", 9), Column("Length", "length", 11),
+    Column("Songs on other albums", "count", 11), Column("Without audio", "count", 9), Column("Length", "length", 11),
     Column("Size (MB)", "decimal", 10), Column("Formats", "text", 10), Column("Genres", "text", 24), Column("Plays", "count", 8), Column("Last played", "date", 12), Column("Added", "date", 12),
 )
 SONG_COLUMNS = (
     Column("Artist", "text", 24), Column("Album artist", "text", 24), Column("Album", "text", 30), Column("Disc", "plain", 6), Column("Track", "plain", 7), Column("Title", "text", 34),
     Column("Year", "plain", 7), Column("Genre", "text", 16), Column("Length", "length", 9), Column("Format", "text", 8), Column("Bitrate (kbps)", "plain", 9), Column("Size (MB)", "decimal", 10),
     Column("Rating", "plain", 7), Column("Favorite", "text", 9), Column("Plays", "count", 8), Column("Last played", "date", 12), Column("Added", "date", 12), Column("Audio", "text", 10),
+    Column("Also on albums", "text", 30),
 )
 ARTIST_COLUMNS = (
     Column("Artist", "text", 30), Column("Albums", "count", 8), Column("Songs", "count", 8), Column("Length", "length", 11), Column("Size (MB)", "decimal", 10), Column("Plays", "count", 8),
@@ -102,9 +103,45 @@ def counts(conn: sqlite3.Connection) -> dict[str, int]:
 # ============================================================================================================================== the tables
 
 
-def song_rows(conn: sqlite3.Connection, where: bool) -> Iterator[list[Any]]:
+class Lent:
+    """What the tracklists say of the songs that are on more than one album: for each album that has a tracklist that fits it, how much of it the library has (`state`), and for each song, the
+    other albums that have it as a track (`albums_of`). Found when first asked for, once for the Albums table and the Songs table."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+        self._states: dict[tuple[str, str], tracklistcache.Standing] | None = None
+        self._songs: dict[int, list[str]] = {}
+
+    def _load(self) -> dict[tuple[str, str], tracklistcache.Standing]:
+        if self._states is None:
+            self._states = {}
+            kept = tracklistcache.found_keys(self.conn)  # (the albums that have a tracklist kept)
+            index = None
+            for artist, album, _songs in tracklistcache.library_albums(self.conn, 1):
+                if tracklistcache.keys(artist, album) not in kept:
+                    continue
+                index = index or tracklistcache.others_index(self.conn)
+                state = tracklistcache.standing(self.conn, artist, album, others=index)
+                if state is None or not state.trusted:
+                    continue
+                self._states[(artist, album)] = state
+                for row in state.outline.rows:
+                    if row.also is not None:
+                        self._songs.setdefault(row.also.id, []).append(album)
+        return self._states
+
+    def state(self, artist: str, album: str) -> tracklistcache.Standing | None:
+        return self._load().get((artist, album))
+
+    def albums_of(self, song_id: int) -> str | None:
+        self._load()
+        return "; ".join(sorted(set(self._songs.get(song_id, ())), key=str.casefold)) or None
+
+
+def song_rows(conn: sqlite3.Connection, where: bool, lent: Lent | None = None) -> Iterator[list[Any]]:
+    lent = lent or Lent(conn)
     cursor = conn.execute(
-        "SELECT t.title, t.artist, t.album_artist, t.album, t.disc_number, t.track_number, t.year, t.genre, t.duration_seconds, t.format, t.bitrate, t.file_size, t.rating, t.favorite, "
+        "SELECT t.id, t.title, t.artist, t.album_artist, t.album, t.disc_number, t.track_number, t.year, t.genre, t.duration_seconds, t.format, t.bitrate, t.file_size, t.rating, t.favorite, "
         "t.date_added, t.file_path, t.no_audio, COALESCE(h.plays, 0) AS plays, h.last_played "
         f"FROM tracks t {PLAYS} WHERE t.is_missing = 0 "
         f"ORDER BY {ALBUM_ARTIST} COLLATE NOCASE, {ALBUM} COLLATE NOCASE, COALESCE(t.disc_number, 0), COALESCE(t.track_number, 0), COALESCE(t.title, '') COLLATE NOCASE, t.id"
@@ -115,7 +152,7 @@ def song_rows(conn: sqlite3.Connection, where: bool) -> Iterator[list[Any]]:
             row["artist"] or None, row["album_artist"] or None, row["album"] or None, row["disc_number"] or None, row["track_number"] or None, row["title"] or None, row["year"] or None,
             row["genre"] or None, row["duration_seconds"] or None, (row["format"] or "").upper() or None, round(row["bitrate"] / 1000) if row["bitrate"] else None,
             megabytes(row["file_size"]), row["rating"] or None, "Yes" if row["favorite"] else None, row["plays"], moment(row["last_played"]), moment(row["date_added"]),
-            NO_AUDIO if row["no_audio"] else "Yes",
+            NO_AUDIO if row["no_audio"] else "Yes", lent.albums_of(row["id"]),
         ]
         yield line + [folder, name] if where else line
 
@@ -130,8 +167,8 @@ def _genres(genres: list[str]) -> str | None:
     return ", ".join(spellings[key] for key, _ in ranked[:GENRES_SHOWN]) or None
 
 
-def album_rows(conn: sqlite3.Connection, where: bool) -> Iterator[list[Any]]:
-    kept = tracklistcache.found_keys(conn)  # (the albums that have a tracklist kept: how many songs they have on the whole, and how many of those the library lacks)
+def album_rows(conn: sqlite3.Connection, where: bool, lent: Lent | None = None) -> Iterator[list[Any]]:
+    lent = lent or Lent(conn)  # (the albums that have a tracklist kept: how many songs they have on the whole, how many of those the library lacks, and how many it has on another album)
     cursor = conn.execute(
         f"SELECT {ALBUM_ARTIST} AS aa, {ALBUM} AS al, t.year, t.duration_seconds, t.file_size, t.format, t.genre, t.no_audio, t.date_added, t.file_path, COALESCE(h.plays, 0) AS plays, h.last_played "
         f"FROM tracks t {PLAYS} WHERE t.is_missing = 0 ORDER BY aa COLLATE NOCASE, aa, al COLLATE NOCASE, al, t.id"
@@ -142,10 +179,9 @@ def album_rows(conn: sqlite3.Connection, where: bool) -> Iterator[list[Any]]:
         folders = {_place(song["file_path"])[0] for song in songs}
         played = [song["last_played"] for song in songs if song["last_played"]]
         added = [moment(song["date_added"]) for song in songs]
-        state = tracklistcache.standing(conn, artist, album) if tracklistcache.keys(artist, album) in kept else None
-        whole = state if state is not None and state.trusted else None
+        whole = lent.state(artist, album)
         line = [
-            artist, album, min(years) if years else None, len(songs), whole.total if whole else None, whole.missing if whole else None,
+            artist, album, min(years) if years else None, len(songs), whole.total if whole else None, whole.missing if whole else None, (whole.elsewhere or None) if whole else None,
             sum(1 for song in songs if song["no_audio"]) or None, sum(song["duration_seconds"] or 0 for song in songs) or None,
             megabytes(sum(song["file_size"] or 0 for song in songs)), ", ".join(sorted({song["format"].upper() for song in songs if song["format"]})) or None,
             _genres([song["genre"] for song in songs if song["genre"]]), sum(song["plays"] for song in songs), moment(max(played)) if played else None,
@@ -169,9 +205,10 @@ def tables(conn: sqlite3.Connection, where: bool = True) -> list[Table]:
     figures = counts(conn)
     albums = ALBUM_COLUMNS + (WHERE_COLUMNS[:1] if where else ())
     songs = SONG_COLUMNS + (WHERE_COLUMNS if where else ())
+    lent = Lent(conn)  # (found once, for whichever of the two tables is made first)
     return [
-        Table("Albums", albums, figures["albums"], lambda: album_rows(conn, where)),
-        Table("Songs", songs, figures["songs"], lambda: song_rows(conn, where)),
+        Table("Albums", albums, figures["albums"], lambda: album_rows(conn, where, lent)),
+        Table("Songs", songs, figures["songs"], lambda: song_rows(conn, where, lent)),
         Table("Artists", ARTIST_COLUMNS, figures["artists"], lambda: artist_rows(conn)),
     ]
 
