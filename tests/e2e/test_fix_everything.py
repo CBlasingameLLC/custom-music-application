@@ -18,11 +18,13 @@ from tests.e2e.test_accessibility import settled, violations
 from tests.e2e.test_fill_names import blanks
 from tests.test_web_enrich import RECORDINGS
 from tests.test_web_years import Brain
+from tests.test_web_realalbum import Brain as SongBrain
 
 expect.set_options(timeout=15_000)
 
 CONTACT = "me@example.com"
-PEOPLE = ("Names from file names", "Missing tags from MusicBrainz", "Albums and artists", "Years from MusicBrainz", "What each album holds")
+SONG_ALBUMS = "Albums of songs that have none, from MusicBrainz"
+PEOPLE = ("Names from file names", "Missing tags from MusicBrainz", SONG_ALBUMS, "Albums and artists", "Years from MusicBrainz", "What each album holds")
 
 
 def tags_of(path: Path) -> dict:
@@ -153,6 +155,7 @@ def test_a_look_shows_each_step_with_what_it_would_do_and_ticks_the_ones_that_ca
     expect(steps(page).locator(".fix-title strong")).to_have_text(list(PEOPLE))
     expect(step(page, "Names from file names").locator(".fixall-line")).to_have_text("7 songs in 3 folders get what their file names say. 3 folders of guesses are left to Fill in from file names.")
     expect(step(page, "Albums and artists").locator(".fixall-line")).to_have_text("Every album is whole.")
+    expect(step(page, SONG_ALBUMS).locator(".fixall-line")).to_have_text("No song has lost its album.")
     expect(page.get_by_label("Run Names from file names")).to_be_checked()
     expect(page.get_by_label("Run Albums and artists")).not_to_be_checked()
     expect(page.locator(".fix-bar .fix-chosen")).to_have_text("1 step ticked")
@@ -210,7 +213,7 @@ def test_what_a_look_found_is_still_there_when_the_page_is_left_and_come_back_to
     open_page(page)
 
     expect(page.locator(".fix-look")).to_have_text("19 songs looked at: 1 step has something to do. 2 steps need MusicBrainz, which asks for a contact address first (Settings).")
-    expect(steps(page)).to_have_count(5)
+    expect(steps(page)).to_have_count(6)
 
 
 def test_nothing_is_written_by_a_look(page, live) -> None:
@@ -354,17 +357,17 @@ def with_everything(page, live) -> dict[str, Path]:
     return files
 
 
-def test_with_the_contact_address_all_five_steps_run_and_each_says_what_it_did(page, live, brain) -> None:
+def test_with_the_contact_address_the_five_steps_that_are_ticked_run_and_each_says_what_it_did(page, live, brain) -> None:
     files = with_everything(page, live)
     open_page(page)
     look(page)
-    expect(page.locator(".fix-bar .fix-chosen")).to_have_text("5 steps ticked, about 3 minutes")  # (every step has something to do and can be run: all are ticked)
+    expect(page.locator(".fix-bar .fix-chosen")).to_have_text("5 steps ticked, about 3 minutes")  # (every step has something to do and can be run: all are ticked but the suggestion, which has none)
 
     run(page)
     ran(page)
 
     lines = done_lines(page)
-    assert list(lines) == list(PEOPLE)
+    assert list(lines) == [title for title in PEOPLE if title != SONG_ALBUMS]
     assert lines["Names from file names"].startswith("7 songs filled in from their file names.")
     assert lines["Albums and artists"] == "1 album year: 1 song written to."
     assert lines["Years from MusicBrainz"] == "MusicBrainz was asked about 1 album: 1 gave a year. 3 songs given a year."
@@ -550,3 +553,145 @@ def test_every_state_of_the_page_passes_axe_in_both_themes(page, live, state: st
         assert violations(page) == []
     finally:
         gate.set()
+
+
+# ============================================================================================================================== the albums of songs that have none
+
+
+@pytest.fixture
+def songs_brain(monkeypatch: pytest.MonkeyPatch) -> SongBrain:
+    """MusicBrainz as far as the album of a song goes (the tests of the web routes have it): it knows two of the three songs."""
+    fake = SongBrain()
+    monkeypatch.setattr(musicbrainz_client, "Lookup", lambda: fake)
+    monkeypatch.setattr(musicbrainz_client, "configure", lambda *args: fake.configured.append(args))
+    return fake
+
+
+def with_singles(page, live) -> dict[str, Path]:
+    """The test library's songs that have lost their album: a single that is its own title, a song with no album at all and a song that MusicBrainz knows nothing of."""
+    files = {
+        "Gold Digger": make_track(live.library / "Singles", "Gold Digger.mp3", title="Gold Digger", artist="Kanye West", album="Gold Digger", tracknumber=1),
+        "Jesus Walks": make_track(live.library / "Singles", "Jesus Walks.mp3", title="Jesus Walks", artist="Kanye West"),
+        "Obscure Song": make_track(live.library / "Singles", "Obscure Song.mp3", title="Obscure Song", artist="Nobody Special", album="Obscure Song", tracknumber=1),
+    }
+    add_library(page, live)
+    return files
+
+
+def test_the_step_that_names_the_albums_of_songs_says_what_it_would_do_is_a_suggestion_and_starts_unticked(page, live, songs_brain) -> None:
+    live.ctx.config.musicbrainz.contact = CONTACT
+    with_singles(page, live)
+    open_page(page)
+
+    look(page)
+
+    one = step(page, SONG_ALBUMS)
+    expect(one.locator(".chip")).to_have_text(["Asks MusicBrainz", "A suggestion"])
+    expect(one.locator(".fixall-line")).to_have_text(
+        "MusicBrainz is asked which album each of 3 songs that have lost their album was first released on. Each song is given that album, its number on it and the year it came out."
+    )
+    expect(one.locator(".fixall-help")).to_contain_text("starts unticked")
+    expect(one.locator(".fix-head")).to_contain_text("About 1 minute")
+    expect(page.get_by_label(f"Run {SONG_ALBUMS}")).to_be_enabled()
+    expect(page.get_by_label(f"Run {SONG_ALBUMS}")).not_to_be_checked()
+    expect(page.locator(".fix-look")).to_contain_text("1 step is a suggestion and starts unticked: tick it if you want it run.")
+    assert songs_brain.asked == []  # (a look asks nothing)
+
+
+def test_without_the_contact_address_the_step_cannot_be_ticked_and_the_look_says_it_needs_musicbrainz(page, live, songs_brain) -> None:
+    with_singles(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.get_by_label(f"Run {SONG_ALBUMS}")).to_be_disabled()
+    expect(step(page, SONG_ALBUMS).locator(".fix-head")).to_contain_text("MusicBrainz asks every app to send a contact email with its requests. Add yours in Settings first.")
+    expect(page.locator(".fix-look")).to_contain_text("nothing can be done yet. 3 steps need MusicBrainz, which asks for a contact address first (Settings).")  # (the missing tags, this one and the tracklists)
+
+
+def test_ticking_the_step_asks_the_songs_gives_each_the_album_and_it_is_taken_back_with_the_undo_of_the_step(page, live, songs_brain) -> None:
+    live.ctx.config.musicbrainz.contact = CONTACT
+    files = with_singles(page, live)
+    before = {title: tags_of(path) for title, path in files.items()}
+    open_page(page)
+    look(page)
+
+    choose(page, SONG_ALBUMS)
+    expect(page.locator(".fix-bar .fix-chosen")).to_have_text("1 step ticked, about 1 minute")
+    run(page)
+    ran(page)
+
+    assert done_lines(page) == {SONG_ALBUMS: "MusicBrainz was asked about 3 songs: it knows an album of 2. 2 songs given an album."}
+    expect(page.locator(".fixall-done .chip")).to_have_text("Done")
+    gold, walks = tags_of(files["Gold Digger"]), tags_of(files["Jesus Walks"])
+    assert (gold["album"], gold["tracknumber"], gold["date"]) == ("Late Registration", "5", "2005")
+    assert (walks["album"], walks["tracknumber"], walks["date"]) == ("The College Dropout", "4", "2004")
+    assert tags_of(files["Obscure Song"]) == before["Obscure Song"]  # (what MusicBrainz knows nothing of is left as it was)
+    undo_of(page, SONG_ALBUMS).click()
+    expect(page.locator(".toast", has_text="Undone: 2 songs restored")).to_be_visible()
+    assert {title: tags_of(path) for title, path in files.items()} == before
+
+
+def test_the_step_tells_when_musicbrainz_stopped_answering_and_what_it_kept(page, live, songs_brain) -> None:
+    live.ctx.config.musicbrainz.contact = CONTACT
+    files = with_singles(page, live)
+    songs_brain.fail = ConnectionError("no network")
+    open_page(page)
+    look(page)
+
+    choose(page, SONG_ALBUMS)
+    run(page)
+    ran(page)
+
+    expect(page.locator(".fixall-done .chip")).to_have_text("Done, with a problem")
+    assert "MusicBrainz did not answer (ConnectionError); stopped after 0 songs of 3." in done_lines(page)[SONG_ALBUMS]
+    assert tags_of(files["Gold Digger"])["album"] == "Gold Digger"
+
+
+def test_ticking_the_step_adds_it_to_the_steps_that_are_ticked_and_the_others_can_be_unticked(page, live, songs_brain) -> None:
+    live.ctx.config.musicbrainz.contact = CONTACT
+    files = with_singles(page, live)
+    open_page(page)
+    look(page)
+    expect(page.locator(".fix-bar .fix-chosen")).to_have_text("2 steps ticked, about 2 minutes")  # (the missing tags: the song with no album; and the tracklists: the albums that were not asked about)
+
+    tick(page, SONG_ALBUMS)
+    expect(page.locator(".fix-bar .fix-chosen")).to_have_text("3 steps ticked, about 3 minutes")
+    tick(page, "Missing tags from MusicBrainz", False)
+    tick(page, "What each album holds", False)
+    expect(page.locator(".fix-bar .fix-chosen")).to_have_text("1 step ticked, about 1 minute")
+    run(page)
+    ran(page)
+
+    assert list(done_lines(page)) == [SONG_ALBUMS] and tags_of(files["Jesus Walks"])["album"] == "The College Dropout"
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_look_with_the_step_that_is_a_suggestion_passes_axe_in_both_themes(page, live, songs_brain, theme: str) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    live.ctx.config.musicbrainz.contact = CONTACT
+    with_singles(page, live)
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
+    open_page(page)
+    look(page)
+    settled(page)
+
+    assert violations(page) == []
+
+
+def test_every_step_can_be_ticked_and_run_in_one_go_and_the_songs_are_named_before_the_albums_are_looked_at(page, live, brain) -> None:
+    live.ctx.config.musicbrainz.contact = CONTACT
+    brain.search_recordings = SongBrain().search_recordings  # type: ignore[attr-defined]  # (the one stand-in answers the years, the tracklists and the albums of songs)
+    files = with_singles(page, live)
+    open_page(page)
+    look(page)
+
+    choose(page, *PEOPLE)
+    run(page)
+    ran(page)
+
+    assert list(done_lines(page)) == list(PEOPLE)
+    expect(page.locator(".fixall-done .chip")).to_have_text(["Done"] * 6)
+    assert tags_of(files["Gold Digger"])["album"] == "Late Registration" and tags_of(files["Jesus Walks"])["album"] == "The College Dropout"
+    assert tags_of(files["Obscure Song"])["album"] == "Obscure Song"
+    expect(page.locator(".toast", has_text="Done: 6 steps.")).to_be_visible()

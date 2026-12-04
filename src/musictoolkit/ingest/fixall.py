@@ -10,11 +10,15 @@ The order is what lets each step help the next:
 1. **names**: blanks (no title, no track number, no artist, no album) are filled in from the names of the files and folders: what the names say for sure, never the guesses (those are left
    to *Fill in from file names*, which lists them apart). First, so that the next step has fewer songs to look up: a song that has its title, artist and album is not looked up.
 2. **tags**: the songs that still have no title, artist or album are looked up on MusicBrainz, and the matches of 90 percent or more are written (the others wait in *Fix missing tags*).
-3. **albums**: the artists written two ways, the albums held in pieces, the compilations and the years that the songs themselves give, as the library is now that the tags are filled in.
+3. **songalbums**: the songs that have lost their album (the Album is empty, or only the name of the song: a single from a store, a download) are asked about on MusicBrainz, and each is
+   given the first official album that MusicBrainz knows the song on, with its number on it, its disc and the year the album came out (`realalbum`). Before the albums, so that the songs
+   are on their real albums when those are looked at, and before the years, so that the album is asked about and not the single. A guess of a database, however strict its rule, so this
+   step is the one that starts unticked, and *Fix albums* shows the same albums song by song for a person who wants to look at them first.
+4. **albums**: the artists written two ways, the albums held in pieces, the compilations and the years that the songs themselves give, as the library is now that the tags are filled in.
    What the listening history could name an album for is a guess and is left to *Fix albums*.
-4. **years**: the albums whose songs say no year that can be right are asked about on MusicBrainz, and the years it gives are written. After the albums, because an album is asked about by the
+5. **years**: the albums whose songs say no year that can be right are asked about on MusicBrainz, and the years it gives are written. After the albums, because an album is asked about by the
    name it has once the albums are whole.
-5. **tracklists**: what each album holds, from MusicBrainz, for *Complete albums*. Nothing is written to the songs.
+6. **tracklists**: what each album holds, from MusicBrainz, for *Complete albums*. Nothing is written to the songs.
 
 Not here: *Organize files*, *Find duplicates*, *Convert songs* and *Files that cannot be played* move, copy or delete files, which a person should look at first, and *Add music* brings music
 in; each keeps its own screen. A step that asks MusicBrainz needs the contact address that it asks every app to send, one question takes a second or more, and a failure of the network stops
@@ -31,11 +35,13 @@ from typing import Any
 
 from musictoolkit.ingest import albumfix, namefill, yearcache
 
-STEPS = ("names", "tags", "albums", "years", "tracklists")  # in the order they are run
-NETWORK = frozenset({"tags", "years", "tracklists"})  # the steps that ask MusicBrainz
+STEPS = ("names", "tags", "songalbums", "albums", "years", "tracklists")  # in the order they are run
+NETWORK = frozenset({"tags", "songalbums", "years", "tracklists"})  # the steps that ask MusicBrainz
+SUGGESTED = frozenset({"songalbums"})  # the steps that write what a database suggests: they start unticked
 TITLES = {
     "names": "Names from file names",
     "tags": "Missing tags from MusicBrainz",
+    "songalbums": "Albums of songs that have none, from MusicBrainz",
     "albums": "Albums and artists",
     "years": "Years from MusicBrainz",
     "tracklists": "What each album holds",
@@ -43,6 +49,7 @@ TITLES = {
 STATUSES = ("done", "partial", "failed", "stopped")  # partial: it did its work but something went wrong on the way; stopped: the person stopped the job in it
 NAME_KINDS = tuple(kind for kind in namefill.KINDS if kind != "guesses")  # what the names of the files say for sure
 ALBUM_KINDS = tuple(kind for kind in albumfix.KINDS if kind != "names")  # all but the albums that the listening history suggests
+REAL_ALBUM_KINDS = ("names", "join", "compilation")  # the fixes that can give a song its album (the artists and the years are the business of other steps)
 GOOD_MATCH = 0.9  # a match of MusicBrainz is written without asking at this confidence (the 90 percent that Fix missing tags calls good)
 QUESTION_SECONDS = 1.2  # MusicBrainz answers one question a second; with the answer, a little more
 LAST_KEY = "fixall.last"
@@ -59,15 +66,18 @@ def _row(key: str, contact: bool, *, work: int, questions: int = 0, **more: Any)
     can = contact or not network
     return {
         "key": key, "title": TITLES[key], "network": network, "available": can, "why": "" if can else NEEDS_CONTACT, "work": work > 0,
-        "questions": questions, "minutes": minutes(questions), **more,
+        "questions": questions, "minutes": minutes(questions), "suggested": key in SUGGESTED, **more,
     }
 
 
-def plan(*, names: namefill.Report, albums: albumfix.Report, to_look_up: int, waiting: int, due: int, contact: bool) -> list[dict[str, Any]]:
+def plan(
+    *, names: namefill.Report, albums: albumfix.Report, to_look_up: int, waiting: int, due: int, contact: bool, lost_asks: int = 0, lost_named: int = 0
+) -> list[dict[str, Any]]:
     """What each step would do to the library as it is now, in the order they run. `names` is the look of *Fill in from file names*, `albums` the look of *Fix albums* (without the names that the
-    listening history suggests), `to_look_up` the songs that have no title, artist or album and that MusicBrainz was not asked about, `waiting` the matches of it that are good enough to be
-    written and are not, `due` the albums that were not asked the tracklist of. A step that asks MusicBrainz is not available without the contact address. `work` says whether there is
-    something to do; `songs` is how many songs it would write to."""
+    listening history suggests, and without those that MusicBrainz gives), `to_look_up` the songs that have no title, artist or album and that MusicBrainz was not asked about, `waiting` the
+    matches of it that are good enough to be written and are not, `due` the albums that were not asked the tracklist of, `lost_asks` the songs that have lost their album and that MusicBrainz
+    was not asked about, `lost_named` those that it was asked about and gave an album that is not written. A step that asks MusicBrainz is not available without the contact address.
+    `work` says whether there is something to do; `songs` is how many songs it would write to."""
     certain = [fix for fix in names.fixes if fix.kind in NAME_KINDS]
     whole = [fix for fix in albums.fixes if fix.kind in ALBUM_KINDS]
     asks = yearcache.unique(albums.ask_years)
@@ -77,6 +87,7 @@ def plan(*, names: namefill.Report, albums: albumfix.Report, to_look_up: int, wa
             guesses=sum(1 for fix in names.fixes if fix.kind not in NAME_KINDS),
         ),
         _row("tags", contact, work=to_look_up + waiting, questions=to_look_up, count=to_look_up, waiting=waiting),
+        _row("songalbums", contact, work=lost_asks + lost_named, questions=lost_asks, count=lost_asks, waiting=lost_named),
         _row(
             "albums", contact, work=len(whole), count=len(whole), songs=albumfix.written_songs(whole), left=len(albums.left),
             kinds={kind: sum(1 for fix in whole if fix.kind == kind) for kind in ALBUM_KINDS},

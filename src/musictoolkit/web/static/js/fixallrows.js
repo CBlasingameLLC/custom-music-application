@@ -8,6 +8,7 @@ const listed = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0,
 const HELP = {
   names: 'Fills in a title, a track number, an artist or an album that a song has none of, from the names of its file and folders. Only what the names say for sure: the guesses stay in Fill in from file names, where you see them.',
   tags: 'Looks up the songs that have no title, artist or album on MusicBrainz and writes the matches that are 90% sure. The less sure ones wait in Fix missing tags.',
+  songalbums: 'Asks MusicBrainz which album a song whose album is empty, or only the name of the song, was first released on, and writes that album with the number of the song on it, its disc and the year the album came out. It is what a database says and not what your files say, so this step starts unticked: Fix albums shows the same songs one by one if you want to look at them first. Either way it is one batch that you can undo.',
   albums: 'Makes each album one album: an artist written two ways, an album in pieces, a compilation, and the year that the songs of an album themselves give. Albums that your listening history could name stay in Fix albums.',
   years: 'Asks MusicBrainz the year of the albums whose songs say 1970 (or another year that cannot be right) and nothing else says which, and writes it.',
   tracklists: 'Asks MusicBrainz what each album holds, for Complete albums. Nothing is written to your songs.',
@@ -15,8 +16,11 @@ const HELP = {
 
 export const stepHelp = (key) => HELP[key] || '';
 
-/** Does a step of the look start ticked? When it can be run (MusicBrainz can be asked, where it asks) and has something to do. */
-export const startsTicked = (step) => Boolean(step.available && step.work);
+/** Can a step of the look be run and has it something to do? (MusicBrainz can be asked, where it asks.) */
+export const canRun = (step) => Boolean(step.available && step.work);
+
+/** Does a step of the look start ticked? When it can be run, and is not one that writes what a database suggests: that one is ticked by the person. */
+export const startsTicked = (step) => canRun(step) && !step.suggested;
 
 const ALBUM_WORDS = { join: ['album in pieces', 'albums in pieces'], artists: ['artist written two ways', 'artists written two ways'], compilation: ['compilation', 'compilations'], years: ['album year', 'album years'] };
 
@@ -36,6 +40,13 @@ export function stepLine(step) {
       if (step.count) parts.push(`${plural(step.count, 'song')} with no title, artist or album will be looked up on MusicBrainz`);
       if (step.waiting) parts.push(`${plural(step.waiting, 'match', 'matches')} of 90% or more already ${step.waiting === 1 ? 'waits' : 'wait'} to be written`);
       return parts.length ? `${parts.join(', and ')}.` : 'No song needs looking up.';
+    }
+    case 'songalbums': {
+      const parts = [];
+      const these = step.count === 1 ? ['has', 'its'] : ['have', 'their'];
+      if (step.count) parts.push(`MusicBrainz is asked which album ${step.count === 1 ? '' : 'each of '}${plural(step.count, 'song')} that ${these[0]} lost ${these[1]} album was first released on`);
+      if (step.waiting) parts.push(`${plural(step.waiting, 'song')} already ${step.waiting === 1 ? 'has' : 'have'} an answer that is not written`);
+      return parts.length ? `${parts.join(', and ')}. Each song is given that album, its number on it and the year it came out.` : 'No song has lost its album.';
     }
     case 'albums': {
       const left = step.left ? ` ${plural(step.left, 'album')} ${step.left === 1 ? 'is' : 'are'} left alone.` : '';
@@ -60,10 +71,12 @@ export function timeLine(step) {
 /** The look in a sentence: how many songs were looked at, how many steps can be run and have something to do, and how many would have but need MusicBrainz to be asked (and the address it asks for). */
 export function lookLine(plan) {
   const ready = plan.steps.filter(startsTicked).length;
+  const suggested = plan.steps.filter((step) => canRun(step) && step.suggested).length;
   const blocked = plan.steps.filter((step) => step.work && !step.available).length;
-  const todo = ready ? `${plural(ready, 'step')} ${ready === 1 ? 'has' : 'have'} something to do` : blocked ? 'nothing can be done yet' : 'nothing needs fixing';
+  const todo = ready ? `${plural(ready, 'step')} ${ready === 1 ? 'has' : 'have'} something to do` : suggested ? 'nothing is ticked' : blocked ? 'nothing can be done yet' : 'nothing needs fixing';
   const wait = blocked ? ` ${plural(blocked, 'step')} ${blocked === 1 ? 'needs' : 'need'} MusicBrainz, which asks for a contact address first (Settings).` : '';
-  return `${plural(plan.songs, 'song')} looked at: ${todo}.${wait}`;
+  const ask = suggested ? ` ${plural(suggested, 'step')} ${suggested === 1 ? 'is a suggestion' : 'are suggestions'} and ${suggested === 1 ? 'starts' : 'start'} unticked: tick ${suggested === 1 ? 'it' : 'them'} if you want ${suggested === 1 ? 'it' : 'them'} run.` : '';
+  return `${plural(plan.songs, 'song')} looked at: ${todo}.${ask}${wait}`;
 }
 
 /** How long the chosen steps take together, in minutes (the steps that ask MusicBrainz). */
@@ -126,6 +139,10 @@ export function resultLine(step) {
       lines.push(detail.edited ? `${plural(detail.edited, 'song')} written from MusicBrainz.` : 'Nothing written.');
       if (detail.left) lines.push(`${plural(detail.left, 'match', 'matches')} less sure ${detail.left === 1 ? 'waits' : 'wait'} in Fix missing tags.`);
       if (detail.no_match) lines.push(`${plural(detail.no_match, 'song')} not found.`);
+      break;
+    case 'songalbums':
+      lines.push(detail.asked ? `MusicBrainz was asked about ${plural(detail.asked, 'song')}: it knows an album of ${detail.found}.` : 'No song needed MusicBrainz.');
+      lines.push(detail.edited ? `${plural(detail.edited, 'song')} given an album.` : 'No song was given an album.');
       break;
     case 'albums': {
       const what = albumKinds(detail.kinds);

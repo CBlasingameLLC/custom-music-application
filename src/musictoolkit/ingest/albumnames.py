@@ -45,12 +45,19 @@ class Song(Protocol):
 
 @dataclass(frozen=True)
 class Name:
-    album: str  # the album the history names, as Spotify spells it
-    plays: int  # how many times the song was played on it
+    album: str  # the album the history names, as Spotify spells it (or MusicBrainz, see `source`)
+    plays: int  # how many times the song was played on it (0 for a name from MusicBrainz)
     others: tuple[tuple[str, int], ...] = ()  # the other albums it was played on (album, plays), in the order they were weighed
+    source: str = "history"  # "history" or "musicbrainz"
+    year: int = 0  # MusicBrainz: the year of the album (0: it has no date)
+    track: int = 0  # MusicBrainz: the number of the song on the album (0: not known)
+    disc: int = 0  # MusicBrainz: the disc of the album it is on (0: not known)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"album": self.album, "plays": self.plays, "others": [{"album": album, "plays": plays} for album, plays in self.others]}
+        return {
+            "album": self.album, "plays": self.plays, "others": [{"album": album, "plays": plays} for album, plays in self.others],
+            "source": self.source, "year": self.year, "track": self.track, "disc": self.disc,
+        }
 
 
 def only_repeats(album: str, title: str) -> bool:
@@ -103,22 +110,35 @@ def _played(index: Index, artists: Iterable[str], song: str) -> dict[str, tuple[
     return {key: (min(spellings.items(), key=lambda item: (-item[1], item[0]))[0], sum(spellings.values())) for key, spellings in found.items()}
 
 
-def propose(songs: Iterable[Song], index: Index) -> dict[int, Name]:
-    """For each weak song the history names an album for: {song id: Name}. Songs that are not weak, or that the history says nothing of, are not in the answer. Nor is a song whose album
-    only repeats its title when other songs of the library are on that album (by the same artist): the title song of an album is part of it, and is not a single."""
-    songs = list(songs)
-    held: Counter[tuple[str, str]] = Counter()  # (artist, folded album): the songs of the library that are on it (weak songs are not an album)
+def _held(songs: list[Song]) -> Counter[tuple[str, str]]:
+    """(artist, folded album): how many songs of the library are on it (a weak song is not on an album: its album is only its title)."""
+    held: Counter[tuple[str, str]] = Counter()
     for song in songs:
         if not is_weak(song.title, song.album):
             for artist in _artists(song):
                 held[(artist, album_key(song.album))] += 1
+    return held
+
+
+def lost(songs: Iterable[Song]) -> list[Song]:
+    """The songs that have lost their album: a title, and an album that is empty or only repeats the title, when no other song of the library is on that album (by the same artist): the title song
+    of an album is part of it, and is not a single."""
+    songs = list(songs)
+    held = _held(songs)
+    return [
+        song for song in songs
+        if is_weak(song.title, song.album) and not (tidy(song.album) and any(held[(artist, album_key(song.album))] for artist in _artists(song)))
+    ]
+
+
+def propose(songs: Iterable[Song], index: Index) -> dict[int, Name]:
+    """For each weak song the history names an album for: {song id: Name}. Songs that are not weak, or that the history says nothing of, are not in the answer. Nor is a song whose album
+    only repeats its title when other songs of the library are on that album (by the same artist): the title song of an album is part of it, and is not a single."""
+    songs = list(songs)
+    held = _held(songs)
     named: dict[int, Name] = {}
-    for song in songs:
-        if not is_weak(song.title, song.album):
-            continue
+    for song in lost(songs):
         artists = _artists(song)
-        if tidy(song.album) and any(held[(artist, album_key(song.album))] for artist in artists):
-            continue  # (its album is one that the library holds other songs of: this is the song that the album is named after, not a single)
         candidates = {
             key: found for key, found in _played(index, artists, title_key(song.title)).items()
             if not only_repeats(found[0], song.title)

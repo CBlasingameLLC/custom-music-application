@@ -4,6 +4,7 @@ import musicbrainzngs
 import requests
 
 _configured = False
+RECORDINGS_ASKED = 25  # recordings asked for a song when its album is looked for (MusicBrainz allows 100; a song that was played live many times has many recordings of its name)
 
 
 def configure(app_name: str, app_version: str, contact: str) -> None:
@@ -98,6 +99,10 @@ class Lookup:
 
     def search_groups(self, query: str) -> list[dict]:
         return search_release_groups(query, limit=10)
+
+    def search_recordings(self, artist: str, title: str) -> list[dict]:
+        """The recordings of a song (with the releases each is on), as many as a song that has been recorded and played live many times needs for its studio recording to be among them."""
+        return search_recording(artist, title, limit=RECORDINGS_ASKED)
 
     def releases_of(self, group: str) -> list[dict]:
         return releases_of_group(group)

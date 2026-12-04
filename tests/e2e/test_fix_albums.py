@@ -13,6 +13,7 @@ from tests.conftest import make_track
 from tests.e2e.conftest import Kept, add_library, api, wait_until
 from tests.e2e.test_accessibility import settled, violations
 from tests.test_web_years import Brain
+from tests.test_web_realalbum import Brain as SongBrain
 
 expect.set_options(timeout=15_000)
 
@@ -161,7 +162,7 @@ def test_the_kinds_can_be_shown_one_at_a_time_and_each_kind_says_what_it_is(page
     open_page(page)
     look(page)
     chips = page.locator(".chip-row[aria-label='Which albums'] button")
-    expect(chips).to_have_text(["All 4", "Albums in pieces 2", "Compilations 1", "Named from your listening history 1"])
+    expect(chips).to_have_text(["All 4", "Albums in pieces 2", "Compilations 1", "Albums for songs that have none 1"])
     expect(chips.first).to_have_attribute("aria-pressed", "true")
 
     chips.nth(2).click()
@@ -938,3 +939,231 @@ def test_the_years_card_can_be_unticked_and_then_nothing_is_written(page, live) 
     expect(page.get_by_role("button", name="Write to 0 songs")).to_be_disabled()
     assert tags_of(files["I Can't Remember"])["date"] == "1970"
 
+
+
+# ============================================================================================================================== songs that have lost their album
+
+
+@pytest.fixture
+def songs_brain(monkeypatch: pytest.MonkeyPatch) -> SongBrain:
+    """MusicBrainz as far as the album of a song goes (the tests of the web routes have it): it knows two of the three songs."""
+    fake = SongBrain()
+    monkeypatch.setattr(musicbrainz_client, "Lookup", lambda: fake)
+    monkeypatch.setattr(musicbrainz_client, "configure", lambda *args: fake.configured.append(args))
+    return fake
+
+
+def with_singles(page, live, *, contact: bool = True) -> dict[str, Path]:
+    """The test library, and Late Registration as a store filed it, and three songs that have lost their album: a single that is its own title, a song with no album at all and a song that
+    MusicBrainz knows nothing of."""
+    files = {}
+    for number, (title, artist) in enumerate([("Wake Up Mr. West", "Kanye West"), ("Heard 'Em Say", "Kanye West, Adam Levine"), ("Touch the Sky", "Kanye West, Lupe Fiasco")], start=1):
+        files[title] = make_track(live.library / "Kanye West" / "Late Registration", f"{number:02d} - {title}.mp3", title=title, artist=artist, album="Late Registration", tracknumber=number, date="2005")
+    files["Gold Digger"] = make_track(live.library / "Singles", "Gold Digger.mp3", title="Gold Digger", artist="Kanye West", album="Gold Digger", tracknumber=1)
+    files["Jesus Walks"] = make_track(live.library / "Singles", "Jesus Walks.mp3", title="Jesus Walks", artist="Kanye West")
+    files["Obscure Song"] = make_track(live.library / "Singles", "Obscure Song.mp3", title="Obscure Song", artist="Nobody Special", album="Obscure Song", tracknumber=1)
+    add_library(page, live)
+    if contact:
+        live.ctx.config.musicbrainz.contact = "me@example.com"
+    return files
+
+
+def ask_songs(page) -> None:
+    page.get_by_role("button", name="Ask MusicBrainz about 3 songs").click()
+    expect(page.locator(".toast").filter(has_text="MusicBrainz knows an album of 2 of the 3 songs it was asked about; it has none for the other.")).to_be_visible()
+    expect(page.locator(".fix-ask")).to_have_count(0)  # (the page looks again by itself, and nothing is left to ask)
+
+
+def test_the_songs_that_have_lost_their_album_are_told_and_musicbrainz_can_be_asked_about_them(page, live, songs_brain) -> None:
+    files = with_singles(page, live)
+    open_page(page)
+
+    look(page)
+
+    ask = page.locator(".fix-ask")
+    expect(ask).to_contain_text("3 songs have no album of their own (it is empty, or only the name of the song) and your listening history does not say which. MusicBrainz may know which album each was first released on.")
+    expect(ask.get_by_role("button", name="Ask MusicBrainz about 3 songs")).to_be_enabled()
+    expect(cards(page)).to_have_count(1)  # (Late Registration's own songs: the three others have no album to be joined to, and nothing is guessed)
+    assert songs_brain.asked == [] and tags_of(files["Gold Digger"])["album"] == "Gold Digger"  # (a look asks nothing and writes nothing)
+
+
+def test_asking_musicbrainz_offers_each_song_the_album_with_its_number_and_year_and_they_start_unticked(page, live, songs_brain) -> None:
+    with_singles(page, live)
+    open_page(page)
+    look(page)
+
+    ask_songs(page)
+
+    assert sorted(songs_brain.asked) == [("Kanye West", "Gold Digger"), ("Kanye West", "Jesus Walks"), ("Nobody Special", "Obscure Song")]
+    expect(cards(page)).to_have_count(2)
+    dropout = card(page, "The College Dropout")
+    expect(dropout.locator(".chip")).to_have_text("Albums for songs that have none")
+    expect(dropout.locator(".fix-says li")).to_have_text([
+        "The number of the song on the album is written to 1 song.",
+        "The year 2004 is written to 1 song: the year this album came out, as MusicBrainz has it.",
+        "1 song is given the album “The College Dropout” that MusicBrainz knows it first on.",
+    ])
+    expect(dropout.locator(".fix-row .fix-change")).to_have_text(["Album(no album)The College Dropout", "Track(no number)4", "Year(no year)2004"])
+    expect(dropout.locator(".fix-notes")).to_have_text("The first album that MusicBrainz knows this song on.")
+    late = card(page, "Late Registration")
+    expect(late.locator(".chip")).to_have_text(["Albums in pieces", "With songs named by MusicBrainz"])
+    expect(late.locator(".fix-says li")).to_contain_text(["1 song is given the album “Late Registration” that MusicBrainz knows it first on."])
+    expect(dropout.locator("input[type=checkbox]")).not_to_be_checked()
+    expect(late.locator("input[type=checkbox]")).not_to_be_checked()
+    expect(page.locator(".fix-chosen")).to_have_text("No album is ticked")
+    expect(page.get_by_role("button", name="Write to 0 songs")).to_be_disabled()
+    expect(page.locator(".hint-card.subtle")).to_contain_text("MusicBrainz has been asked about 3 songs that had lost their album: it knows an album of 2.")
+
+
+def test_the_suggestions_are_written_with_the_number_and_the_year_when_they_are_ticked_and_undone_with_one_tap(page, live, songs_brain) -> None:
+    files = with_singles(page, live)
+    before = {title: tags_of(path) for title, path in files.items()}
+    open_page(page)
+    look(page)
+    ask_songs(page)
+
+    page.get_by_role("button", name="Tick all", exact=True).click()
+    expect(page.locator(".fix-chosen")).to_have_text("2 albums ticked")
+    write(page, 4)
+
+    expect(page.get_by_text("Updated tags on 4 songs")).to_be_visible()
+    gold, walks = tags_of(files["Gold Digger"]), tags_of(files["Jesus Walks"])
+    assert (gold["album"], gold["tracknumber"], gold["date"]) == ("Late Registration", "5", "2005")
+    assert (walks["album"], walks["tracknumber"], walks["date"]) == ("The College Dropout", "4", "2004")
+    assert tags_of(files["Heard 'Em Say"])["albumartist"] == "Kanye West"
+    assert tags_of(files["Obscure Song"])["album"] == "Obscure Song"  # (what MusicBrainz knows nothing of is left as it was)
+    expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")
+    page.get_by_role("button", name="Undo", exact=True).first.click()
+    expect(page.get_by_text("Undone: 4 songs restored")).to_be_visible()
+    assert {title: tags_of(path) for title, path in files.items()} == before
+
+
+def test_what_musicbrainz_has_no_album_for_is_not_asked_again_by_the_next_look(page, live, songs_brain) -> None:
+    with_singles(page, live)
+    open_page(page)
+    look(page)
+    ask_songs(page)
+
+    page.get_by_role("button", name="Look again").click()
+
+    expect(page.locator(".fix-look")).to_be_visible()
+    expect(page.locator(".fix-ask")).to_have_count(0)
+    assert len(songs_brain.asked) == 3  # (three songs, three questions, and the look after the answers asked nothing)
+
+
+def test_musicbrainz_cannot_be_asked_the_albums_of_songs_without_the_contact_address_and_the_page_says_where_to_add_it(page, live, songs_brain) -> None:
+    with_singles(page, live, contact=False)
+    open_page(page)
+
+    look(page)
+
+    ask = page.locator(".fix-ask")
+    expect(ask).to_contain_text("MusicBrainz asks every app to send a contact email with its requests: add yours in Settings first.")
+    expect(ask.get_by_role("button", name="Ask MusicBrainz about 3 songs")).to_be_disabled()
+    assert songs_brain.asked == []
+
+
+def test_with_songs_to_ask_about_and_albums_of_1970_the_page_says_to_ask_about_the_songs_first(page, live, songs_brain) -> None:
+    for number, title in enumerate(["Rooster", "Them Bones", "Would?"], start=1):
+        make_track(live.library / "Alice In Chains" / "Dirt", f"{number:02d} - {title}.mp3", title=title, artist="Alice In Chains", albumartist="Alice In Chains", album="Dirt", tracknumber=number, date="1970")
+    with_singles(page, live)
+    open_page(page)
+
+    look(page)
+
+    asks = page.locator(".fix-ask")
+    expect(asks).to_have_count(2)
+    expect(asks.nth(0)).to_contain_text("3 songs have no album of their own")
+    expect(asks.nth(1)).to_contain_text("1 album has songs with the year 1970")
+    expect(asks.nth(1)).to_contain_text("Ask about the songs above first: once they are on their real albums, fewer albums are left to ask about.")
+    page.get_by_role("button", name="Ask MusicBrainz about 3 songs").click()
+    expect(page.locator(".toast").filter(has_text="MusicBrainz knows an album of 2 of the 3 songs it was asked about")).to_be_visible()
+    expect(page.locator(".fix-ask")).to_have_count(1)  # (the songs were asked about: what is left is the album of 1970, and it no longer says to ask about the songs first)
+    expect(page.locator(".fix-ask")).to_contain_text("1 album has songs with the year 1970")
+    expect(page.locator(".fix-ask")).not_to_contain_text("Ask about the songs above first")
+
+
+def test_while_the_songs_are_asked_about_the_page_says_so_and_nothing_else_can_be_started_from_it(page, live, songs_brain) -> None:
+    import threading
+
+    with_singles(page, live)
+    open_page(page)
+    look(page)
+    songs_brain.gate = threading.Event()
+    try:
+        page.get_by_role("button", name="Ask MusicBrainz about 3 songs").click()
+
+        expect(page.locator(".job-banner")).to_contain_text("Asking MusicBrainz for the album of 3 songs")
+        expect(page.get_by_role("button", name="Ask MusicBrainz about 3 songs")).to_be_disabled()
+        expect(page.get_by_role("button", name="Look again")).to_be_disabled()
+    finally:
+        songs_brain.gate.set()
+    expect(page.locator(".toast").filter(has_text="MusicBrainz knows an album of 2 of the 3 songs it was asked about")).to_be_visible()
+    expect(page.get_by_role("button", name="Look again")).to_be_enabled()
+
+
+def test_a_stop_while_the_songs_are_asked_about_keeps_what_musicbrainz_said_and_tells_so(page, live, songs_brain) -> None:
+    import threading
+
+    with_singles(page, live)
+    open_page(page)
+    look(page)
+    songs_brain.gate = threading.Event()
+    page.get_by_role("button", name="Ask MusicBrainz about 3 songs").click()
+    expect(page.locator(".job-banner")).to_contain_text("Asking MusicBrainz for the album of 3 songs")
+    job = next(job for job in live.ctx.jobs.active() if job.kind == "song-albums")
+    live.ctx.jobs.cancel(job.id)
+    songs_brain.gate.set()
+
+    expect(page.locator(".toast").filter(has_text="Stopped. What MusicBrainz has said is kept.")).to_be_visible()
+
+
+def test_a_song_the_history_names_is_not_asked_about(page, live, songs_brain) -> None:
+    with_singles(page, live)
+    with live.ctx.db() as conn:
+        conn.execute(
+            "INSERT INTO play_history (track_id, source, played_at_epoch, ms_played, raw_artist_name, raw_track_name, raw_album_name) VALUES (NULL, 'spotify_import', 1700000000, 200000, "
+            "'Kanye West', 'Gold Digger', 'Late Registration')"
+        )
+        conn.commit()
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".fix-ask")).to_contain_text("2 songs have no album of their own")
+    expect(card(page, "Late Registration").locator(".chip")).to_have_text(["Albums in pieces"])  # (the history's name is a suggestion of its own kind of card, and starts as before)
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("state", ["to-ask", "asked"])
+def test_the_songs_that_have_lost_their_album_pass_axe_in_both_themes(page, live, songs_brain, state: str, theme: str) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    with_singles(page, live)
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
+    open_page(page)
+    look(page)
+    if state == "asked":
+        ask_songs(page)
+        expect(cards(page)).to_have_count(2)
+    settled(page)
+
+    assert violations(page) == []
+
+
+def test_the_page_does_not_run_over_the_edge_of_a_phone_with_the_songs_to_ask_about_and_the_suggestions(phone, live, songs_brain) -> None:
+    with_singles(phone, live)
+    open_page(phone)
+    look(phone)
+    assert phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    phone.get_by_role("button", name="Ask MusicBrainz about 3 songs").click()
+    expect(phone.locator(".fix-ask")).to_have_count(0)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 2")
+
+    assert phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    for box in phone.locator(".fix-card").all():
+        edge = box.bounding_box()
+        assert edge is not None and edge["x"] >= 0 and edge["x"] + edge["width"] <= 391
+    head = card(phone, "Late Registration").locator(".fix-head")
+    box, name = head.locator("input[type=checkbox]").bounding_box(), head.locator(".fix-title").bounding_box()
+    assert box is not None and name is not None and box["x"] < name["x"]
+    assert name["y"] < box["y"] + box["height"] and box["y"] < name["y"] + name["height"]  # (the two chips of the card wrap under the name: the tick box is not pushed away from it)

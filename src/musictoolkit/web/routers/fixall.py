@@ -13,8 +13,9 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from musictoolkit.ingest import albumfix, fixall, namefill, tagedit, tagger, yearcache
+from musictoolkit.ingest import albumfix, fixall, namefill, realalbum, tagedit, tagger, yearcache
 from musictoolkit.ingest import tracklistcache as cache
+from musictoolkit.ingest import years as yearsmod
 from musictoolkit.integrations import musicbrainz_client
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.jobs import JobCancelled, JobHandle
@@ -25,7 +26,7 @@ logger = logging.getLogger("musictoolkit")
 
 router = APIRouter(prefix="/api/tools/fixall")
 
-ASKING = ("enrich", "years", "tracklists")  # the other jobs that ask MusicBrainz: one at a time, so that it is not asked twice as fast as it allows
+ASKING = ("enrich", "years", "tracklists", "song-albums")  # the other jobs that ask MusicBrainz: one at a time, so that it is not asked twice as fast as it allows
 
 
 class StartBody(BaseModel):
@@ -73,18 +74,22 @@ def look(ctx: AppContext = Depends(get_ctx)) -> dict:
             songs = namefill.load(conn)
             asked = yearcache.read_all(conn)
             albums_in = albumfix.load(conn)
+            found = realalbum.read_all(conn)
         handle.check()
         names = namefill.analyze(songs, _roots(ctx))
         handle.check()
         handle.update(message="Looking at the albums…")
-        albums = albumfix.analyze(albums_in, {}, asked)
+        albums = albumfix.analyze(albums_in, {}, asked)  # (without what the history or MusicBrainz name: those are guesses, and are written by their own step or left to Fix albums)
+        named, to_ask = realalbum.propose(albums_in, {}, found, yearsmod.last_year())
         handle.check()
         handle.update(message="Counting what MusicBrainz could be asked…")
         with ctx.db() as conn:
             to_look_up = tagger.summary(conn)["to_look_up"]
             waiting = tagger.list_proposals(conn, 0, 1, fixall.GOOD_MATCH, False)["total"]
             due = len(cache.due(conn, cache.library_albums(conn)))
-        steps = fixall.plan(names=names, albums=albums, to_look_up=to_look_up, waiting=waiting, due=due, contact=bool(ctx.config.musicbrainz.contact.strip()))
+        steps = fixall.plan(
+            names=names, albums=albums, to_look_up=to_look_up, waiting=waiting, due=due, contact=bool(ctx.config.musicbrainz.contact.strip()), lost_asks=len(to_ask), lost_named=len(named)
+        )
         summary = {"songs": len(albums_in), "steps": steps}
         ctx.previews["fixall"] = {"job_id": handle.id, "summary": summary}
         return summary
@@ -150,11 +155,11 @@ def _complaint(result: tagedit.EditResult) -> str:
     return f"{_plural(len(result.errors), 'song')} could not be written to. For example {first['title'] or 'a song'}: {first['error']}"
 
 
-def _trouble(asked: dict[str, Any]) -> str:
-    """What to say when MusicBrainz was asked about albums and did not answer for some: that it stopped answering, or for how many it did not."""
+def _trouble(asked: dict[str, Any], noun: str = "album") -> str:
+    """What to say when MusicBrainz was asked about albums (or songs) and did not answer for some: that it stopped answering, or for how many it did not."""
     if asked["stopped"]:
         return asked["stopped"]
-    return f"MusicBrainz did not answer for {_plural(asked['failed'], 'album')}." if asked["failed"] else ""
+    return f"MusicBrainz did not answer for {_plural(asked['failed'], noun)}." if asked["failed"] else ""
 
 
 def _names(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dict[str, Any], str]:
@@ -179,6 +184,28 @@ def _tags(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dict[
     return ("partial" if result.errors or found.errors else "done"), detail, note
 
 
+NOT_ASKED = {"asked": 0, "found": 0, "none": 0, "failed": 0, "stopped": ""}
+
+
+def _songalbums(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dict[str, Any], str]:
+    """Ask MusicBrainz which album each song that has lost its own is on, and give each song the album it says (and the number of the song on it, its disc and the year). Only the songs it was
+    asked about are written to, and only what gives them their album: the albums that are joined and the years are the business of the steps after this one."""
+    last = yearsmod.last_year()
+    with ctx.db() as conn:
+        wanted = realalbum.propose(albumfix.load(conn), {}, realalbum.read_all(conn), last)[1]
+    asked = fixalbums.ask_for_albums(ctx, handle, wanted, say=where.say) if wanted else dict(NOT_ASKED)
+    with ctx.db() as conn:  # (what MusicBrainz said is looked at again, as the library is now: the songs it knows an album for are given it)
+        songs = albumfix.load(conn)
+        found = realalbum.read_all(conn)
+        named = realalbum.propose(songs, {}, found, last)[0]
+        report = albumfix.analyze(songs, {}, yearcache.read_all(conn), found=found)
+        edits = albumfix.edits_for([fix for fix in report.fixes if fix.kind in fixall.REAL_ALBUM_KINDS], named)
+        result = tagedit.edit_each(conn, edits, on_progress=where.songs)
+    detail = {**_written(result), **asked, "named": len(named)}
+    trouble = _trouble(asked, "song")
+    return ("partial" if trouble or result.errors else "done"), detail, trouble or _complaint(result)
+
+
 def _albums(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dict[str, Any], str]:
     with ctx.db() as conn:
         report = albumfix.analyze(albumfix.load(conn), {}, yearcache.read_all(conn))
@@ -191,7 +218,7 @@ def _albums(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dic
 def _years(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dict[str, Any], str]:
     with ctx.db() as conn:
         wanted = yearcache.unique(albumfix.analyze(albumfix.load(conn), {}, yearcache.read_all(conn)).ask_years)
-    asked = fixalbums.ask_for_years(ctx, handle, wanted, say=where.say) if wanted else {"asked": 0, "found": 0, "none": 0, "failed": 0, "stopped": ""}
+    asked = fixalbums.ask_for_years(ctx, handle, wanted, say=where.say) if wanted else dict(NOT_ASKED)
     with ctx.db() as conn:  # (the albums that MusicBrainz gave a year for are looked at again, and the songs of them are given it)
         report = albumfix.analyze(albumfix.load(conn), {}, yearcache.read_all(conn))
         years = [fix for fix in report.fixes if fix.kind == "years"]
@@ -204,12 +231,12 @@ def _years(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dict
 def _tracklists(ctx: AppContext, handle: JobHandle, where: _Where) -> tuple[str, dict[str, Any], str]:
     with ctx.db() as conn:
         wanted = cache.due(conn, cache.library_albums(conn))
-    asked = tracklists.ask_for_tracklists(ctx, handle, wanted, say=where.say) if wanted else {"asked": 0, "found": 0, "none": 0, "failed": 0, "stopped": ""}
+    asked = tracklists.ask_for_tracklists(ctx, handle, wanted, say=where.say) if wanted else dict(NOT_ASKED)
     trouble = _trouble(asked)
     return ("partial" if trouble else "done"), asked, trouble
 
 
-RUNNERS = {"names": _names, "tags": _tags, "albums": _albums, "years": _years, "tracklists": _tracklists}
+RUNNERS = {"names": _names, "tags": _tags, "songalbums": _songalbums, "albums": _albums, "years": _years, "tracklists": _tracklists}
 
 
 def _run(ctx: AppContext, handle: JobHandle, chosen: list[str]) -> dict[str, Any]:

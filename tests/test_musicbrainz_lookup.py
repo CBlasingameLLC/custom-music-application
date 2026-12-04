@@ -103,3 +103,25 @@ def test_the_look_up_asks_through_the_three_functions(monkeypatch: pytest.Monkey
     assert lookup.search_groups("a query") == [("search", "a query", 10)]
     assert lookup.releases_of("grp") == [("editions", "grp")]
     assert lookup.release("rel") == {"asked": "rel"}
+
+
+def test_the_recordings_of_a_song_are_asked_for_with_room_for_a_song_that_was_played_live_many_times(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "search_recording", lambda artist, title, limit=5: [("search", artist, title, limit)])
+
+    found = client.Lookup().search_recordings("an artist", "a title")
+
+    assert found == [("search", "an artist", "a title", client.RECORDINGS_ASKED)] and client.RECORDINGS_ASKED == 25
+
+
+def test_a_search_for_recordings_names_the_artist_and_the_title_and_keeps_the_releases_of_each(configured: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict] = []
+
+    def search(**kwargs):
+        seen.append(kwargs)
+        return {"recording-list": [{"id": "rec", "release-list": [{"id": "rel"}]}]}
+
+    monkeypatch.setattr(musicbrainzngs, "search_recordings", search)
+
+    found = client.search_recording("an artist", "a title", limit=25)
+
+    assert seen == [{"artist": "an artist", "recording": "a title", "limit": 25}] and found == [{"id": "rec", "release-list": [{"id": "rel"}]}]

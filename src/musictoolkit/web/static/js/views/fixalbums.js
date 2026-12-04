@@ -5,9 +5,9 @@ import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js'
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
 import { href, jobs, library, notifyError, onJobFinished, toast, trackJob } from '../state.js';
 import { undoTagEdit } from '../tagtools.js';
-import { KINDS, askLabel, askLine, askedLine, batchLine, by, chosenLine, confirmText, historyLine, howMany, kindHelp, kindTitle, leftLine, lookLine, moreSongs, nowLabel, replaced, rowChanges, rowNotes, songsWritten, staleLine, startsTicked, unwritableLine, written } from '../albumrows.js';
+import { KINDS, askLabel, askLine, askedLine, batchLine, by, chosenLine, confirmText, foundAskedLine, foundLabel, foundLine, foundSoFarLine, historyLine, howMany, kindHelp, kindTitle, leftLine, lookLine, moreSongs, nowLabel, replaced, rowChanges, rowNotes, songsWritten, staleLine, startsTickedItem, suggestionLabel, unwritableLine, written } from '../albumrows.js';
 
-const WATCHED = ['albums-scan', 'tags', 'years'];
+const WATCHED = ['albums-scan', 'tags', 'years', 'song-albums'];
 const PAGE = 20;
 
 const when = (iso) => {
@@ -31,11 +31,13 @@ function Song({ row }) {
 
 function Card({ fix, ticked, onTick }) {
   const owner = by(fix);
+  const suggestion = suggestionLabel(fix);
   return html`<section class="fix-card ${ticked ? '' : 'off'}">
     <header class="fix-head">
       <input type="checkbox" checked=${ticked} onChange=${(event) => onTick(event.target.checked)} aria-label=${`Write to ${fix.album}`} />
       <span class="fix-title"><strong>${fix.album}</strong>${owner && html`<span class="subtle"> · ${owner}</span>`}</span>
       <span class="chip ${fix.kind === 'names' ? 'ok' : 'good'}">${kindTitle(fix.kind)}</span>
+      ${suggestion && html`<span class="chip ok">${suggestion}</span>`}
       <span class="spacer"></span>
       <span class="subtle">${howMany(fix)} written to</span>
     </header>
@@ -65,7 +67,7 @@ function Look({ info, busy, refresh }) {
       const { items: index } = await api(`/tools/albums/index/${jobId}`);
       const page = await api(`/tools/albums/fixes/${jobId}`, { params: { offset: 0, limit: PAGE } });
       if (latest.current !== mine) return;
-      setTicked(new Set(index.filter((one) => startsTicked(one.kind)).map((one) => one.id)));
+      setTicked(new Set(index.filter(startsTickedItem).map((one) => one.id)));
       setKind('');
       setLeft(null);
       setScan({ jobId, result, index, items: page.items, total: page.total });
@@ -98,6 +100,13 @@ function Look({ info, busy, refresh }) {
     } else if (job.kind === 'years') {
       if (job.status === 'done' && job.result) {
         toast(askedLine(job.result), job.result.stopped ? 'info' : 'success', 12000);
+        if (job.result.asked) look(); // what MusicBrainz said is in the next look
+      } else if (job.status === 'cancelled') {
+        toast('Stopped. What MusicBrainz has said is kept.', 'info', 9000);
+      }
+    } else if (job.kind === 'song-albums') {
+      if (job.status === 'done' && job.result) {
+        toast(foundAskedLine(job.result), job.result.stopped ? 'info' : 'success', 12000);
         if (job.result.asked) look(); // what MusicBrainz said is in the next look
       } else if (job.status === 'cancelled') {
         toast('Stopped. What MusicBrainz has said is kept.', 'info', 9000);
@@ -175,6 +184,15 @@ function Look({ info, busy, refresh }) {
     }
   }
 
+  async function askSongs() {
+    try {
+      const { job } = await api('/tools/albums/found/ask', { method: 'POST', body: { job_id: scan.jobId } });
+      trackJob(job);
+    } catch (error) {
+      notifyError(error);
+    }
+  }
+
   const result = scan?.result;
   return html`
     <div class="row-actions">
@@ -185,8 +203,12 @@ function Look({ info, busy, refresh }) {
       <p class="fix-look">${lookLine(result)}</p>
       ${result.unwritable > 0 && html`<p class="subtle">${unwritableLine(result.unwritable)}</p>`}
       ${result.fixes === 0 && html`<${Empty} icon="check" title=${result.left ? 'Nothing could be fixed' : 'Every album is whole'}><p>${lookLine(result)}</p><//>`}`}
+    ${result && result.found_to_ask > 0 && html`<div class="hint-card fix-ask">
+      <${Icon} name="info" size=${14} /><span>${foundLine(result.found_to_ask, info.contact_set)}</span>
+      <${Button} small icon="search" disabled=${busy || !info.contact_set} onClick=${askSongs}>${foundLabel(result.found_to_ask)}<//>
+    </div>`}
     ${result && result.years_to_ask > 0 && html`<div class="hint-card fix-ask">
-      <${Icon} name="info" size=${14} /><span>${askLine(result.years_to_ask, info.contact_set)}</span>
+      <${Icon} name="info" size=${14} /><span>${askLine(result.years_to_ask, info.contact_set, result.found_to_ask > 0)}</span>
       <${Button} small icon="search" disabled=${busy || !info.contact_set} onClick=${ask}>${askLabel(result.years_to_ask)}<//>
     </div>`}
     ${scan && index.length > 0 && html`
@@ -243,5 +265,5 @@ export function FixAlbumsView() {
           <${Button} small icon="undo" disabled=${busy} onClick=${() => undoTagEdit(batch.batch_id)}>Undo<//>
         </div>`)}
       </div>`}
-    <p class="hint-card subtle"><${Icon} name="info" size=${14} /><span>${historyLine(history)}${!history.plays && html` <a href=${href('/history/import')}>Import your history</a>`}</span></p>`;
+    <p class="hint-card subtle"><${Icon} name="info" size=${14} /><span>${historyLine(history)}${!history.plays && html` <a href=${href('/history/import')}>Import your history</a>`} ${foundSoFarLine(info.found)}</span></p>`;
 }
