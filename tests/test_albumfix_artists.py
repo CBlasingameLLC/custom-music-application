@@ -345,3 +345,51 @@ def test_a_song_with_guests_is_in_the_album_as_the_file_is_read_and_needs_no_fix
     assert plan_of(web).fixes == []
     with web.ctx.db() as conn:
         assert library_albums(conn) == (1, 0)
+
+
+# ============================================================================================================================== artists joined with a slash
+
+
+@pytest.mark.parametrize(
+    ("credit", "artist"),
+    [
+        ("Denzel Curry/Kenny Beats", "Denzel Curry"),
+        ("Denzel Curry / Kenny Beats", "Denzel Curry"),
+        ("Denzel Curry/2 Chainz/Mike Dimes", "Denzel Curry"),
+        ("Kanye West feat. Jay-Z/Rihanna", "Kanye West"),
+        ("AC/DC", "AC/DC"),  # (a name that has a slash in it is the artist whole)
+        ("AC/DC/Brian Johnson", "AC/DC"),
+        ("/Rihanna", ""),  # (only guests)
+        ("Denzel Curry", "Denzel Curry"),
+    ],
+)
+def test_the_artist_before_the_guests_of_a_credit_is_the_artist_before_a_slash_too(credit: str, artist: str) -> None:
+    assert albumfix.lead(credit) == artist
+
+
+def test_an_album_whose_songs_have_other_guests_after_the_same_artist_is_one_album_by_that_artist() -> None:
+    # (songs that the library has not read again since a slash was told of: no Album artist, an Artist that is a set of artists for each song)
+    songs = [
+        song("Denzel Curry/2 Chainz/Mike Dimes", "King of the Mischievous South Vol. 2", track=1),
+        song("Denzel Curry/Maxo Kream", "King of the Mischievous South Vol. 2", track=2),
+        song("Denzel Curry/Rick Ross", "King of the Mischievous South Vol. 2", track=3),
+    ]
+
+    report = analyze(songs)
+
+    (fix,) = report.fixes
+    assert (fix.kind, fix.artist, fix.songs, fix.changed, fix.artist_set) == ("join", "Denzel Curry", 3, 3, 3)
+    assert edits_of(report) == {one.id: {"album_artist": "Denzel Curry"} for one in songs}
+    assert report.albums_before == 3 and report.albums_after == 1
+
+
+def test_songs_that_are_read_with_their_first_artist_as_their_album_artist_need_nothing() -> None:
+    songs = [
+        song("Denzel Curry/2 Chainz/Mike Dimes", "King of the Mischievous South Vol. 2", album_artist="Denzel Curry", track=1),
+        song("Denzel Curry/Maxo Kream", "King of the Mischievous South Vol. 2", album_artist="Denzel Curry", track=2),
+        song("Denzel Curry/Rick Ross", "King of the Mischievous South Vol. 2", album_artist="Denzel Curry", track=3),
+    ]
+
+    report = analyze(songs)
+
+    assert report.fixes == [] and report.albums_before == 1 and report.albums_after == 1

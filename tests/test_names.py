@@ -173,6 +173,89 @@ def test_a_credit_with_no_guests_is_itself(credit: str) -> None:
     assert names.primary(credit) == names.tidy(credit)
 
 
+@pytest.mark.parametrize(
+    ("credit", "artist"),
+    [
+        ("Denzel Curry/Kenny Beats", "Denzel Curry"),  # (ID3 version 2.3 names the artists of a song with a "/" between them)
+        ("Denzel Curry/2 Chainz/Mike Dimes", "Denzel Curry"),
+        ("Frédéric Chopin/Maurizio Pollini", "Frédéric Chopin"),
+        ("Johann Sebastian Bach/Glenn Gould", "Johann Sebastian Bach"),
+        ("¥$/Kanye West/Ty Dolla $ign", "¥$"),
+        ("Kanye West / Rihanna", "Kanye West"),  # (spaces around it do not matter)
+        ("Kanye West /Rihanna", "Kanye West"),
+        ("Kanye West/ Rihanna", "Kanye West"),
+        ("  Kanye  West/Rihanna ", "Kanye West"),
+        ("Kanye West/Jay-Z feat. Rihanna", "Kanye West"),
+        ("Kanye West feat. Jay-Z/Rihanna", "Kanye West"),
+        ("Kanye West;Rihanna/Jay-Z", "Kanye West"),
+        ("Kanye West (with Rihanna/Jay-Z)", "Kanye West"),
+        ("Jay-Z/Kanye West/", "Jay-Z"),
+        ("Kanye West/", "Kanye West"),
+        ("Kanye West / ", "Kanye West"),
+        ("Tyler, The Creator/Frank Ocean", "Tyler, The Creator"),  # (the comma is a name's own, the slash is not)
+        ("AC/DC/Brian Johnson", "AC/DC"),  # (an artist whose name has a slash in it is kept whole, and the guests after it go)
+        ("ac/dc/Brian Johnson", "ac/dc"),
+        ("AC/DC feat. Axl Rose", "AC/DC"),
+        ("AC/DC ; Axl Rose", "AC/DC"),
+        ("M/A/R/R/S/Colonel Abrams", "M/A/R/R/S"),
+        ("D/R/U/G/S/Someone", "D/R/U/G/S"),
+    ],
+)
+def test_an_artist_before_a_slash_is_the_artist_and_the_ones_after_it_are_guests(credit: str, artist: str) -> None:
+    assert names.lead(credit) == artist
+    assert names.primary(credit) == artist
+
+
+@pytest.mark.parametrize(
+    "credit",
+    [
+        "AC/DC",  # (the artists that have a slash in their name)
+        "ac/dc",
+        "Ac/Dc",
+        "M/A/R/R/S",
+        "D/R/U/G/S",
+        "+/-",  # (a slash that has no letter or digit on either side of it is part of the name)
+        "-/+",
+        "!/?",
+        "/",
+        "//",
+        "/Rihanna",  # (nothing before it: the credit is only guests)
+    ],
+)
+def test_a_name_with_a_slash_in_it_or_with_nothing_on_a_side_of_it_is_not_cut(credit: str) -> None:
+    assert names.primary(credit) == names.tidy(credit)
+
+
+@pytest.mark.parametrize(
+    ("text", "first"),
+    [
+        ("A/B/C", "A"),
+        ("A", "A"),
+        ("", ""),
+        ("AC/DC", "AC/DC"),
+        ("AC/DC/B", "AC/DC"),
+        ("AC/DCx/B", "AC"),  # (a name that only starts like one that has a slash is not it)
+        ("+/-", "+/-"),
+        ("A/+", "A"),
+        ("+/A", "+"),  # (a name of signs only is a name when the other side has letters)
+        ("/A", ""),  # (nothing before it: only guests)
+        ("¥$/Kanye West", "¥$"),  # (a name of signs only is a name when the other side has letters)
+        ("A / B", "A "),  # (the spaces are left to the one that tidies)
+    ],
+)
+def test_the_first_artist_is_what_comes_before_the_first_slash_between_artists(text: str, first: str) -> None:
+    assert names.first_artist(text) == first
+
+
+def test_the_album_artist_the_library_keeps_for_a_credit_with_a_slash_is_its_first_artist() -> None:
+    assert names.album_artist_of("Denzel Curry/Kenny Beats", "") == "Denzel Curry"
+    assert names.album_artist_of("Denzel Curry/Kenny Beats", None) == "Denzel Curry"
+    assert names.album_artist_of("Denzel Curry/Kenny Beats", "Denzel Curry") == "Denzel Curry"
+    assert names.album_artist_of("Kenny Beats", "Denzel Curry/Kenny Beats") == "Denzel Curry"  # (an Album artist with guests is the artist before them)
+    assert names.album_artist_of("AC/DC", "") == ""  # (it has no guests: nothing is made up)
+    assert names.album_artist_of("AC/DC/Brian Johnson", "") == "AC/DC"
+
+
 @pytest.mark.parametrize("credit", ["feat. Rihanna", "Feat Rihanna", "(feat. Rihanna)", "ft. Rihanna", "featuring Rihanna", "; Rihanna"])
 def test_a_credit_that_is_only_guests_has_no_artist_before_them_and_stays_as_it_is(credit: str) -> None:
     assert names.lead(credit) == ""

@@ -20,7 +20,7 @@ COMMIT_EVERY = 250  # files; keeps write transactions short and a cancelled scan
 
 # How the tags are read (what is kept tidy, which artist a song with guests is filed under): the library says it in `kv` once every file has been read this way. A scan that finds
 # the library read another way reads every file again, once, whatever size and time they have.
-TAGS_RULES = 2
+TAGS_RULES = 3  # (3: an artist before a "/" is the artist, the ones after it are guests)
 TAGS_RULES_KEY = "tags.rules"
 
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".mp4", ".ogg", ".oga", ".opus", ".aac", ".wav", ".wma", ".aiff", ".ape"}

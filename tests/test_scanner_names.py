@@ -113,6 +113,40 @@ def test_the_album_artist_a_file_names_is_its_own_choice(tmp_path: Path, conn) -
     assert one(conn, "One")["album_artist"] == "Various Artists"
 
 
+@pytest.mark.parametrize("credit", ["Denzel Curry/Kenny Beats", "Denzel Curry / Kenny Beats", "Denzel Curry/2 Chainz/Mike Dimes", "Denzel Curry/Kenny Beats/"])
+def test_the_artists_of_a_song_that_are_joined_with_a_slash_are_the_first_and_its_guests(tmp_path: Path, conn, credit: str) -> None:
+    music = tmp_path / "music"
+    path = make_track(music, "a.mp3", title="One", artist=credit, album="King of the Mischievous South Vol. 2")
+    make_track(music, "b.mp3", title="Two", artist="Denzel Curry", album="Ultimate")
+    scanner.scan_library(conn, music)
+
+    row = one(conn, "One")
+
+    assert (row["artist"], row["album_artist"]) == (" ".join(credit.split()), "Denzel Curry")  # (the song keeps who is on it; the album is Denzel Curry's)
+    assert artists_of_the_library(conn) == ["Denzel Curry"]  # (not a second artist for every collaboration)
+    assert "albumartist" not in mutagen.File(path, easy=True).tags  # (and the file is not written to for it)
+
+
+def test_an_album_artist_with_a_slash_is_the_artist_before_it(tmp_path: Path, conn) -> None:
+    music = tmp_path / "music"
+    make_track(music, "a.mp3", title="One", artist="Kenny Beats", albumartist="Denzel Curry/Kenny Beats", album="Unlocked")
+    scanner.scan_library(conn, music)
+
+    assert one(conn, "One")["album_artist"] == "Denzel Curry"
+
+
+def test_an_artist_whose_name_has_a_slash_is_one_artist_and_a_song_with_guests_after_it_is_filed_under_it(tmp_path: Path, conn) -> None:
+    music = tmp_path / "music"
+    make_track(music, "a.mp3", title="Thunderstruck", artist="AC/DC", album="The Razors Edge")
+    make_track(music, "b.mp3", title="Who Made Who", artist="AC/DC/Brian Johnson", album="Who Made Who")
+    make_track(music, "c.mp3", title="Plus", artist="+/-", album="Let's Build a Fire")
+    scanner.scan_library(conn, music)
+
+    assert (one(conn, "Thunderstruck")["album_artist"], one(conn, "Plus")["album_artist"]) == (None, None)
+    assert one(conn, "Who Made Who")["album_artist"] == "AC/DC"
+    assert artists_of_the_library(conn) == ["+/-", "AC/DC"]
+
+
 @pytest.mark.parametrize("credit", ["Kanye West, Jamie Foxx", "Kanye West & Jamie Foxx", "Tyler, The Creator", "Sleeping With Sirens", "Kanye West"])
 def test_nothing_is_made_up_for_a_credit_with_no_guest_marker(tmp_path: Path, conn, credit: str) -> None:
     music = tmp_path / "music"
@@ -195,7 +229,7 @@ def test_the_first_scan_reads_every_file_again_and_says_the_library_was_read_tha
     assert second.title == "Scanning library" and artist_now(web) == "Stale"
 
 
-@pytest.mark.parametrize("held", ["1", "0", "3", "x"])
+@pytest.mark.parametrize("held", ["1", "2", "0", "4", "x"])  # (2 is how the tags were read before a "/" between artists was told: the library is read again)
 def test_a_library_that_was_read_another_way_is_read_again_by_the_next_scan(tmp_path: Path, held: str) -> None:
     make_track(tmp_path / "music", "a.mp3", title="One", artist="Metallica", album="Kill 'Em All")
     web = build_web(tmp_path, tmp_path / "music")
@@ -208,6 +242,22 @@ def test_a_library_that_was_read_another_way_is_read_again_by_the_next_scan(tmp_
     job = scan_job(web)
 
     assert job.title == "Reading the tags of every song again" and artist_now(web) == "Metallica" and rules(web) == str(scanner.TAGS_RULES)
+
+
+def test_a_library_that_was_read_before_a_slash_told_of_guests_is_filed_again_by_the_next_scan(tmp_path: Path) -> None:
+    make_track(tmp_path / "music", "a.mp3", title="One", artist="Denzel Curry/Kenny Beats", album="Unlocked")
+    web = build_web(tmp_path, tmp_path / "music")
+    scan_job(web)
+    with web.ctx.db() as conn:
+        conn.execute("UPDATE tracks SET album_artist = NULL")  # (as the first versions kept it: an artist of its own, for every set of artists)
+        conn.execute("UPDATE kv SET value = '2' WHERE key = ?", (scanner.TAGS_RULES_KEY,))
+        conn.commit()
+
+    job = scan_job(web)
+
+    with web.ctx.db() as conn:
+        row = conn.execute("SELECT artist, album_artist FROM tracks").fetchone()
+    assert job.title == "Reading the tags of every song again" and (row["artist"], row["album_artist"]) == ("Denzel Curry/Kenny Beats", "Denzel Curry")
 
 
 def test_only_a_scan_of_every_folder_of_the_library_can_say_it_was_all_read(tmp_path: Path) -> None:
