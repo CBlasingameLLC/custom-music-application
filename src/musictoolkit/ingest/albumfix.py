@@ -10,7 +10,7 @@ not guess at anything the files do not say:
 
 - **One artist, one spelling** (looked at first, so that the albums are then looked at with the names already put right): an artist written two ways ("Metallica" and "Metallica"
   with a mark after it, "METALLICA", "Beyonce" and "Beyoncé") is two artists to the library, with two profiles. The spelling most songs use (and not one with a symbol at its end) is
-  written to the songs that have another. Guests are not this: "A feat. B" is filed under A when the file is read (see names.py), and needs no writing.
+  written to the songs that have another. Guests are not this: "A feat. B" and "A/B" are filed under A when the file is read (see names.py), and need no writing.
 
 - Songs are one album when their Album names are the same (case, accents, spaces and punctuation aside, a disc in the name taken out, and an edition taken out: a bracketed or
   "- " part of the name that says remaster, deluxe, expanded, anniversary, edition, reissue, bonus, version, mono, stereo, explicit, clean, collector, special, platinum, legacy,
@@ -206,8 +206,8 @@ def has_credit(credit: str, artist: str) -> bool:
 
 
 def lead(credit: str) -> str:
-    """The artist before the guests: "A feat. B", "A (with B)" and "A ft B" are A. A credit that is only guests gives nothing."""
-    return _GUESTS.split(credit, 1)[0].strip(" ,;&+/-")
+    """The artist before the guests: "A feat. B", "A (with B)", "A ft B" and "A/B" are A. A credit that is only guests gives nothing."""
+    return artistnames.first_artist(_GUESTS.split(credit, 1)[0].strip()).strip(" ,;&+/-")
 
 
 def split_disc(album: str) -> tuple[str, int]:
