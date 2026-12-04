@@ -132,14 +132,16 @@ def test_a_switch_turned_while_the_save_of_another_is_not_answered_yet_stays_tur
 
 def test_a_switch_whose_save_failed_goes_back_as_it_was_and_says_why(page, live):
     page.allowed_statuses.add(500)
-    page.route(
-        "**/api/settings",
-        lambda route: route.fulfill(status=500, json={"detail": "The settings could not be written."}) if route.request.method == "PUT" else route.continue_(),
-    )
+    saves: list = []  # (the saves of the page, not answered until the test says so)
+    page.route("**/api/settings", lambda route: saves.append(route) if route.request.method == "PUT" else route.continue_())
     page.evaluate("location.hash = '#/settings'")
     box = page.get_by_label(RADAR)
 
     box.check()
+    wait_for(page, {"PUT": saves}, "PUT")
+    page.wait_for_timeout(300)  # (time for the page to put it back, which it must not do before its save is answered)
+    expect(box).to_be_checked()  # (as it was turned, until its save is answered)
+    saves[0].fulfill(status=500, json={"detail": "The settings could not be written."})
 
     expect(page.locator(".toast.error")).to_contain_text("The settings could not be written.")
     expect(box).not_to_be_checked()
