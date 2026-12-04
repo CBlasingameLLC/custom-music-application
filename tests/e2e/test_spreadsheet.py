@@ -88,8 +88,8 @@ def test_the_page_says_how_many_songs_albums_and_artists_there_are_and_what_each
     expect(page.get_by_role("heading", name="What is in it", level=2)).to_be_visible()
     tables = page.get_by_role("list", name="The tables").locator("li")
     expect(tables).to_have_count(3)
-    expect(tables.nth(0)).to_have_text(re.compile(r"^Albums · 5 rows: Artist, Album, Year, Songs, Songs on the album, Songs missing, Without audio, Length, Size \(MB\), Formats, Genres, Plays, Last played, Added, Folder\.$"))
-    expect(tables.nth(1)).to_have_text(re.compile(r"^Songs · 11 rows: Artist, Album artist, Album, Disc, Track, Title, .*, Audio, Folder, File\.$"))
+    expect(tables.nth(0)).to_have_text(re.compile(r"^Albums · 5 rows: Artist, Album, Year, Songs, Songs on the album, Songs missing, Songs on other albums, Without audio, Length, Size \(MB\), Formats, Genres, Plays, Last played, Added, Folder\.$"))
+    expect(tables.nth(1)).to_have_text(re.compile(r"^Songs · 11 rows: Artist, Album artist, Album, Disc, Track, Title, .*, Audio, Also on albums, Folder, File\.$"))
     expect(tables.nth(2)).to_have_text("Artists · 4 rows: Artist, Albums, Songs, Length, Size (MB), Plays, Last played, First added.")
     expect(page.get_by_text("2 files have tags but no audio: the Audio column of the songs says which.")).to_be_visible()
     expect(page.locator(".hint-card")).to_contain_text("The workbook opens in Excel, Numbers, Google Sheets and LibreOffice")
@@ -189,7 +189,7 @@ def test_the_workbook_is_downloaded_and_has_what_the_page_said(page, live, tmp_p
     where = {cell.value: number for number, cell in enumerate(songs[0])}
     assert {row[where["Title"]].value: row[where["Audio"]].value for row in songs[1:]}["Phobia"] == "No audio"
     assert all(row[where["Folder"]].value and row[where["File"]].value for row in songs[1:])
-    assert book.sheet("Albums").freeze == "A2" and book.sheet("Songs").filter == f"A1:T{len(songs)}"
+    assert book.sheet("Albums").freeze == "A2" and book.sheet("Songs").filter == f"A1:U{len(songs)}"
 
 
 def test_a_table_is_downloaded_as_a_csv_file(page, live, tmp_path) -> None:
@@ -220,7 +220,7 @@ def test_without_where_the_links_ask_for_no_folders_and_the_tables_have_none(pag
     with page.expect_download() as download:
         link(page, "Songs (CSV)").click()
     header = next(csv.reader(io.StringIO(saved(download.value, tmp_path).decode("utf-8-sig"), newline="")))
-    assert "Folder" not in header and "File" not in header and header[-1] == "Audio"
+    assert "Folder" not in header and "File" not in header and header[-2:] == ["Audio", "Also on albums"]
 
 
 def test_the_choice_is_there_again_when_it_is_turned_back_on(page, live) -> None:

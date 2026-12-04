@@ -19,7 +19,9 @@ from pathlib import Path
 from typing import Any
 
 from musictoolkit.ingest import cleanup, moves
+from musictoolkit.ingest import names as artistnames
 from musictoolkit.ingest.scanner import QUARANTINE_DIR, compute_content_hash, in_quarantine
+from musictoolkit.ingest.tracklists import song_title
 
 logger = logging.getLogger("musictoolkit")
 
@@ -97,13 +99,14 @@ def find_duplicate_groups(
         if len(members) > 1:
             emit(mbid, "musicbrainz_recording_id", members)
 
-    # Pass 2: normalized artist+title+duration (2s bucket tolerance).
+    # Pass 2: normalized artist+title+duration (2s bucket tolerance). The artist is the one before the guests ("A feat. B" and "A/B" are A's), and a title that starts with the song's own
+    # number ("01 - Intro" at track 1: a file named from its track and its title twice) is the title without it: one copy of an album that was downloaded twice is not another song.
     by_signature: dict[tuple[str, str, int], list[sqlite3.Row]] = defaultdict(list)
     for row in rows:
         if row["id"] in covered_ids:
             continue
         duration_bucket = round((row["duration_seconds"] or 0) / 2) * 2
-        sig = (_normalize(row["artist"]), _normalize(row["title"]), duration_bucket)
+        sig = (_normalize(artistnames.primary(row["artist"])), _normalize(song_title(row["title"] or "", row["track_number"] or 0)), duration_bucket)
         if sig[0] and sig[1]:
             by_signature[sig].append(row)
     for sig, members in by_signature.items():

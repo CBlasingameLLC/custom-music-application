@@ -105,6 +105,17 @@ def test_the_answer_is_found_by_the_album_without_its_edition_and_the_artist_fol
     assert fix.year == 1992 and fix.album == "Dirt (2022 Remaster)"
 
 
+def test_an_edition_with_more_songs_has_a_fix_of_its_own_for_its_years_and_is_asked_about_with_its_album() -> None:
+    songs = [*album("Dirt", [1970] * 3), *album("Dirt (Deluxe Edition)", [1970] * 3)]
+
+    report = analyze(songs, years=asked(BAND, "Dirt", 1992), today=TODAY)
+
+    fixes = {fix.album: fix for fix in report.fixes if fix.kind == "years"}
+    assert {name: (fix.year, fix.songs) for name, fix in fixes.items()} == {"Dirt": (1992, 3), "Dirt (Deluxe Edition)": (1992, 3)}  # (the year of the album: one answer for both)
+    assert len({fix.key for fix in fixes.values()}) == 2  # (two albums, two cards to tick)
+    assert analyze(songs, today=TODAY).ask_years == [(BAND, "Dirt")]  # (one question for the two)
+
+
 def test_when_musicbrainz_had_nothing_the_album_is_told_so_and_not_asked_again_at_once() -> None:
     songs = album("Dirt", [1970] * 4)
 

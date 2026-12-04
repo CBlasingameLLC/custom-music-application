@@ -164,7 +164,7 @@ def test_the_kinds_are_in_the_order_they_are_listed_and_have_a_title_and_a_help_
     }
     assert said["kindTitle"] == ["Albums in pieces", "Compilations", "Albums for songs that have none", "other", "Artists written two ways", "Years that cannot be right"]
     assert said["kindHelp"][0].startswith("The songs of one album are filed under different artists")
-    assert "with an edition in it (“Dirt” and “Dirt (2022 Remaster)”)" in said["kindHelp"][0]
+    assert "with a remaster in it (“Dirt” and “Dirt (2022 Remaster)”)" in said["kindHelp"][0] and "A deluxe edition is an album of its own" in said["kindHelp"][0]
     assert said["kindHelp"][1].startswith("Songs of one folder that share an album name and have no artist in common. “Various Artists” is written")
     assert said["kindHelp"][2].startswith("These songs have no album of their own: it is empty, or it only repeats the name of the song. Your listening history says which album you played them on, and where it says nothing MusicBrainz says which album each was first released on")
     assert said["kindHelp"][2].endswith("These are suggestions, so they start unticked.")

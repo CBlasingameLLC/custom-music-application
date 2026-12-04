@@ -227,8 +227,11 @@ def get_album(key: str, ctx: AppContext = Depends(get_ctx)) -> dict:
         if not listing["items"]:
             raise HTTPException(status_code=404, detail="album not found")
         tracks = listing["items"]
-        standing = tracklistcache.standing(conn, album_artist, album, [tracklists.Have(t["id"], t["title"], t["disc"] or 0, t["track"] or 0) for t in tracks])
+        standing = tracklistcache.standing(conn, album_artist, album, [tracklists.have(t["id"], t["title"], t["disc"] or 0, t["track"] or 0) for t in tracks])
         kept = standing.cached if standing is not None else tracklistcache.read(conn, album_artist, album)
+        lent = {}
+        if standing is not None and standing.trusted:  # (the songs of other albums that are tracks of this one, as the songs of an album are told: every one of them has a place on it)
+            lent = {song["id"]: song for song in tracks_by_ids(conn, [row.also.id for row in standing.outline.rows if row.also is not None])}
     years = [t["year"] for t in tracks if t["year"]]
     body: dict[str, Any] = {
         "key": key,
@@ -242,14 +245,15 @@ def get_album(key: str, ctx: AppContext = Depends(get_ctx)) -> dict:
         "lookup": kept.status if kept is not None else "never",
     }
     if standing is not None and standing.trusted:
-        _lay_out(body, standing, key)
+        _lay_out(body, standing, key, lent)
     elif standing is not None:
         body["tracklist"] = {"used": False, "title": standing.cached.tracklist.title if standing.cached.tracklist else "", "fetched_at": standing.cached.fetched_at}
     return body
 
 
-def _lay_out(body: dict[str, Any], standing: tracklistcache.Standing, key: str) -> None:
-    """An album that has a tracklist: its songs are in the order of the album, and every track that the library does not have is a row of its own (`ghost`) in its place."""
+def _lay_out(body: dict[str, Any], standing: tracklistcache.Standing, key: str, lent: dict[int, dict[str, Any]] | None = None) -> None:
+    """An album that has a tracklist: its songs are in the order of the album, a track that a song of another album is has that song in its place (`borrowed`: it is on both albums), and every
+    track that the library has no song for is a row of its own (`ghost`)."""
     by_id = {t["id"]: t for t in body["tracks"]}
     layout = standing.outline
     rows: list[dict[str, Any]] = []
@@ -257,6 +261,10 @@ def _lay_out(body: dict[str, Any], standing: tracklistcache.Standing, key: str) 
         if row.song is not None:
             song = by_id[row.song]
             song["disc"], song["track"] = row.track.disc, row.track.position  # (the number the album has it at, which the tags may not say)
+            rows.append(song)
+        elif row.also is not None and row.also.id in (lent or {}):
+            song = dict(lent[row.also.id])  # type: ignore[index]  (a copy: the song's own place on its own album is not changed)
+            song["disc"], song["track"], song["borrowed"] = row.track.disc, row.track.position, True
             rows.append(song)
         else:
             rows.append({
@@ -267,10 +275,11 @@ def _lay_out(body: dict[str, Any], standing: tracklistcache.Standing, key: str) 
     tracklist = standing.cached.tracklist
     body["tracks"] = [row for row in rows if not row.get("ghost")]
     body["rows"] = rows
+    body["duration"] = sum(t["duration"] for t in body["tracks"])
     body["tracklist"] = {
         "used": True, "title": tracklist.title if tracklist else "", "year": tracklist.year if tracklist else None, "release": tracklist.release if tracklist else "",
         "fetched_at": standing.cached.fetched_at, "have": standing.have, "total": standing.total, "missing": standing.missing, "extra": len(layout.extra),
-        "discs": len({row.track.disc for row in layout.rows}),
+        "elsewhere": sum(1 for row in body["tracks"] if row.get("borrowed")), "discs": len({row.track.disc for row in layout.rows}),
     }
 
 

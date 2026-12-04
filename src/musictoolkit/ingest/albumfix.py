@@ -12,10 +12,12 @@ not guess at anything the files do not say:
   with a mark after it, "METALLICA", "Beyonce" and "Beyoncé") is two artists to the library, with two profiles. The spelling most songs use (and not one with a symbol at its end) is
   written to the songs that have another. Guests are not this: "A feat. B" and "A/B" are filed under A when the file is read (see names.py), and need no writing.
 
-- Songs are one album when their Album names are the same (case, accents, spaces and punctuation aside, a disc in the name taken out, and an edition taken out: a bracketed or
-  "- " part of the name that says remaster, deluxe, expanded, anniversary, edition, reissue, bonus, version, mono, stereo, explicit, clean, collector, special, platinum, legacy,
-  digital or standard). "Dirt" and "Dirt (2022 Remaster)" are one album, which is written with the name most of its songs use (of equals the one without the edition); "Dirt (Live)"
-  and "Dirt II" are other albums. Two editions that number their songs differently are two albums of one name, and are left alone (see below).
+- Songs are one album when their Album names are the same (case, accents, spaces and punctuation aside, a disc in the name taken out, and a re-release taken out: a bracketed or
+  "- " part of the name that says remaster, reissue, version, mono, stereo, explicit, clean, digital or standard). "Dirt" and "Dirt (2022 Remaster)" are one album, which is written
+  with the name most of its songs use (of equals the one without the edition); "Dirt (Live)" and "Dirt II" are other albums. **An edition with more songs than the plain one is an album
+  of its own**: "Graduation (Deluxe Edition)" (deluxe, expanded, anniversary, bonus, collector's, special, platinum, legacy) is not joined to "Graduation", and the songs that the two share
+  are on both (the album page lists a song that is filed under the other: see tracklistcache). Two re-releases that number their songs differently are two albums of one name, and are
+  left alone (see below).
 - **The Album artist** is one of the names that the songs already carry: the one that most songs have (alone, or among guests, or before a "feat."), and at least 70 percent of them
   have it. A song whose credits do not name that artist at all is left alone (it may be another album of the same name).
 - **A compilation**: when no artist is on enough of the songs, the songs of one folder that have the same Album, at least three of them and most of them with a track number (a
@@ -44,7 +46,7 @@ from typing import Any
 from musictoolkit.ingest import names as artistnames
 from musictoolkit.ingest import realalbum, tagwrite, years as yearsmod
 from musictoolkit.ingest.albumnames import Name, tidy
-from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, artist_key, fold
+from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, artist_key, edition_key, fold
 
 VARIOUS = "Various Artists"
 SHARE = 70  # percent of an album's songs that have to carry the artist for it to be the album's
@@ -333,6 +335,17 @@ def _row(entry: _Entry, changes: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _album_year(group: list[_Entry], last: int) -> int | None:
+    """The one year that the songs MusicBrainz names for an album are given, so that the songs of an album do not say different years: the year that the other songs of the album say (when most of
+    them agree on one), or without any, the first of the years MusicBrainz says of the songs it names (an album came out when its first song did). None: each song is given its own."""
+    others = [entry.song.year for entry in group if entry.named is None and yearsmod.plausible(entry.song.year, last)]
+    if others:
+        year, count = Counter(others).most_common(1)[0]
+        return year if count * 100 >= yearsmod.AGREE * len(others) else None
+    named = [entry.named.year for entry in group if entry.named is not None and entry.named.source == "musicbrainz" and yearsmod.plausible(entry.named.year, last)]
+    return min(named) if named else None
+
+
 def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, clash: bool = False) -> Fix | None:
     """The fix for the songs of one album (or the part of it that one folder holds), or None when nothing is to be written. What is left alone is told in the report.
     `artist` is the one that is on enough of the songs, if there is one; `clash` says that the songs clash in numbers with those of another folder that has the same album."""
@@ -355,6 +368,7 @@ def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, c
             why = f"fewer than {MIN_COMPILATION} songs of this folder have this name and no artist is on enough of them, so they may be more than one album"
         report.left.append(Left(name, len(voters), why))
 
+    shared_year = _album_year(group, report.last)
     edits: list[tuple[_Entry, dict[str, Any]]] = []
     for entry in group:
         song = entry.song
@@ -376,7 +390,7 @@ def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, c
             if entry.named.disc > 1 and entry.named.disc != song.disc:
                 changes["disc_number"] = entry.named.disc
             if entry.named.year and (not song.year or yearsmod.suspect(song.year, report.last)):
-                changes["year"] = entry.named.year
+                changes["year"] = shared_year or entry.named.year
         if not changes:
             continue
         if not song.writable:
@@ -397,7 +411,7 @@ def _part(group: list[_Entry], scope: str, artist: str | None, report: Report, c
     ordered = sorted(edits, key=lambda item: (item[0].song.track <= 0, item[0].disc or 1, item[0].song.track, item[0].song.title.casefold(), item[0].song.id))  # (the numbered by disc and track, then the rest by title)
     credits = Counter(entry.song.credit for entry, changes in edits if "album_artist" in changes)
     return Fix(
-        key=f"{album_key(name)}|{fold(artist or '')}|{scope}", album=name, artist=(artist or "") if joined else "", kind=kind, songs=len(group), changed=len(edits),
+        key=f"{edition_key(name)}|{fold(artist or '')}|{scope}", album=name, artist=(artist or "") if joined else "", kind=kind, songs=len(group), changed=len(edits),
         artist_set=artist_set, album_set=album_set, disc_set=disc_set, named=named, sources=credits.most_common(SHOWN_SOURCES), copies=_copies(members) if kind != "names" else 0,
         folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry in group))[:SHOWN_FOLDERS],
         rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_SONGS]], edits=[(entry.song.id, changes) for entry, changes in edits],
@@ -483,6 +497,7 @@ def _year_fixes(songs: list[Song], applied: Mapping[int, Mapping[str, Any]], ask
     for song in songs:
         albums[_filed(song, applied.get(song.id, {}))].append(song)
     now = {song.id: applied.get(song.id, {}).get("year", song.year) for song in songs}  # (a year that an album named by MusicBrainz writes is the year the song will have)
+    asking: set[tuple[str, str]] = set()
     for (credit, album), members in albums.items():
         if credit == UNKNOWN_ARTIST or album == UNKNOWN_ALBUM:  # (the songs that are filed under no artist, or on no album, are not one album: nothing can be said of their year)
             continue
@@ -492,7 +507,8 @@ def _year_fixes(songs: list[Song], applied: Mapping[int, Mapping[str, Any]], ask
         if decision.year is None:
             if decision.why:
                 report.left.append(Left(album, sum(1 for song in members if yearsmod.suspect(now[song.id], last)), f"{decision.why} (the album is by {credit})"))
-            if decision.ask:
+            if decision.ask and keys not in asking:  # (an album and its deluxe edition are one question: the year of the album)
+                asking.add(keys)
                 report.ask_years.append((credit, album))
             continue
         edits: list[tuple[_Entry, dict[str, Any]]] = []
@@ -506,7 +522,7 @@ def _year_fixes(songs: list[Song], applied: Mapping[int, Mapping[str, Any]], ask
         ordered = sorted(edits, key=lambda item: (item[0].song.track <= 0, item[0].song.track, item[0].song.title.casefold(), item[0].song.id))
         had = Counter(str(now[entry.song.id]) for entry, _ in edits)
         report.fixes.append(Fix(
-            key=f"year|{fold(credit)}|{album_key(album)}", album=album, artist=credit, kind="years", songs=len(members), changed=len(edits), artist_set=0, album_set=0, disc_set=0, named=0,
+            key=f"year|{fold(credit)}|{edition_key(album)}", album=album, artist=credit, kind="years", songs=len(members), changed=len(edits), artist_set=0, album_set=0, disc_set=0, named=0,
             sources=had.most_common(SHOWN_SOURCES), folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry, _ in edits))[:SHOWN_FOLDERS],
             rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_SONGS]], edits=[(entry.song.id, changes) for entry, changes in edits],
             year=decision.year, year_set=len(edits), source=decision.source,
@@ -533,7 +549,7 @@ def analyze(
     for song in songs:
         entry = _entry(song, names.get(song.id))
         if fold(entry.album):
-            clusters[album_key(entry.album)].append(entry)  # (an edition in the name is not part of it: "Dirt" and "Dirt (2022 Remaster)" are one album)
+            clusters[edition_key(entry.album)].append(entry)  # (a re-release in the name is not part of it: "Dirt" and "Dirt (2022 Remaster)" are one album; "Dirt (Deluxe Edition)" is another)
 
     applied: dict[int, dict[str, Any]] = {song_id: dict(changes) for song_id, changes in spelled.items()}
     for entries in clusters.values():

@@ -25,11 +25,11 @@ def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     db.close()
 
 
-def add(conn: sqlite3.Connection, title: str | None, *, artist: str | None = "Pink Floyd", album: str | None = "The Wall", album_artist: str | None = None, track: int | None = None, disc: int | None = None, missing: int = 0, path: str | None = None) -> int:
-    where = path or f"/music/{artist}/{album}/{title or 'untitled'}-{track}-{disc}-{missing}.mp3"
+def add(conn: sqlite3.Connection, title: str | None, *, artist: str | None = "Pink Floyd", album: str | None = "The Wall", album_artist: str | None = None, track: int | None = None, disc: int | None = None, missing: int = 0, path: str | None = None, duration: float | None = None, no_audio: int = 0) -> int:
+    where = path or f"/music/{artist}/{album}/{title or 'untitled'}-{track}-{disc}-{missing}-{duration}.mp3"
     cursor = conn.execute(
-        "INSERT INTO tracks (file_path, title, artist, album_artist, album, track_number, disc_number, is_missing) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (where, title, artist, album_artist, album, track, disc, missing),
+        "INSERT INTO tracks (file_path, title, artist, album_artist, album, track_number, disc_number, is_missing, duration_seconds, no_audio) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (where, title, artist, album_artist, album, track, disc, missing, duration, no_audio),
     )
     return int(cursor.lastrowid)  # type: ignore[arg-type]
 
@@ -150,11 +150,23 @@ def test_an_album_spelt_a_little_differently_is_the_same_row(conn: sqlite3.Conne
     C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
 
     assert C.read(conn, "the pink floyd", "THE WALL!") is not None
-    assert C.read(conn, "Pink Floyd", "The Wall (Deluxe Edition)") is not None
+    assert C.read(conn, "Pink Floyd", "The Wall (2011 Remaster)") is not None  # (a remaster has the songs of the album)
+    assert C.read(conn, "Pink Floyd", "The Wall - Remastered") is not None
     assert C.read(conn, "Pink Floyd", "Animals") is None
     assert C.read(conn, "Genesis", "The Wall") is None
     C.save(conn, "pink floyd", "the wall", None, 1)
     assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 1
+
+
+def test_an_edition_with_more_songs_has_a_tracklist_of_its_own(conn: sqlite3.Connection) -> None:
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
+    C.save(conn, "Pink Floyd", "The Wall (Deluxe Edition)", found(*WALL, "Hey You", "Comfortably Numb"), 8)
+
+    plain, deluxe = C.read(conn, "Pink Floyd", "The Wall"), C.read(conn, "Pink Floyd", "The Wall [Deluxe]")
+
+    assert plain is not None and len(plain.tracklist.tracks) == len(WALL)  # type: ignore[union-attr]
+    assert deluxe is not None and len(deluxe.tracklist.tracks) == len(WALL) + 2  # type: ignore[union-attr]
+    assert conn.execute("SELECT COUNT(*) FROM tracklists").fetchone()[0] == 2
 
 
 def test_an_album_can_be_forgotten_with_its_tracks(conn: sqlite3.Connection) -> None:
@@ -265,6 +277,223 @@ def test_the_songs_can_be_given_instead_of_asked_for(conn: sqlite3.Connection) -
     standing = C.standing(conn, "Pink Floyd", "The Wall", [Have(1, "Mother")])
 
     assert standing is not None and (standing.have, standing.missing) == (1, 4)
+
+
+# ============================================================================================================================== a song that is on more than one album
+
+
+def second(n: int) -> float:
+    """The length that the nth track of `tracklist` has (a track is as many seconds long as its number)."""
+    return float(n)
+
+
+def test_a_song_of_another_album_by_the_artist_is_a_track_of_this_one_as_well(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:3], start=1):
+        add(conn, title, duration=second(n))
+    add(conn, WALL[3], album="The Best Of", duration=second(4) + 0.4)
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall")
+
+    assert standing is not None and (standing.have, standing.own, standing.elsewhere, standing.total, standing.missing) == (4, 3, 1, 5, 1)
+    row = standing.outline.rows[3]
+    assert row.song is None and row.also is not None and (row.also.title, row.also.album) == (WALL[3], "The Best Of")
+    assert standing.trusted is True
+
+
+def test_songs_that_cannot_be_the_track_are_not_taken_for_it(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:3], start=1):
+        add(conn, title, duration=second(n))
+    add(conn, WALL[3], album="Other Band's", artist="Another Band", duration=second(4))  # (another artist's song of the same name)
+    add(conn, WALL[3], album="Compilation", duration=second(4), no_audio=1)  # (a file with no audio in it)
+    add(conn, WALL[3], album="Gone", duration=second(4), missing=1)  # (a file that is gone)
+    add(conn, WALL[3], album="Live", duration=second(4) + 30)  # (another recording)
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall")
+
+    assert standing is not None and (standing.have, standing.elsewhere, standing.missing) == (3, 0, 2)
+
+
+def test_the_instrumentals_of_an_album_are_not_its_songs_and_lend_it_nothing(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:3], start=1):
+        add(conn, title, duration=second(n))
+    add(conn, WALL[3], album="The Wall Instrumentals", duration=second(4))  # (the same name and length: another recording)
+    add(conn, WALL[4], album="The Wall - Piano Mix", duration=second(5))
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall")
+
+    assert standing is not None and (standing.elsewhere, standing.missing) == (0, 2)
+
+
+def test_an_album_of_other_recordings_takes_no_song_of_another_album(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:3], start=1):
+        add(conn, title, album="The Wall (Live)", duration=second(n))
+    add(conn, WALL[3], album="The Best Of", duration=second(4))
+    C.save(conn, "Pink Floyd", "The Wall (Live)", found(*WALL), 3)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall (Live)")
+
+    assert standing is not None and (standing.elsewhere, standing.missing) == (0, 2)
+    assert C.standing(conn, "Pink Floyd", "The Wall (Live)", others=[T.Other(99, WALL[3], "The Best Of", second(4))]).elsewhere == 0  # (nor are songs given to it)
+
+
+def test_a_copy_inside_the_album_is_not_a_song_of_another_album(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:3], start=1):
+        add(conn, title, duration=second(n))
+    add(conn, WALL[3], duration=second(4))  # (the song is on the album: it is a track of it, not one that is borrowed)
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall")
+
+    assert standing is not None and (standing.own, standing.elsewhere) == (4, 0)
+
+
+def test_a_song_is_found_by_the_artist_it_is_filed_under_and_by_its_artist(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:2], start=1):
+        add(conn, title, duration=second(n))
+    add(conn, WALL[2], artist="Pink Floyd", album_artist="Various Artists", album="Now That's Music", duration=second(3))  # (on a compilation, by the artist)
+    add(conn, WALL[3], artist="Pink Floyd feat. Guest", album_artist="Pink Floyd", album="Live", duration=second(4))  # (filed under the artist, with a guest)
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 2)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall")
+
+    assert standing is not None and (standing.own, standing.elsewhere) == (2, 2)
+    assert sorted(row.also.album for row in standing.outline.rows if row.also) == ["Live", "Now That's Music"]
+
+
+def test_an_album_by_many_artists_takes_no_song_of_another_album(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:2], start=1):
+        add(conn, title, artist="Various Artists", album="Hits", duration=second(n))
+    add(conn, WALL[2], artist="Various Artists", album="More Hits", duration=second(3))
+    C.save(conn, "Various Artists", "Hits", found(*WALL), 2)
+
+    standing = C.standing(conn, "Various Artists", "Hits")
+
+    assert standing is not None and standing.elsewhere == 0
+
+
+def test_the_songs_of_other_albums_are_not_looked_for_when_none_is_missing(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL, start=1):
+        add(conn, title, duration=second(n))
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 5)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall", others=[T.Other(99, "boom", "x")])
+
+    assert standing is not None and (standing.have, standing.elsewhere, standing.missing) == (5, 0, 0)
+
+
+def test_the_songs_to_borrow_can_be_given_instead_of_asked_for(conn: sqlite3.Connection) -> None:
+    add(conn, WALL[0], duration=second(1))
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 1)
+    elsewhere = T.Other(77, WALL[1], "Somewhere", second(2))
+
+    given = C.standing(conn, "Pink Floyd", "The Wall", others=[elsewhere])
+    none = C.standing(conn, "Pink Floyd", "The Wall", others=[])
+    off = C.standing(conn, "Pink Floyd", "The Wall", borrow=False)
+
+    assert given is not None and given.elsewhere == 1 and given.outline.rows[1].also == elsewhere
+    assert none is not None and none.elsewhere == 0
+    assert off is not None and off.elsewhere == 0 and off.have == 1
+
+
+def test_the_index_of_all_songs_finds_what_asking_for_one_album_finds(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL, start=1):
+        add(conn, title, album="The Wall" if n < 3 else "The Best Of", duration=second(n))
+    add(conn, "Other", artist="Other Band", album="Own", duration=1.0)
+    add(conn, "Compiled", artist="Pink Floyd", album_artist="Various Artists", album="Hits", duration=1.0)
+    add(conn, "No Audio", album="Broken", no_audio=1)
+    index = C.others_index(conn)
+
+    for artist, album in (("Pink Floyd", "The Wall"), ("Pink Floyd", "The Best Of"), ("Other Band", "Own"), ("Various Artists", "Hits"), ("Nobody", "Nothing")):
+        assert sorted(one.id for one in index.of(artist, album)) == sorted(one.id for one in C.others_of(conn, artist, album)), (artist, album)
+    assert {one.title for one in index.of("Pink Floyd", "The Wall")} == {*WALL[2:], "Compiled"}
+
+
+def test_the_albums_that_are_in_part_do_not_miss_what_the_library_has_on_another_album(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL, start=1):
+        add(conn, title, album="Whole", duration=second(n))
+    for n, title in enumerate(WALL[:2], start=1):
+        add(conn, title, album="Part", duration=second(n))
+    C.save(conn, "Pink Floyd", "Whole", found(*WALL), 5)
+    C.save(conn, "Pink Floyd", "Part", found(*WALL), 2)
+
+    assert C.incomplete(conn) == []  # (the three songs that Part lacks are on Whole)
+    assert C.progress(conn, [("Pink Floyd", "Part"), ("Pink Floyd", "Whole")]) == {("Pink Floyd", "Part"): (5, 5), ("Pink Floyd", "Whole"): (5, 5)}
+
+
+def test_an_album_still_misses_the_songs_that_are_on_no_album_of_the_library(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:2], start=1):
+        add(conn, title, duration=second(n))
+    add(conn, WALL[2], album="Elsewhere", duration=second(3))
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 2)
+
+    [part] = [one for one in C.incomplete(conn) if one.album == "The Wall"]
+
+    assert (part.have, part.total, part.missing) == (3, 5, 2)
+
+
+def test_the_copies_of_a_song_that_carry_its_number_in_their_titles_are_held_by_the_tracklist_as_copies(conn: sqlite3.Connection) -> None:
+    for title, track in (("Intro", 1), ("Mother", 5), ("03 - Intro", 3), ("09 - Mother", 9), ("10 - Mother", 10)):  # (an album that was downloaded twice, the second time with the numbers in the titles)
+        add(conn, title, track=track, duration=second(track))
+    C.save(conn, "Pink Floyd", "The Wall", found("Intro", "A", "B", "C", "Mother"), 5)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall")
+
+    assert standing is not None and standing.own == 2 and standing.trusted is True and standing.outline.ordered is True  # (three of the five songs are copies, and a copy is held)
+
+
+def test_a_song_of_another_album_that_carries_its_number_in_its_title_is_a_track_of_this_one(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:3], start=1):
+        add(conn, title, duration=second(n))
+    lent = add(conn, f"04 - {WALL[3]}", album="The Best Of", track=4, duration=second(4))
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
+
+    standing = C.standing(conn, "Pink Floyd", "The Wall")
+
+    assert standing is not None and standing.elsewhere == 1 and standing.outline.rows[3].also is not None and standing.outline.rows[3].also.id == lent
+
+
+def test_arranging_the_albums_never_looks_at_the_songs_of_other_albums(conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    for n, title in enumerate(WALL[:2], start=1):
+        add(conn, title, duration=second(n))
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 2)
+    asked: list[tuple] = []
+    monkeypatch.setattr(C, "others_of", lambda *args: asked.append(args) or [])
+    monkeypatch.setattr(C, "others_index", lambda *args: asked.append(args) or C.OtherIndex())
+
+    C.rearrange(conn)
+
+    assert asked == []  # (the order of an album is made of its own songs: the library is not read once for every album)
+
+
+def test_the_order_of_an_album_is_made_of_its_own_songs_and_never_moves_a_song_of_another_album(conn: sqlite3.Connection) -> None:
+    ids = [add(conn, title, album="The Wall", duration=second(n)) for n, title in enumerate(WALL[:2], start=1)]
+    lent = add(conn, WALL[2], album="The Best Of", duration=second(3))
+    conn.execute("INSERT INTO track_order (track_id, disc, position) VALUES (?, 2, 9)", (lent,))  # (its place on its own album)
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 2)
+
+    C.rearrange(conn)
+
+    assert order(conn)[lent] == (2, 9) and {i: order(conn)[i] for i in ids} == {ids[0]: (1, 1), ids[1]: (1, 2)}
+
+
+def test_an_edition_with_more_songs_has_the_songs_of_the_plain_album_too_and_the_plain_album_has_none_of_the_extras(conn: sqlite3.Connection) -> None:
+    for n, title in enumerate(WALL[:3], start=1):
+        add(conn, title, album="The Wall", duration=second(n))
+    deluxe = [*WALL, "Hey You", "Comfortably Numb"]
+    for n, title in ((6, "Hey You"), (7, "Comfortably Numb")):
+        add(conn, title, album="The Wall (Deluxe Edition)", duration=second(n))
+    C.save(conn, "Pink Floyd", "The Wall", found(*WALL), 3)
+    C.save(conn, "Pink Floyd", "The Wall (Deluxe Edition)", found(*deluxe), 2)
+
+    plain = C.standing(conn, "Pink Floyd", "The Wall")
+    big = C.standing(conn, "Pink Floyd", "The Wall (Deluxe Edition)")
+
+    assert plain is not None and (plain.own, plain.elsewhere, plain.total) == (3, 0, 5)  # (the extras are not on the plain album)
+    assert big is not None and (big.own, big.elsewhere, big.total, big.missing) == (2, 3, 7, 2)  # (what the plain album has is on the deluxe one as well)
+    assert [row.also.album for row in big.outline.rows if row.also] == ["The Wall"] * 3
 
 
 # ============================================================================================================================== the order of the songs
@@ -435,7 +664,7 @@ def test_only_an_album_that_has_a_tracklist_is_looked_at_when_the_order_is_made_
     C.save(conn, "Pink Floyd", "Nothing Found", None, 2)
     looked: list[str] = []
     real = C.standing
-    monkeypatch.setattr(C, "standing", lambda conn, artist, album, songs=None: (looked.append(album), real(conn, artist, album, songs))[1])
+    monkeypatch.setattr(C, "standing", lambda conn, artist, album, songs=None, **kwargs: (looked.append(album), real(conn, artist, album, songs, **kwargs))[1])
 
     C.rearrange(conn)
 

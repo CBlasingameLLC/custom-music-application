@@ -255,7 +255,7 @@ export function AlbumView({ albumKey }) {
           <${Button} icon="shuffle" onClick=${() => play(null, true)}>Shuffle<//>
           <${Button} icon="queue" onClick=${() => { addToQueue(album.tracks); toast(`Added "${album.album}" to the queue`); }}>Add to queue<//>
           <${Button} icon="cd" onClick=${() => addToBurnList(album.tracks)}>Add to burn list<//>
-          <${Button} icon="edit" onClick=${() => openTagEditor(album.tracks.map((t) => t.id))}>Edit tags<//>
+          <${Button} icon="edit" onClick=${() => openTagEditor(album.tracks.filter((t) => !t.borrowed).map((t) => t.id))}>Edit tags<//>
         </div>
       </div>
     </div>

@@ -74,11 +74,55 @@ def test_names_that_only_look_alike_are_kept_apart() -> None:
     assert planner.artist_key("Tyler, The Creator") == "tylerthecreator"
 
 
+def test_an_edition_with_more_songs_is_an_album_of_its_own_and_a_remaster_is_not() -> None:
+    assert planner.edition_key("Graduation (Deluxe Edition)") == planner.edition_key("Graduation [Deluxe]") == planner.edition_key("Graduation - Deluxe Version") == "graduationdeluxe"
+    assert planner.edition_key("Graduation") == "graduation" != planner.edition_key("Graduation (Deluxe Edition)")
+    assert planner.edition_key("Dirt (2022 Remaster)") == planner.edition_key("Dirt - Remastered 2011") == planner.edition_key("Dirt [Mono]") == "dirt"
+    assert planner.edition_key("Hybrid Theory (20th Anniversary Edition)") == "hybridtheory20thanniversary" != planner.edition_key("Hybrid Theory (Deluxe Edition)")
+    assert planner.edition_key("Rumours [Super Deluxe]") != planner.edition_key("Rumours [Deluxe]")  # (two editions with their own songs)
+    assert planner.edition_key("(Deluxe Edition)") == "deluxe" and planner.edition_key("") == ""
+    assert planner.album_key("Graduation (Deluxe Edition)") == planner.album_key("Graduation")  # (the key for what is owned and what the year of the album is: the songs are the album's)
+
+
+def test_what_says_that_an_album_has_more_songs() -> None:
+    for name in ("Graduation (Deluxe Edition)", "Donda [Deluxe]", "Wonder What's Next (Expanded Edition)", "Thriller - Special Edition", "Hybrid Theory (20th Anniversary Edition)", "X (Bonus Tracks)",
+                 "X (Collector's Edition)", "X (Platinum Edition)", "X (Legacy Edition)"):
+        assert planner.is_expansion(name), name
+    for name in ("Dirt (2022 Remaster)", "Abbey Road", "Album (Explicit)", "Album (Standard Edition)", "Special", "Legacy", "Platinum Collection", "Bonus Beat", "Deluxe", "", None):
+        assert not planner.is_expansion(name), name  # (a word of the title is not an edition)
+
+
+def test_what_says_that_an_album_holds_other_recordings_of_songs() -> None:
+    for name in ("Madvillainy Instrumentals", "Madvillainy 2: The Madlib Remix", "Black Gives Way To Blue - Piano Mix", "Dirt (Live)", "Dirt [Live at the Fillmore]", "Live at Leeds", "Live in Hyde Park",
+                 "Live From Mars", "Live on Ten", "Live with Friends", "Songs (Acoustic)", "Acoustic Sessions", "MTV Unplugged", "Dirt - Demos", "Dirt (Karaoke Version)", "Dirt (The Remixes)", "Dirt - A Cappella",
+                 "Dirt (Stripped)", "Dirt (Reimagined)", "Dirt (Remixed)", "Dirt (Acapella)", "Dirt [A Capella]", "Dirt (Outtakes)", "Dirt (Rarities)", "Dirt [Rehearsals]", "Dirt (Peel Sessions)", "Dirt (Extended Mixes)"):
+        assert planner.is_alternate(name), name
+    for name in ("Live Through This", "Alive", "Demon Days", "Mixtape", "The Wall", "Dirt (2022 Remaster)", "Dirt (Deluxe Edition)", "Sessions", "Mix", "Olive Tree", "Live", "Rarities", "", None):
+        assert not planner.is_alternate(name), name  # (a word of the title is not an edition; only the part that says which edition it is counts for the ones that could be a title)
+
+
+def test_the_year_that_comes_before_a_remaster_is_part_of_it() -> None:
+    assert planner.title_key("Hand of Doom - 2012 - Remaster") == planner.title_key("Hand of Doom") == "handofdoom"
+    assert planner.song_name("Planet Caravan - 2012 - Remaster") == "Planet Caravan"
+    assert planner.song_name("Come Together - 1969 - Remastered 2009") == "Come Together"
+    assert planner.album_key("Dirt - 2022 - Remaster") == planner.album_key("Dirt") == "dirt"
+    assert planner.song_name("Lord of This World - 2014 Remaster") == "Lord of This World"  # (one dash, as it always was)
+    assert planner.song_name("Jack the Stripper / Fairies Wear Boots - 2012 - Remaster") == "Jack the Stripper / Fairies Wear Boots"
+
+
+def test_a_year_in_a_name_stays_when_no_remaster_follows_it() -> None:
+    assert planner.song_name("Numb - 2003") == "Numb - 2003"
+    assert planner.song_name("Song - 1999 - Live") == "Song - 1999 - Live"
+    assert planner.song_name("Song - 20012 - Remaster") == "Song - 20012"  # (not a year: only the part that says remaster goes)
+    assert planner.song_name("Song - 2012 - Mono Version") == "Song"
+
+
 def test_a_name_made_only_of_symbols_is_still_a_name_and_the_letters_of_other_scripts_are_kept() -> None:
     assert [planner.album_key(name) for name in ("+", "=", "÷")] == ["+", "=", "÷"]  # (Ed Sheeran's albums: nothing is left of them once punctuation is taken out)
     assert planner.artist_key("!!!") == "!!!"
     assert planner.fold("宇多田ヒカル") == "宇多田ヒカル" and planner.fold("हिन्दी, गाना!") == "हिन्दीगाना"
     assert planner.title_key("(Remastered)") == "remastered"  # (a title that is only a bracket is not made empty by it)
+    assert planner.edition_key("(Remastered)") == planner.album_key("(Remastered)") == "remastered"  # (an album whose name is only an edition is not made empty by it either)
 
 
 # ------------------------------------------------------------------------------------------- what counts

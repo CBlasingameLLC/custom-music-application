@@ -1,4 +1,5 @@
-"""An edition in the name of an album is not part of it: "Dirt" and "Dirt (2022 Remaster)" are one album (the "join" kind of Fix albums writes the name most songs use to the rest)."""
+"""A re-release in the name of an album is not part of it: "Dirt" and "Dirt (2022 Remaster)" are one album (the "join" kind of Fix albums writes the name most songs use to the rest). An edition
+with more songs is an album of its own: "Dirt (Deluxe Edition)" is not joined to "Dirt", and the songs that they share are on both (the album page says so)."""
 
 from __future__ import annotations
 
@@ -34,18 +35,58 @@ def test_the_same_album_with_and_without_an_edition_in_its_name_is_one_album() -
 @pytest.mark.parametrize(
     "edition",
     [
-        " (Remastered)", " (Remaster)", " (2022 Remaster)", " (Remastered 2011)", " [Remastered]", " - Remastered", " - 2022 Remaster", " (Digital Remaster)", " (Deluxe)", " (Deluxe Edition)",
-        " [Deluxe Version]", " (Expanded Edition)", " (Anniversary Edition)", " (30th Anniversary Edition)", " (Bonus Track Version)", " (Special Edition)", " (Mono)", " (Stereo)",
-        " (Explicit)", " (Clean)", " (Legacy Edition)", " (Collector's Edition)", " – Remastered", " (REMASTERED)",
+        " (Remastered)", " (Remaster)", " (2022 Remaster)", " (Remastered 2011)", " [Remastered]", " - Remastered", " - 2022 Remaster", " (Digital Remaster)", " (Mono)", " (Stereo)",
+        " (Explicit)", " (Clean)", " – Remastered", " (REMASTERED)", " (Standard Edition)", " (Reissue)", " - 2022 - Remaster", " [Mono Version]",
     ],
 )
-def test_every_way_of_naming_an_edition_is_the_same_album(edition: str) -> None:
+def test_every_way_of_naming_a_re_release_is_the_same_album(edition: str) -> None:
     songs = [*album("Dirt", 3), *album(f"Dirt{edition}", 1, first=4)]
 
     report = analyze(songs)
 
     assert [(fix.kind, fix.album) for fix in report.fixes] == [("join", "Dirt")]
     assert edits_of(report) == {songs[3].id: {"album": "Dirt"}}
+
+
+@pytest.mark.parametrize(
+    "edition",
+    [
+        " (Deluxe)", " (Deluxe Edition)", " [Deluxe Version]", " (Expanded Edition)", " (Anniversary Edition)", " (30th Anniversary Edition)", " (Bonus Track Version)", " (Special Edition)",
+        " (Legacy Edition)", " (Collector's Edition)", " - Deluxe", " (Platinum Edition)", " (Deluxe Remastered Edition)",
+    ],
+)
+def test_an_edition_with_more_songs_is_an_album_of_its_own_and_is_not_joined_to_the_plain_one(edition: str) -> None:
+    songs = [*album("Dirt", 3), *album(f"Dirt{edition}", 3)]
+
+    report = analyze(songs)
+
+    assert report.fixes == [] and report.left == []
+    assert (report.albums_before, report.albums_after) == (2, 2)
+
+
+def test_the_songs_of_a_deluxe_edition_that_are_spelt_two_ways_are_one_album_and_the_plain_one_is_left_as_it_is() -> None:
+    songs = [*album("Dirt", 3), *album("Dirt (Deluxe Edition)", 2, first=1), *album("Dirt [Deluxe]", 1, first=3)]
+
+    report = analyze(songs)
+
+    (fix,) = report.fixes
+    assert (fix.kind, fix.album, fix.songs, fix.changed) == ("join", "Dirt (Deluxe Edition)", 3, 1)  # (the spelling that most of its songs use)
+    assert edits_of(report) == {songs[-1].id: {"album": "Dirt (Deluxe Edition)"}}
+
+
+def test_a_deluxe_edition_that_says_it_is_remastered_too_is_the_same_deluxe_edition() -> None:
+    songs = [*album("Dirt (Deluxe Edition)", 3), *album("Dirt (Deluxe Remastered Edition)", 1, first=4)]
+
+    report = analyze(songs)
+
+    (fix,) = report.fixes
+    assert (fix.kind, fix.album) == ("join", "Dirt (Deluxe Edition)") and edits_of(report) == {songs[3].id: {"album": "Dirt (Deluxe Edition)"}}
+
+
+def test_a_deluxe_edition_and_a_super_deluxe_edition_are_two_albums() -> None:
+    songs = [*album("Dirt (Deluxe Edition)", 3), *album("Dirt (Super Deluxe Edition)", 3)]
+
+    assert analyze(songs).fixes == []
 
 
 @pytest.mark.parametrize(
@@ -93,6 +134,13 @@ def test_of_as_many_songs_each_the_name_without_an_edition_is_the_one_written() 
     assert len(edits_of(report)) == 4
 
 
+def test_the_fix_of_a_deluxe_edition_has_a_key_of_its_own() -> None:
+    plain = only(analyze([*album("Dirt", 3), *album("Dirt (Remastered)", 1, first=4)]), "join")[0].key
+    deluxe = only(analyze([*album("Dirt (Deluxe)", 3), *album("Dirt [Deluxe Edition]", 1, first=4)]), "join")[0].key
+
+    assert plain != deluxe and plain.startswith("dirt|") and deluxe.startswith("dirtdeluxe|")
+
+
 def test_the_key_of_the_fix_is_the_album_and_not_the_spelling_that_wins() -> None:
     more_plain = [*album("Dirt", 3), *album("Dirt (Remastered)", 1, first=4)]
     more_marked = [*album("Dirt (Remastered)", 3), *album("Dirt", 1, first=4)]
@@ -103,14 +151,23 @@ def test_the_key_of_the_fix_is_the_album_and_not_the_spelling_that_wins() -> Non
 # ============================================================================================================================== what is left alone
 
 
-def test_two_editions_that_number_their_songs_differently_are_left_alone_and_told() -> None:
+def test_two_re_releases_that_number_their_songs_differently_are_left_alone_and_told() -> None:
+    standard = [song(BAND, "Dirt", track=number, title=f"Standard {number}") for number in range(1, 4)]
+    remastered = [song(BAND, "Dirt (2011 Remaster)", track=number, title=f"Other {number}") for number in range(1, 4)]
+
+    report = analyze([*standard, *remastered])
+
+    assert report.fixes == []
+    assert [(left.album, left.songs) for left in report.left] == [("Dirt", 6)] and "same disc and track number" in report.left[0].why
+
+
+def test_a_deluxe_edition_that_numbers_its_songs_differently_is_not_a_clash_because_it_is_another_album() -> None:
     standard = [song(BAND, "Dirt", track=number, title=f"Standard {number}") for number in range(1, 4)]
     deluxe = [song(BAND, "Dirt (Deluxe)", track=number, title=f"Deluxe {number}") for number in range(1, 4)]
 
     report = analyze([*standard, *deluxe])
 
-    assert report.fixes == []
-    assert [(left.album, left.songs) for left in report.left] == [("Dirt", 6)] and "same disc and track number" in report.left[0].why
+    assert report.fixes == [] and report.left == [] and (report.albums_before, report.albums_after) == (2, 2)
 
 
 def test_two_whole_editions_are_joined_with_their_copies_and_the_copies_are_told() -> None:
@@ -191,7 +248,7 @@ def test_the_same_fixes_are_found_in_whatever_order_the_songs_come() -> None:
 
 def test_a_song_that_two_fixes_write_to_is_one_song() -> None:
     songs = [
-        *album("Dirt", 3), song("Alice In Chains\U0001f918", "Dirt (2022 Remaster)", track=4, title="Hunted"), song("ALICE IN CHAINS", "Dirt (Deluxe)", track=5, title="Rooster"),
+        *album("Dirt", 3), song("Alice In Chains\U0001f918", "Dirt (2022 Remaster)", track=4, title="Hunted"), song("ALICE IN CHAINS", "Dirt (Mono)", track=5, title="Rooster"),
         *[song("Pearl Jam", "Ten", track=number, title=f"Ten {number}", folder="/music/ten") for number in (1, 2)],
         song("Pearl Jam\U0001f918", "Ten (Remastered)", track=3, title="Ten 3", folder="/music/ten"),
     ]

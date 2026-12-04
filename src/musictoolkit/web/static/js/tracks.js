@@ -7,7 +7,7 @@ import { addToQueue, player, playQueue, toggle, updateTrack } from './player.js'
 import { addToBurnList, desktop, enc, go, notifyError, openMenu, toast, ui } from './state.js';
 import { openAddToPlaylist, openTrackInfo } from './dialogs.js';
 import { openTagEditor } from './tagtools.js';
-import { MISSING } from './tracklistrows.js';
+import { alsoLabel, alsoTitle, MISSING } from './tracklistrows.js';
 
 export const ROW_HEIGHT = 52;
 export const COMPACT_ROW_HEIGHT = 40;
@@ -444,7 +444,7 @@ export function TrackTable({
       title: html`<div role="gridcell" class="tcell title">
         ${thumbs && html`<${Cover} trackId=${track.id} name=${track.album} size=40 />`}
         <div class="title-text">
-          <span class="t1">${track.title}${track.no_audio && html`<span class="badge warn" title="This file has tags but no audio in it, so there is nothing to play.">No audio</span>`}</span>
+          <span class="t1">${track.title}${track.no_audio && html`<span class="badge warn" title="This file has tags but no audio in it, so there is nothing to play.">No audio</span>`}${track.borrowed && html`<a class="badge also" href="#/album/${track.album_key}" tabIndex="-1" title=${alsoTitle(track)} onClick=${(e) => e.stopPropagation()}>${alsoLabel(track)}</a>`}</span>
           ${!cols.includes('artist') && html`<span class="t2">${track.artist}</span>`}
         </div>
       </div>`,

@@ -1,5 +1,5 @@
 """The tracklists that were found, kept (tables `tracklists`, `tracklist_tracks`, `track_order`): which albums of the library are to be asked about, what an album's tracklist is, how much of it the library has,
-and where each song of the album is on it.
+and where each song of the album is on it. How much of it the library has counts the songs that are on other albums of the library too: a song is on every album that has it as a track.
 
 `ingest/tracklists.py` does the matching and needs nothing else; this is the part that reads and writes the library's database. An album is found again by its folded names (`keys`), so that the row of
 "The Wall" is the album of "The Wall [Disc 1]" after the tags have been fixed, and of "the wall" before."""
@@ -7,14 +7,15 @@ and where each song of the album is on it.
 from __future__ import annotations
 
 import sqlite3
+from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from musictoolkit.ingest.tracklists import Found, Have, Outline, Track, Tracklist, outline
-from musictoolkit.recommend.planner import album_key, artist_key
+from musictoolkit.ingest.tracklists import Found, Have, Other, Outline, Track, Tracklist, have as song_have, outline, song_title
+from musictoolkit.recommend.planner import NOT_AN_ARTIST, artist_key, edition_key, is_alternate
 
 MIN_SONGS = 2  # an album of one song is mostly a song that lost its album (Fix albums joins those): there is no tracklist to look for
 ASK_AGAIN_DAYS = 30  # an album that MusicBrainz had nothing for is asked about again after this long
@@ -37,9 +38,9 @@ class Cached:
 
 @dataclass
 class Standing:
-    """How much of an album the library has, by its tracklist."""
+    """How much of an album the library has, by its tracklist: the songs of the album that are tracks, and the songs of other albums that are."""
 
-    have: int
+    have: int  # the tracks that the library has a song for, on this album or on another
     total: int
     outline: Outline
     songs: list[Have]
@@ -48,6 +49,16 @@ class Standing:
     @property
     def missing(self) -> int:
         return self.total - self.have
+
+    @property
+    def own(self) -> int:
+        """The tracks that a song of this album is."""
+        return self.outline.have
+
+    @property
+    def elsewhere(self) -> int:
+        """The tracks that no song of this album is and a song of another album is."""
+        return self.outline.elsewhere
 
     @property
     def trusted(self) -> bool:
@@ -71,7 +82,8 @@ class Incomplete:
 
 
 def keys(artist: str, album: str) -> tuple[str, str]:
-    return artist_key(artist), album_key(album)
+    """An album's names folded, an edition with more songs ("Graduation (Deluxe)") kept apart from the plain one: they have not the same tracklist."""
+    return artist_key(artist), edition_key(album)
 
 
 def now() -> str:
@@ -97,7 +109,50 @@ def songs_of(conn: sqlite3.Connection, artist: str, album: str) -> list[Have]:
     rows = conn.execute(
         f"SELECT id, title, file_path, disc_number, track_number FROM tracks WHERE is_missing = 0 AND {ALBUM_ARTIST_FIND} = ? AND {ALBUM_FIND} = ? ORDER BY id", (artist, album)
     ).fetchall()
-    return [Have(row["id"], (row["title"] or "").strip() or Path(row["file_path"]).stem, row["disc_number"] or 0, row["track_number"] or 0) for row in rows]
+    return [song_have(row["id"], (row["title"] or "").strip() or Path(row["file_path"]).stem, row["disc_number"] or 0, row["track_number"] or 0) for row in rows]
+
+
+# ------------------------------------------------------------ the songs of the library's other albums, that may be tracks of an album as well
+
+
+def _other(row: sqlite3.Row) -> Other:
+    title = (row["title"] or "").strip() or Path(row["file_path"]).stem
+    return Other(row["id"], song_title(title, row["track_number"] or 0), row["al"], float(row["duration_seconds"] or 0))
+
+
+_OTHERS = (
+    f"SELECT id, title, file_path, artist, album_artist, duration_seconds, track_number, {ALBUM_ARTIST} AS aa, {ALBUM} AS al FROM tracks WHERE is_missing = 0 AND COALESCE(no_audio, 0) = 0"
+)  # (a file with no audio in it cannot be played, so it is no song to have)
+
+
+def others_of(conn: sqlite3.Connection, artist: str, album: str) -> list[Other]:
+    """The songs of the library by this artist (filed under the name, or with the name as their Artist) that are not on this album."""
+    rows = conn.execute(
+        f"{_OTHERS} AND ({ALBUM_ARTIST_FIND} = ? OR artist = ? COLLATE NOCASE OR album_artist = ? COLLATE NOCASE)", (artist, artist, artist)
+    ).fetchall()
+    return [_other(row) for row in rows if not (row["aa"] == artist and row["al"] == album)]
+
+
+class OtherIndex:
+    """Every song of the library by the artist it is filed under and by its Artist, so that the songs of other albums of many albums are found in one pass over the library (`others_index`)."""
+
+    def __init__(self) -> None:
+        self._by_artist: dict[str, list[tuple[str, Other]]] = defaultdict(list)
+
+    def add(self, filed_under: str, credit: str, other: Other) -> None:
+        for key in {artist_key(filed_under), artist_key(credit)}:
+            if key and key not in NOT_AN_ARTIST:
+                self._by_artist[key].append((filed_under, other))
+
+    def of(self, artist: str, album: str) -> list[Other]:
+        return [other for filed_under, other in self._by_artist.get(artist_key(artist), []) if not (filed_under == artist and other.album == album)]
+
+
+def others_index(conn: sqlite3.Connection) -> OtherIndex:
+    index = OtherIndex()
+    for row in conn.execute(_OTHERS).fetchall():
+        index.add(row["aa"], row["artist"] or "", _other(row))
+    return index
 
 
 # ------------------------------------------------------------ what is kept
@@ -169,14 +224,20 @@ def _older(stamp: str, at: datetime, span: timedelta) -> bool:
 # ------------------------------------------------------------ how much of an album the library has, and in what order
 
 
-def standing(conn: sqlite3.Connection, artist: str, album: str, songs: Sequence[Have] | None = None) -> Standing | None:
-    """How much of an album the library has, by its kept tracklist (None: there is none)."""
+def standing(
+    conn: sqlite3.Connection, artist: str, album: str, songs: Sequence[Have] | None = None, others: OtherIndex | Sequence[Other] | None = None, borrow: bool = True,
+) -> Standing | None:
+    """How much of an album the library has, by its kept tracklist (None: there is none). The tracks that no song of the album is, and a song of another album of the library is, are had too
+    (`others` are those songs, or an index of all songs when many albums are asked about; `borrow` is False for what only needs the songs of the album: their order)."""
     cached = read(conn, artist, album)
     if cached is None or cached.tracklist is None:
         return None
     have = list(songs) if songs is not None else songs_of(conn, artist, album)
     layout = outline(have, cached.tracklist)
-    return Standing(layout.have, layout.total, layout, have, cached)
+    if borrow and artist_key(artist) not in NOT_AN_ARTIST and not is_alternate(album) and any(row.song is None for row in layout.rows):
+        pool = others.of(artist, album) if isinstance(others, OtherIndex) else others_of(conn, artist, album) if others is None else others
+        layout = outline(have, cached.tracklist, [other for other in pool if not is_alternate(other.album)])  # (the instrumentals of an album are not the album's songs)
+    return Standing(layout.owned, layout.total, layout, have, cached)
 
 
 def arrange(conn: sqlite3.Connection, songs: Sequence[Have], layout: Outline | None) -> bool:
@@ -204,8 +265,12 @@ def progress(conn: sqlite3.Connection, albums: Iterable[tuple[str, str]]) -> dic
     """For these albums (album artist, album), those that have a tracklist kept: how many of its tracks the library has and how many it has in all."""
     kept = found_keys(conn)
     out: dict[tuple[str, str], tuple[int, int]] = {}
+    index: OtherIndex | None = None
     for artist, album in albums:
-        if keys(artist, album) in kept and (state := standing(conn, artist, album)) is not None and state.trusted:
+        if keys(artist, album) not in kept:
+            continue
+        index = index or others_index(conn)
+        if (state := standing(conn, artist, album, others=index)) is not None and state.trusted:
             out[(artist, album)] = (state.have, state.total)
     return out
 
@@ -214,10 +279,12 @@ def incomplete(conn: sqlite3.Connection) -> list[Incomplete]:
     """The albums that the library has only in part, by their tracklists: those that miss the most first."""
     kept = found_keys(conn)
     found = []
+    index: OtherIndex | None = None
     for artist, album, _songs in library_albums(conn, 1):
         if keys(artist, album) not in kept:
             continue
-        state = standing(conn, artist, album)
+        index = index or others_index(conn)
+        state = standing(conn, artist, album, others=index)
         if state is not None and state.trusted and state.missing > 0:
             found.append(Incomplete(artist, album, state.have, state.total, state.cached.tracklist.year if state.cached.tracklist else None))
     found.sort(key=lambda one: (-one.missing, one.artist.casefold(), one.album.casefold(), one.artist, one.album))
@@ -231,7 +298,7 @@ def rearrange(conn: sqlite3.Connection) -> int:
     for artist, album, _songs in library_albums(conn, 1):
         if keys(artist, album) not in kept:
             continue
-        state = standing(conn, artist, album)
+        state = standing(conn, artist, album, borrow=False)  # (the order of an album is the order of its own songs)
         if state is not None and arrange(conn, state.songs, state.outline):
             changed += 1
     return changed

@@ -125,6 +125,81 @@ def test_a_song_that_no_name_has_a_year_for_leaves_the_album_to_be_asked_for_its
     assert report.ask_years == [("JPEGMAFIA", "LP!")]
 
 
+# ============================================================================================================================== one year for an album
+
+
+def album_with_years(years: list[int], name: str = "Dookie", artist: str = "Green Day") -> list:
+    return [replace(song(artist, name, title=f"{name} {number}", track=number, album_artist=artist), year=year) for number, year in enumerate(years, start=1)]
+
+
+def single(title: str, artist: str = "Green Day") -> object:
+    return replace(song(artist, title, title=title, track=1), year=1970)
+
+
+def test_the_songs_that_musicbrainz_names_for_an_album_take_the_year_that_the_other_songs_of_it_say() -> None:
+    album = album_with_years([1994] * 6)
+    first, second = single("Basket Case"), single("Burnout")
+
+    report = analyze([*album, first, second], {first.id: named("Dookie", year=1995, track=5), second.id: named("Dookie", year=2025, track=9)})
+
+    assert (edits_of(report)[first.id]["year"], edits_of(report)[second.id]["year"]) == (1994, 1994)  # (not the year of the release each song was found on)
+    (fix,) = report.fixes
+    assert (fix.year, fix.year_set) == (1994, 2)
+
+
+def test_the_songs_that_musicbrainz_names_for_an_album_whose_other_songs_have_no_year_that_can_be_right_take_the_first_year_it_says() -> None:
+    album = album_with_years([1970] * 4)
+    singles = [single("A Song"), single("B Song"), single("C Song")]
+
+    report = analyze([*album, *singles], {one.id: named("Dookie", year=year, track=number) for number, (one, year) in enumerate(zip(singles, (1995, 1994, 2025)), start=1)})
+
+    assert {edits_of(report)[one.id]["year"] for one in singles} == {1994}  # (the album came out when its first song did)
+
+
+def test_a_year_that_the_history_names_is_not_the_year_of_the_album() -> None:
+    album = album_with_years([1970] * 3)
+    by_history, by_brain = single("Basket Case"), single("Burnout")
+
+    report = analyze([*album, by_history, by_brain], {by_history.id: named("Dookie", year=1990, track=5, source="history"), by_brain.id: named("Dookie", year=2001, track=9)})
+
+    assert edits_of(report)[by_brain.id]["year"] == 2001 and "year" not in edits_of(report)[by_history.id]  # (what MusicBrainz says is what the album came out as)
+
+
+def test_each_song_that_musicbrainz_names_has_its_own_year_when_the_other_songs_of_the_album_do_not_agree() -> None:
+    album = album_with_years([1990, 1990, 2000, 2000])  # (a collection: each song has the year of its own)
+    first, second = single("Old Song"), single("New Song")
+
+    report = analyze([*album, first, second], {first.id: named("Dookie", year=1985, track=5), second.id: named("Dookie", year=2005, track=6)})
+
+    assert (edits_of(report)[first.id]["year"], edits_of(report)[second.id]["year"]) == (1985, 2005)
+
+
+def test_a_song_that_musicbrainz_names_alone_has_the_year_musicbrainz_says() -> None:
+    lone = single("Only Song")
+
+    report = analyze([lone], {lone.id: named("Some Album", year=2003, track=2)})
+
+    assert edits_of(report)[lone.id]["year"] == 2003
+
+
+def test_the_year_that_the_songs_of_the_album_say_is_not_asked_of_a_year_that_cannot_be_right() -> None:
+    album = album_with_years([1970, 1970, 1994, 1994, 1994])  # (the 1970 are what a program writes when it does not know)
+    lone = single("Basket Case")
+
+    report = analyze([*album, lone], {lone.id: named("Dookie", year=1995, track=5)})
+
+    assert edits_of(report)[lone.id]["year"] == 1994
+
+
+def test_a_song_whose_year_can_be_right_keeps_it_whatever_the_album_says() -> None:
+    album = album_with_years([1994] * 5)
+    kept = replace(single("Basket Case"), year=2001)
+
+    report = analyze([*album, kept], {kept.id: named("Dookie", year=1995, track=5)})
+
+    assert "year" not in edits_of(report)[kept.id]
+
+
 # ============================================================================================================================== what is a suggestion
 
 
