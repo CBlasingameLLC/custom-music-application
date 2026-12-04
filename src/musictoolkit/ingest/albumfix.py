@@ -35,14 +35,15 @@ import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from musictoolkit.ingest import names as artistnames
-from musictoolkit.ingest import tagwrite
+from musictoolkit.ingest import tagwrite, years as yearsmod
 from musictoolkit.ingest.albumnames import Name, tidy
-from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, fold
+from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, artist_key, fold
 
 VARIOUS = "Various Artists"
 SHARE = 70  # percent of an album's songs that have to carry the artist for it to be the album's
@@ -50,7 +51,7 @@ MIN_COMPILATION = 3  # songs of one folder that have to share an Album for them 
 SHOWN_SONGS = 6  # how many of an album's songs a fix lists
 SHOWN_SOURCES = 6  # how many of the different credits that were replaced a fix lists
 SHOWN_FOLDERS = 3
-KINDS = ("artists", "join", "compilation", "names")  # in the order they are listed
+KINDS = ("artists", "join", "compilation", "years", "names")  # in the order they are listed
 _SEPARATORS = re.compile(r"\s*(?:,|;|/|&|\+|\bfeat\b|\bft\b|\bfeaturing\b|\bwith\b|\band\b|\bx\b|\bvs\b)\s*", re.IGNORECASE)  # (a dot after one is taken away with the punctuation)
 _BRACKETS = re.compile(r"[()\[\]]")
 _GUESTS = re.compile(r"\s*[(\[]?\s*\b(?:feat|ft|featuring|with)\b", re.IGNORECASE)
@@ -70,6 +71,7 @@ class Song:
     track: int
     disc: int
     writable: bool = True
+    year: int = 0  # 0 for a song that has none
 
     @property
     def raw_credit(self) -> str:
@@ -113,11 +115,15 @@ class Fix:
     edits: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
     id: int = 0
     copies: int = 0  # songs of the album that are an extra copy of another (the same disc, track number and title)
+    year: int = 0  # the year the songs are given (kind "years")
+    year_set: int = 0  # songs that are given it
+    source: str = ""  # where that year comes from: "songs" (the other songs of the album) or "musicbrainz"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id, "album": self.album, "artist": self.artist, "kind": self.kind, "songs": self.songs, "changed": self.changed, "artist_set": self.artist_set,
             "album_set": self.album_set, "disc_set": self.disc_set, "named": self.named, "folders": self.folders, "rows": self.rows, "copies": self.copies,
+            "year": self.year, "year_set": self.year_set, "source": self.source,
             "sources": [{"credit": credit, "songs": n} for credit, n in self.sources],
         }
 
@@ -148,6 +154,7 @@ class Report:
     fixes: list[Fix] = field(default_factory=list)
     left: list[Left] = field(default_factory=list)
     unwritable_ids: set[int] = field(default_factory=set, repr=False, compare=False)  # (which: a song that two fixes would write to is counted once)
+    ask_years: list[tuple[str, str]] = field(default_factory=list)  # the albums (Album artist, Album) whose songs say a year that cannot be right and that MusicBrainz may know the year of
 
     def note_unwritable(self, song: Song) -> None:
         if song.id not in self.unwritable_ids:
@@ -166,7 +173,7 @@ class Report:
         return {
             "songs": self.songs, "albums_before": self.albums_before, "albums_after": self.albums_after, "one_song_before": self.one_song_before,
             "one_song_after": self.one_song_after, "unwritable": self.unwritable, "fixes": len(self.fixes), "edited_songs": self.edited_songs,
-            "named_songs": self.named_songs, "left": len(self.left), "kinds": {kind: sum(1 for fix in self.fixes if fix.kind == kind) for kind in KINDS},
+            "named_songs": self.named_songs, "left": len(self.left), "years_to_ask": len(self.ask_years), "kinds": {kind: sum(1 for fix in self.fixes if fix.kind == kind) for kind in KINDS},
         }
 
 
@@ -228,13 +235,19 @@ def _artist_of(credits: list[str]) -> str | None:
     return best
 
 
+UNKNOWN_ARTIST = "Unknown Artist"
+UNKNOWN_ALBUM = "Unknown Album"
+
+
+def _filed(song: Song, change: Mapping[str, Any]) -> tuple[str, str]:
+    """The Album artist and the Album that the albums list files a song under, once `change` is written to it: the Album artist, and without one the Artist; what has none is "Unknown"."""
+    credit = change.get("album_artist") or song.album_artist or change.get("artist") or song.artist
+    return credit or UNKNOWN_ARTIST, change.get("album") or song.album or UNKNOWN_ALBUM
+
+
 def _groups(songs: list[Song], applied: Mapping[int, Mapping[str, Any]]) -> tuple[int, int]:
     """How many albums the songs make as the albums list groups them (once `applied` is written), and how many of those have one song only."""
-    sizes: Counter[tuple[str, str]] = Counter()
-    for song in songs:
-        change = applied.get(song.id, {})
-        credit = change.get("album_artist") or song.album_artist or change.get("artist") or song.artist  # (the Album artist, and without one the Artist)
-        sizes[(credit or "Unknown Artist", change.get("album") or song.album or "Unknown Album")] += 1
+    sizes: Counter[tuple[str, str]] = Counter(_filed(song, applied.get(song.id, {})) for song in songs)
     return len(sizes), sum(1 for n in sizes.values() if n == 1)
 
 
@@ -287,6 +300,7 @@ def _row(entry: _Entry, changes: Mapping[str, Any]) -> dict[str, Any]:
         "artist_from": song.raw_credit, "artist_to": changes.get("album_artist") or changes.get("artist") or song.raw_credit,
         "album_from": song.album, "album_to": changes.get("album") or song.album,
         "disc_to": changes.get("disc_number") or 0,
+        "year_from": song.year, "year_to": changes.get("year") or song.year,
         "plays": entry.named.plays if entry.named else 0,
         "also": [{"album": album, "plays": plays} for album, plays in entry.named.others] if entry.named else [],
     }
@@ -423,8 +437,47 @@ def _artist_fixes(songs: list[Song], report: Report) -> dict[int, dict[str, Any]
     return applied
 
 
-def analyze(songs: Iterable[Song], names: Mapping[int, Name] | None = None) -> Report:
-    """What to write so that the albums the library holds in pieces become whole. `names` are the albums that the listening history gives to songs that have none of their own."""
+def _year_fixes(songs: list[Song], applied: Mapping[int, Mapping[str, Any]], asked: Mapping[tuple[str, str], yearsmod.Asked], last: int, report: Report) -> None:
+    """The songs whose year cannot be right, for each album as the library will have it once the other fixes are written: the year that the other songs of the album have, or that MusicBrainz gave
+    for it (`asked`, by the keys of the album), or what is told of the album when there is none."""
+    albums: dict[tuple[str, str], list[Song]] = defaultdict(list)
+    for song in songs:
+        albums[_filed(song, applied.get(song.id, {}))].append(song)
+    for (credit, album), members in albums.items():
+        if credit == UNKNOWN_ARTIST or album == UNKNOWN_ALBUM:  # (the songs that are filed under no artist, or on no album, are not one album: nothing can be said of their year)
+            continue
+        keys = (artist_key(credit), album_key(album))
+        decision = yearsmod.decide([song.year for song in members], asked.get(keys), last)
+        wrong = [song for song in members if yearsmod.suspect(song.year, last) and song.year != decision.year]
+        if decision.year is None:
+            if decision.why:
+                report.left.append(Left(album, sum(1 for song in members if yearsmod.suspect(song.year, last)), f"{decision.why} (the album is by {credit})"))
+            if decision.ask:
+                report.ask_years.append((credit, album))
+            continue
+        edits: list[tuple[_Entry, dict[str, Any]]] = []
+        for song in wrong:
+            if not song.writable:
+                report.note_unwritable(song)
+                continue
+            edits.append((_Entry(song, song.album, song.disc), {"year": decision.year}))
+        if not edits:
+            continue
+        ordered = sorted(edits, key=lambda item: (item[0].song.track <= 0, item[0].song.track, item[0].song.title.casefold(), item[0].song.id))
+        had = Counter(str(entry.song.year) for entry, _ in edits)
+        report.fixes.append(Fix(
+            key=f"year|{fold(credit)}|{album_key(album)}", album=album, artist=credit, kind="years", songs=len(members), changed=len(edits), artist_set=0, album_set=0, disc_set=0, named=0,
+            sources=had.most_common(SHOWN_SOURCES), folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry, _ in edits))[:SHOWN_FOLDERS],
+            rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_SONGS]], edits=[(entry.song.id, changes) for entry, changes in edits],
+            year=decision.year, year_set=len(edits), source=decision.source,
+        ))
+
+
+def analyze(
+    songs: Iterable[Song], names: Mapping[int, Name] | None = None, years: Mapping[tuple[str, str], yearsmod.Asked] | None = None, today: date | None = None
+) -> Report:
+    """What to write so that the albums the library holds in pieces become whole, and the songs whose year cannot be right have the year of their album. `names` are the albums that the listening
+    history gives to songs that have none of their own; `years` is what MusicBrainz said of the year of the albums it was asked about (by `yearcache.keys`); `today` is for the latest year there can be."""
     songs = list(songs)
     names = names or {}
     report = Report(songs=len(songs))
@@ -445,6 +498,7 @@ def analyze(songs: Iterable[Song], names: Mapping[int, Name] | None = None) -> R
                 applied.setdefault(song_id, {}).update(changes)
     report.albums_before, report.one_song_before = _groups(before, {})
     report.albums_after, report.one_song_after = _groups(before, applied)
+    _year_fixes(before, applied, years or {}, yearsmod.last_year(today), report)
     report.fixes.sort(key=lambda fix: (KINDS.index(fix.kind), -fix.changed, fix.key))
     for number, fix in enumerate(report.fixes):
         fix.id = number
@@ -455,10 +509,10 @@ def analyze(songs: Iterable[Song], names: Mapping[int, Name] | None = None) -> R
 def load(conn: sqlite3.Connection) -> list[Song]:
     """Every song in the library that can be found, as the albums list sees it."""
     rows = conn.execute(
-        "SELECT id, file_path, title, artist, album_artist, album, track_number, disc_number FROM tracks WHERE is_missing = 0 ORDER BY id"
+        "SELECT id, file_path, title, artist, album_artist, album, track_number, disc_number, year FROM tracks WHERE is_missing = 0 ORDER BY id"
     ).fetchall()
     return [
         Song(row["id"], row["file_path"], row["title"] or "", row["artist"] or "", row["album_artist"] or "", row["album"] or "", row["track_number"] or 0,
-             row["disc_number"] or 0, tagwrite.can_write(row["file_path"]))
+             row["disc_number"] or 0, tagwrite.can_write(row["file_path"]), row["year"] or 0)
         for row in rows
     ]

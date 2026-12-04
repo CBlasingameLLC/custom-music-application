@@ -36,7 +36,7 @@ const TOOLS = [
     path: '/tools/albums',
     icon: 'disc',
     title: 'Fix albums',
-    blurb: 'Songs of one album that are filed under different artists, a compilation that is an album for every song, discs in the name, singles with no album. They become one album. You see every change first, and a whole batch can be undone.',
+    blurb: 'Songs of one album that are filed under different artists or with an edition in its name, an artist written two ways, a compilation that is an album for every song, discs in the name, singles with no album, songs with the year 1970. They become one album. You see every change first, and a whole batch can be undone.',
     status: (d) => (d.albums ? (d.albums.scan ? (d.albums.scan.fixes ? `${fmt.plural(d.albums.scan.fixes, 'album')} to fix` : 'Nothing to fix') : `${fmt.plural(d.albums.one_song, 'album')} with one song`) : ''),
   },
   {

@@ -65,7 +65,7 @@ def test_before_a_look_the_page_is_told_the_albums_the_history_and_that_there_is
 
     info = web.client.get(f"{URL}/info").json()
 
-    assert info == {"has_folders": True, "albums": 12, "one_song": 9, "history": {"plays": 1, "with_album": 1}, "batches": [], "scan": None}
+    assert info == {"has_folders": True, "contact_set": False, "albums": 12, "one_song": 9, "history": {"plays": 1, "with_album": 1}, "batches": [], "scan": None}
 
 
 def test_a_look_tells_what_it_found_and_runs_as_its_own_kind_of_job(library) -> None:
@@ -77,7 +77,7 @@ def test_a_look_tells_what_it_found_and_runs_as_its_own_kind_of_job(library) -> 
     assert (job.kind, job.title, job.status) == ("albums-scan", "Looking for albums in pieces", "done")
     assert job.result == {
         "songs": 15, "albums_before": 12, "albums_after": 5, "one_song_before": 9, "one_song_after": 1, "unwritable": 0, "fixes": 4, "edited_songs": 11, "named_songs": 1,
-        "left": 0, "kinds": {"artists": 0, "join": 2, "compilation": 1, "names": 1}, "history": {"plays": 1, "with_album": 1},
+        "left": 0, "years_to_ask": 0, "kinds": {"artists": 0, "join": 2, "compilation": 1, "years": 0, "names": 1}, "history": {"plays": 1, "with_album": 1},
     }
 
 
@@ -476,7 +476,7 @@ def test_a_song_that_the_artists_fix_and_an_album_fix_both_write_to_is_one_song_
 
     found = look(web)
 
-    assert found["kinds"] == {"artists": 1, "join": 1, "compilation": 0, "names": 0} and found["edited_songs"] == 1
+    assert found["kinds"] == {"artists": 1, "join": 1, "compilation": 0, "years": 0, "names": 0} and found["edited_songs"] == 1
     items = web.client.get(f"{URL}/index/{found['job_id']}").json()["items"]
     with web.ctx.db() as conn:
         would = conn.execute("SELECT id FROM tracks WHERE title = 'Would?'").fetchone()["id"]
@@ -510,7 +510,7 @@ def test_the_album_alone_can_be_chosen_and_then_the_artist_is_left_as_it_was(ove
 
     assert done["edited"] == 1
     assert {key: album_tags(files["Would?"])[key] for key in ("artist", "album")} == {"artist": "Alice In Chains\U0001f918", "album": "Dirt"}
-    assert look(web)["kinds"] == {"artists": 1, "join": 0, "compilation": 0, "names": 0}
+    assert look(web)["kinds"] == {"artists": 1, "join": 0, "compilation": 0, "years": 0, "names": 0}
 
 
 @pytest.fixture
@@ -533,7 +533,7 @@ def conflict(tmp_path: Path):
 def test_the_fixes_are_applied_in_the_order_they_were_looked_for_so_that_the_last_word_is_the_albums_whatever_order_they_are_asked_for_in(conflict, order: list[int]) -> None:
     web, files = conflict
     found = look(web)
-    assert found["kinds"] == {"artists": 1, "join": 0, "compilation": 1, "names": 0}
+    assert found["kinds"] == {"artists": 1, "join": 0, "compilation": 1, "years": 0, "names": 0}
 
     done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": found["job_id"], "ids": order}))
 

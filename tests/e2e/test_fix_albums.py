@@ -8,9 +8,11 @@ import mutagen
 import pytest
 from playwright.sync_api import expect
 
+from musictoolkit.integrations import musicbrainz_client
 from tests.conftest import make_track
 from tests.e2e.conftest import Kept, add_library, api, wait_until
 from tests.e2e.test_accessibility import settled, violations
+from tests.test_web_years import Brain
 
 expect.set_options(timeout=15_000)
 
@@ -672,11 +674,13 @@ def test_the_bar_that_stays_on_the_screen_is_one_row_on_a_phone_and_holds_only_t
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
-@pytest.mark.parametrize("state", ["before", "found", "open-kind", "left", "whole"])
+@pytest.mark.parametrize("state", ["before", "found", "open-kind", "left", "whole", "years"])
 def test_every_state_of_the_page_passes_axe_in_both_themes(page, live, state: str, theme: str) -> None:
     page.emulate_media(reduced_motion="reduce")
     if state == "whole":
         add_library(page, live)
+    elif state == "years":
+        with_epoch(page, live)
     else:
         if state == "left":
             for number, artist in enumerate(["A", "A, B", "A", "A, C"], start=1):
@@ -689,7 +693,7 @@ def test_every_state_of_the_page_passes_axe_in_both_themes(page, live, state: st
     if state == "open-kind":
         page.locator(".chip-row[aria-label='Which albums'] button").nth(3).click()
         expect(cards(page)).to_have_count(1)
-    if state == "left":
+    if state in ("left", "years"):  # (a list that is shut still holds a spinner until it is opened: the page is not settled with one)
         page.locator(".fix-left summary").click()
         expect(page.locator(".fix-left li")).to_have_count(1)
     settled(page)
@@ -833,4 +837,104 @@ def test_a_song_that_two_cards_write_to_is_counted_once_and_written_once_with_bo
     page.locator(".batch-row").first.get_by_role("button", name="Undo").click()
     expect(page.locator(".fix-look")).to_contain_text("1 song would be written to, in 1 album and 1 artist")
     assert {key: tags_of(files["Would?"])[key] for key in ("artist", "album")} == {"artist": "Alice In Chains\U0001f918", "album": "Dirt (2022 Remaster)"}
+
+
+# ============================================================================================================================== years that cannot be right
+
+
+@pytest.fixture
+def brain(monkeypatch: pytest.MonkeyPatch) -> Brain:
+    fake = Brain()
+    monkeypatch.setattr(musicbrainz_client, "Lookup", lambda: fake)
+    monkeypatch.setattr(musicbrainz_client, "configure", lambda *args: fake.configured.append(args))
+    return fake
+
+
+def with_epoch(page, live, *, contact: bool = True) -> dict[str, Path]:
+    """The test library, and two albums of Alice In Chains: Dirt, whose three songs say 1970, and Facelift, whose songs say 1990 and one of them 1970."""
+    files = {}
+    for number, (title, album, year) in enumerate(
+        [("Rooster", "Dirt", "1970"), ("Them Bones", "Dirt", "1970-01-01"), ("Would?", "Dirt", "1970"), ("Man in the Box", "Facelift", "1990"), ("Bleed the Freak", "Facelift", "1990"), ("I Can't Remember", "Facelift", "1970")],
+        start=1,
+    ):
+        files[title] = make_track(live.library / "Alice In Chains" / album, f"{number:02d} - {title}.mp3", title=title, artist="Alice In Chains", albumartist="Alice In Chains", album=album, tracknumber=(number - 1) % 3 + 1, date=year)
+    add_library(page, live)
+    if contact:
+        live.ctx.config.musicbrainz.contact = "me@example.com"
+    return files
+
+
+def test_the_song_of_1970_on_an_album_of_1990_is_given_1990_and_the_album_nothing_says_is_one_to_ask_about(page, live) -> None:
+    files = with_epoch(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".fix-look")).to_contain_text("1 song would be written to, in 1 album year.")
+    expect(cards(page)).to_have_count(1)
+    one = card(page, "Facelift")
+    expect(one.locator(".chip")).to_have_text("Years that cannot be right")
+    expect(one.locator(".fix-title")).to_have_text("Facelift · Alice In Chains")
+    expect(one.locator(".fix-says")).to_have_text("The year 1990 is written to 1 song: the year that the other songs of this album have.")
+    expect(one.locator(".fix-from")).to_have_text("The year now: 1970 (1)")
+    expect(one.locator(".fix-row .fix-change em")).to_have_text("Year")
+    expect(one.locator(".fix-row .fix-change s")).to_have_text("1970")
+    expect(one.locator(".fix-row .fix-change b")).to_have_text("1990")
+    expect(one.locator("input[type=checkbox]")).to_be_checked()
+    ask = page.locator(".fix-ask")
+    expect(ask).to_contain_text("1 album has songs with the year 1970 (or another that cannot be right) and nothing in the songs says what year it is. MusicBrainz may know.")
+    expect(ask.get_by_role("button", name="Ask MusicBrainz about 1 album")).to_be_enabled()
+    page.locator(".fix-left summary").click()
+    expect(page.locator(".fix-left li")).to_have_text(["Dirt 3 songs: nothing in its songs says what year it is, and MusicBrainz has not been asked (the album is by Alice In Chains)."])
+    assert tags_of(files["I Can't Remember"])["date"] == "1970"  # (a look writes nothing)
+
+
+def test_asking_musicbrainz_gives_the_other_album_its_year_and_both_are_written_and_undone_with_one_tap(page, live, brain) -> None:
+    files = with_epoch(page, live)
+    open_page(page)
+    look(page)
+
+    page.get_by_role("button", name="Ask MusicBrainz about 1 album").click()
+
+    expect(page.locator(".toast").filter(has_text="MusicBrainz gave the year of the album.")).to_be_visible()
+    expect(cards(page)).to_have_count(2)  # (the page looks again by itself)
+    expect(page.locator(".fix-ask")).to_have_count(0)
+    expect(card(page, "Dirt").locator(".fix-says")).to_have_text("The year 1992 is written to 3 songs: the year MusicBrainz gives for this album.")
+    expect(page.locator(".fix-chosen")).to_have_text("2 album years ticked")
+    assert len(brain.asked) == 1 and '"Dirt"' in brain.asked[0]
+    page.get_by_role("button", name="Write to 4 songs").click()
+    expect(page.locator(".modal")).to_contain_text("shown for 2 album years are written into the files themselves")
+    page.locator(".modal").get_by_role("button", name="Write to 4 songs").click()
+
+    expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")
+    assert [tags_of(files[title])["date"] for title in ("Rooster", "Them Bones", "Would?", "I Can't Remember")] == ["1992", "1992", "1992", "1990"]
+    with live.ctx.db() as conn:
+        assert {row["title"]: row["year"] for row in conn.execute("SELECT title, year FROM tracks WHERE artist = 'Alice In Chains'")}["Rooster"] == 1992
+    page.locator(".batch-row").first.get_by_role("button", name="Undo").click()
+    expect(page.locator(".fix-look")).to_contain_text("4 songs would be written to, in 2 album years.")
+    assert [tags_of(files[title])["date"] for title in ("Rooster", "Them Bones", "Would?", "I Can't Remember")] == ["1970", "1970-01-01", "1970", "1970"]
+
+
+def test_musicbrainz_cannot_be_asked_without_the_contact_address_and_the_page_says_where_to_add_it(page, live, brain) -> None:
+    with_epoch(page, live, contact=False)
+    open_page(page)
+
+    look(page)
+
+    ask = page.locator(".fix-ask")
+    expect(ask).to_contain_text("MusicBrainz asks every app to send a contact email with its requests: add yours in Settings first.")
+    expect(ask.get_by_role("button", name="Ask MusicBrainz about 1 album")).to_be_disabled()
+    assert brain.asked == []
+
+
+def test_the_years_card_can_be_unticked_and_then_nothing_is_written(page, live) -> None:
+    files = with_epoch(page, live)
+    open_page(page)
+    look(page)
+
+    card(page, "Facelift").locator("input[type=checkbox]").uncheck()
+
+    expect(page.locator(".fix-chosen")).to_have_text("No album is ticked")
+    expect(page.get_by_role("button", name="Write to 0 songs")).to_be_disabled()
+    assert tags_of(files["I Can't Remember"])["date"] == "1970"
 
