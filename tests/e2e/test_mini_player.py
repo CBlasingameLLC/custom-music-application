@@ -280,6 +280,37 @@ RESIZED_WHEN_IT_STARTS_TO_LISTEN = """(() => {
 })();"""
 
 
+# What the desktop app's window has and a browser's pop-up has not: the pin (the page finds it in window.mtk.mini).
+DESKTOP_BRIDGE = "window.mtk = { mini: { state: async () => ({ open: true, pinned: true }), setPinned: async (on) => Boolean(on), showApp: async () => true, toggle: async () => ({ open: false }) } };"
+OVERLAP = """() => {
+  const boxes = (nodes) => Array.from(nodes, (e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label') || e.title || e.tagName, x: r.x, y: r.y, w: r.width, h: r.height }; }).filter((b) => b.w > 0 && b.h > 0);
+  const top = boxes(document.querySelectorAll('.mw-top button'));
+  const others = boxes(Array.from(document.querySelectorAll('.mw button, .mw input')).filter((e) => !e.closest('.mw-top')));
+  const touching = [];
+  for (const a of top) for (const b of others) if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) touching.push(`${a.name} over ${b.name}`);
+  return { top: top.map((a) => a.name), touching };
+}"""
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_the_buttons_of_the_window_itself_lie_over_no_other_button_in_any_shape(playing, live, desktop):
+    """The buttons that show when the pointer is over the window (the pin, the way back to the app, close) lie over the rest of a small window. Over a button they would take its clicks, though they are not seen (opacity 0): at 240 by 72
+    they lay over the top of Next (axe: "partially obscured", found by CI's browser). Measured here as boxes, in every shape, with the pin (desktop) and without it (a pop-up)."""
+    window = playing.context.new_page()
+    problems = watched(window)
+    if desktop:
+        window.add_init_script(DESKTOP_BRIDGE)
+    window.set_viewport_size({"width": 360, "height": 132})
+    window.goto(live.base + MINI)
+    for width, height, layout, volume in SHAPES:
+        resized(window, width, height, layout, volume)
+        found = window.evaluate(OVERLAP)
+        assert len(found["top"]) == (3 if desktop else 2), found
+        assert found["touching"] == [], f"{width}x{height}: {found['touching']}"
+    window.close()
+    assert not problems, "the mini player reported problems:\n" + "\n".join(problems)
+
+
 def test_a_bar_with_more_text_than_room_keeps_its_picture_inside_the_window(mini):
     """Text that is made much larger (a person's own font size) does not push the picture out of a bar: the row is as tall as the window, whatever it holds."""
     resized(mini, 360, 132, "bar", False)
