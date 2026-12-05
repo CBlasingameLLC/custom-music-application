@@ -275,7 +275,7 @@ def test_the_steps_that_do_not_ask_musicbrainz_do_not_need_the_contact_address(l
     assert recorder.calls == ["names", "albums"]
 
 
-@pytest.mark.parametrize("kind", ["tags", "organize", "organize-undo", "dedupe", "dedupe-restore", "dedupe-purge", "fixall", "enrich", "years", "tracklists"])
+@pytest.mark.parametrize("kind", ["tags", "organize", "organize-undo", "dedupe", "dedupe-restore", "dedupe-purge", "fixall", "enrich", "years", "tracklists", "song-albums", "mix-facts"])
 def test_it_is_not_run_while_songs_are_being_written_or_looked_up(library, recorder, kind: str) -> None:
     web, _ = library
     contact(web)

@@ -56,6 +56,12 @@ def plausible(year: int | None, last: int) -> bool:
     return bool(year) and not suspect(year, last)
 
 
+def released(year: int | None, last: int) -> bool:
+    """A year that a database of releases (or a person) gave for a song: any that can be right, and 1970 too. In a tag 1970 is what a program writes when it does not know the date; a database of
+    releases has songs that came out in 1970, and says so with the month and the day."""
+    return bool(year) and (plausible(year, last) or year == EPOCH_YEAR)
+
+
 def decide(years: Sequence[int | None], asked: Asked | None, last: int) -> Decision:
     """What the songs of one album (`years`: the year of each, 0 or None for a song that has none) should have."""
     given = [year for year in years if year]

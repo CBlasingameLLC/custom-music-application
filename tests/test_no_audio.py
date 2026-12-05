@@ -358,21 +358,21 @@ def test_a_file_without_audio_does_not_make_a_mix_worth_a_card_and_is_not_in_a_s
     from musictoolkit.web import mixes
 
     folder = music_dir / "Seven"
-    for number in range(7):  # (eight songs of a genre or a decade make a mix; seven do not)
-        make_track(folder, f"{number}.mp3", title=f"Seven {number}", artist="Seven Artist", album="Sevens", genre="Zydeco", date="1987", tracknumber=number + 1)
-    make_stub(folder, "stub.mp3", title="Eighth", artist="Seven Artist", album="Sevens", genre="Zydeco", year="1987")
+    for number in range(11):  # (twelve songs of a kind of music or a decade make a mix; eleven do not)
+        make_track(folder, f"{number}.mp3", title=f"Seven {number}", artist="Seven Artist", album="Sevens", genre="Reggae", date="1987", tracknumber=number + 1)
+    make_stub(folder, "stub.mp3", title="Twelfth", artist="Seven Artist", album="Sevens", genre="Reggae", year="1987")
     web = build_web(tmp_path, music_dir)
     scan(web)
     conn = connect(web.config.database.path)
     offered = lambda: {mix["id"] for mix in mixes.available(conn)}  # noqa: E731
-    assert "decade-1980" not in offered() and mixes.genre_id("Zydeco") not in offered()
-    conn.execute("UPDATE tracks SET no_audio = 0")  # (the same eight with sound in all of them are a card each)
+    assert "decade-1980" not in offered() and "family-world" not in offered()
+    conn.execute("UPDATE tracks SET no_audio = 0")  # (the same twelve with sound in all of them are a card each)
     conn.commit()
-    assert {"decade-1980", mixes.genre_id("Zydeco")} <= offered()
-    conn.execute("UPDATE tracks SET no_audio = 1 WHERE title = 'Eighth'")
+    assert {"decade-1980", "family-world"} <= offered()
+    conn.execute("UPDATE tracks SET no_audio = 1 WHERE title = 'Twelfth'")
     conn.commit()
     seed = conn.execute("SELECT id FROM tracks WHERE title = 'Seven 0'").fetchone()[0]
-    stub = conn.execute("SELECT id FROM tracks WHERE title = 'Eighth'").fetchone()[0]
+    stub = conn.execute("SELECT id FROM tracks WHERE title = 'Twelfth'").fetchone()[0]
     others = [r[0] for r in conn.execute("SELECT id FROM tracks WHERE title LIKE 'Seven %' AND id <> ?", (seed,))]
     now = 1_700_000_000  # (the stub and five others were "played together" with the seed: a sitting)
     for offset, track in enumerate([seed, stub, *others[:5]]):
@@ -416,20 +416,22 @@ def test_a_kind_of_file_a_browser_cannot_play_is_not_playable_and_is_not_said_to
     assert (info["playable"], info["no_audio"]) == (False, False)
 
 
-def test_a_genre_or_a_decade_of_files_without_audio_does_not_take_the_place_of_one_with_songs_in_it(tmp_path: Path, music_dir: Path) -> None:
+def test_a_kind_of_music_or_a_decade_of_files_without_audio_does_not_make_a_mix(tmp_path: Path, music_dir: Path) -> None:
     from musictoolkit.web import mixes
 
     folder = music_dir / "Many"
-    for genre in range(6):  # (six genres of nine songs, over four decades: each a card)
-        for number in range(9):
-            make_track(folder / f"g{genre}", f"{number}.mp3", title=f"G{genre} {number}", artist=f"Artist {genre}", album=f"Album {genre}", genre=f"Genre{genre}", date=str(1963 + 10 * (number % 4)), tracknumber=number + 1)
-    for number in range(7):  # (a seventh genre and a fifth decade: seven songs, too few for a card, and seven files without audio, which would make it the biggest)
-        make_track(folder / "seven", f"{number}.mp3", title=f"S {number}", artist="Artist 7", album="Album 7", genre="Genre6", date="2005", tracknumber=number + 1)
-        make_stub(folder / "seven", f"stub{number}.mp3", title=f"Stub {number}", artist="Artist 7", album="Album 7", genre="Genre6", year="2005")
+    kinds = ("Jazz", "Reggae", "Gospel", "Blues", "Soul", "Classical")
+    for index, kind in enumerate(kinds):  # (six kinds of music of twelve songs, over four decades: each a mix)
+        for number in range(12):
+            make_track(folder / f"g{index}", f"{number}.mp3", title=f"G{index} {number}", artist=f"Artist {index}", album=f"Album {index}", genre=kind, date=str(1963 + 10 * (number % 4)), tracknumber=number + 1)
+    for number in range(11):  # (a seventh kind and a fifth decade: eleven songs, too few for a mix, and eleven files without audio, which would make twenty-two)
+        make_track(folder / "seven", f"{number}.mp3", title=f"S {number}", artist="Artist 7", album="Album 7", genre="Metal", date="2005", tracknumber=number + 1)
+        make_stub(folder / "seven", f"stub{number}.mp3", title=f"Stub {number}", artist="Artist 7", album="Album 7", genre="Metal", year="2005")
     web = build_web(tmp_path, music_dir)
     scan(web)
     conn = connect(web.config.database.path)
-    offered = {mix["id"] for mix in mixes.available(conn, size=50)}
-    assert {mixes.genre_id(f"Genre{n}") for n in range(6)} <= offered and mixes.genre_id("Genre6") not in offered
+    shelf, more = mixes.available_all(conn, size=50)
+    offered = {mix["id"] for mix in [*shelf, *more]}
+    assert {"family-jazz", "family-world", "family-gospel", "family-blues", "family-soul", "family-classical"} <= offered and "family-metal" not in offered
     assert {"decade-1960", "decade-1970", "decade-1980", "decade-1990"} <= offered and "decade-2000" not in offered
     conn.close()

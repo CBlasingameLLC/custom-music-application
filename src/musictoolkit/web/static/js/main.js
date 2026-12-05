@@ -28,6 +28,7 @@ import { OrganizeView } from './views/organize.js';
 import { ConvertView } from './views/convert.js';
 import { DuplicatesView } from './views/duplicates.js';
 import { FillNamesView } from './views/fillnames.js';
+import { BetterMixesView } from './views/bettermixes.js';
 import { FixAlbumsView } from './views/fixalbums.js';
 import { FixAllView } from './views/fixall.js';
 import { MissingView } from './views/missing.js';
@@ -70,6 +71,7 @@ function View() {
       if (second === 'add-music') return html`<${AddMusicView} />`;
       if (second === 'names') return html`<${FillNamesView} />`;
       if (second === 'albums') return html`<${FixAlbumsView} />`;
+      if (second === 'mixes') return html`<${BetterMixesView} />`;
       if (second === 'fixall') return html`<${FixAllView} />`;
       if (second === 'organize') return html`<${OrganizeView} />`;
       if (second === 'convert') return html`<${ConvertView} />`;

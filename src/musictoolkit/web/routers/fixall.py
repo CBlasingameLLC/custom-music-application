@@ -26,7 +26,7 @@ logger = logging.getLogger("musictoolkit")
 
 router = APIRouter(prefix="/api/tools/fixall")
 
-ASKING = ("enrich", "years", "tracklists", "song-albums")  # the other jobs that ask MusicBrainz: one at a time, so that it is not asked twice as fast as it allows
+ASKING = ("enrich", "years", "tracklists", "song-albums", "mix-facts")  # the other jobs that ask MusicBrainz: one at a time, so that it is not asked twice as fast as it allows
 
 
 class StartBody(BaseModel):
