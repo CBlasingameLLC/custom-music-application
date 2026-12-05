@@ -15,6 +15,8 @@ test('only sensible saved values are kept', () => {
   assert.deepEqual(parseState('{"x":10.4,"y":-20,"width":900,"height":700,"maximized":true,"trayNoticeShown":false}'),
     { x: 10, y: -20, width: 900, height: 700, maximized: true, trayNoticeShown: false });
   assert.deepEqual(parseState('{"x":"10","y":null,"width":NaN,"maximized":"yes","other":1}'), {});
+  assert.deepEqual(parseState('{"pinned":false,"width":300}'), { pinned: false, width: 300 }, 'the mini player keeps whether it is kept on top');
+  assert.deepEqual(parseState('{"pinned":"yes"}'), {});
   assert.deepEqual(parseState('{"width":800}'), { width: 800 });
   for (const junk of ['', 'not json', 'null', '[1,2]', '"text"', '12']) assert.deepEqual(parseState(junk), {}, junk);
 });
@@ -126,4 +128,13 @@ test('nothing is written when there is nothing to read', () => {
   const saver = createSaver({ file: 'f', read: () => null, save: (...args) => saved.push(args), ...fakeTimers() });
   saver.flush();
   assert.deepEqual(saved, []);
+});
+
+test('a window with a smaller least size (the mini player) is not raised to the main window\'s', () => {
+  const small = { width: 240, height: 72 };
+  const start = { width: 360, height: 132 };
+  assert.deepEqual(fitToDisplays({ x: 50, y: 50, width: 260, height: 80 }, [SCREEN], start, small), { x: 50, y: 50, width: 260, height: 80 });
+  assert.deepEqual(fitToDisplays({ x: 50, y: 50, width: 100, height: 20 }, [SCREEN], start, small), { x: 50, y: 50, ...small }, 'raised to its own least');
+  assert.deepEqual(fitToDisplays({}, [SCREEN], start, small), start, 'and opens at its own size');
+  assert.deepEqual(fitToDisplays({ x: 50, y: 50, width: 260, height: 80 }, [SCREEN]), { x: 50, y: 50, ...MIN_SIZE }, 'where the main window is still held to its own least');
 });

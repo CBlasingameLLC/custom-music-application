@@ -39,11 +39,12 @@ WINDOWS = sys.platform == "win32"
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 BRIDGE = [
-    "desktopInfo", "mediaKeys", "onMediaKey", "onOpenFiles", "openExternal", "openPath", "pathForFile", "quit", "selectFile",
+    "desktopInfo", "mediaKeys", "mini", "onMediaKey", "onOpenFiles", "openExternal", "openPath", "pathForFile", "quit", "selectFile",
     "selectFolder", "setCloseAction", "setNowPlaying", "showItemInFolder", "takeOpenFiles", "update",
 ]
 SEEDED_WINDOW = {"x": 60, "y": 40, "width": 900, "height": 600, "maximized": False, "trayNoticeShown": True}
 UPDATE_BRIDGE = ["check", "install", "onStatus", "setAuto", "status"]
+MINI_BRIDGE = ["setPinned", "showApp", "state", "toggle"]
 failures: list[str] = []
 
 
@@ -362,6 +363,7 @@ def drive(args, command: list[str]) -> None:
 
             step("app updates")
             check(page.evaluate("Object.keys(window.mtk.update).sort()") == UPDATE_BRIDGE, f"window.mtk.update is exactly {UPDATE_BRIDGE}")
+            check(page.evaluate("Object.keys(window.mtk.mini).sort()") == MINI_BRIDGE, f"window.mtk.mini is exactly {MINI_BRIDGE}")
             update = page.evaluate("window.mtk.update.status()")
             version = page.evaluate("fetch('/api/about').then(r => r.json()).then(a => a.version)")
             check(update.get("current") == version, f"the app reports its own version ({update.get('current')} vs the backend's {version})")
@@ -424,6 +426,35 @@ def drive(args, command: list[str]) -> None:
             check(bool(wait_for(lambda: tracks_in_library(page) == before + 1, 30, 0.5)), "the song it was given joined the library")
             check(bool(wait_for(lambda: player_source(page) == "Opened files", 30, 0.5)), "and is playing, as an opened file")
 
+            step("the mini player")
+            mini_pages = lambda: [pg for pg in context.pages if pg.url.endswith("/static/mini.html")]  # noqa: E731
+            opened = page.evaluate("window.mtk.mini.toggle()")
+            check(opened == {"open": True}, f"the mini player's window opens ({opened})")
+            mini_page = wait_for(lambda: next(iter(mini_pages()), None), 20)
+            check(mini_page is not None, "and is a page of the app's own")
+            if mini_page is not None:
+                mini_page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "status of 404" not in m.text else None)
+                mini_page.on("pageerror", lambda e: problems.append(str(e)))
+                mini_page.wait_for_selector(".mw", timeout=20000)
+                shown = wait_for(lambda: mini_page.locator(".mw").get_attribute("data-state") == "playing", 15)
+                check(bool(shown), "it shows that something is playing: the two windows talk to each other")
+                main_title = page.locator(".pb-text .t1").first.inner_text()
+                check(mini_page.locator(".mw-title").inner_text() == main_title, f"and what ({main_title!r})")
+                check(mini_page.evaluate("document.querySelectorAll('audio').length") == 0, "it has no audio of its own")
+                state = mini_page.evaluate("window.mtk.mini.state()")
+                check(state == {"open": True, "pinned": True}, f"it is kept on top of the other windows until that is turned off ({state})")
+                check(mini_page.evaluate("window.mtk.mini.setPinned(false)") is False and mini_page.evaluate("window.mtk.mini.state()")["pinned"] is False, "and turning that off holds")
+                check(mini_page.evaluate("window.mtk.mini.setPinned(true)") is True, "and on again")
+                mini_page.get_by_role("button", name="Pause", exact=True).click()
+                check(bool(wait_for(lambda: page.get_by_role("button", name="Play", exact=True).count() > 0, 10)), "pause, pressed in the mini player, pauses the music in the main window")
+                check(bool(wait_for(lambda: mini_page.get_by_role("button", name="Play", exact=True).count() > 0, 10)), "and the mini player shows it")
+                mini_page.get_by_role("button", name="Play", exact=True).click()
+                check(bool(wait_for(lambda: page.get_by_role("button", name="Pause").count() > 0, 10)), "play, pressed there, plays again")
+                mini_page.evaluate("window.mtk.mini.showApp()")
+            closed = page.evaluate("window.mtk.mini.toggle()")
+            check(closed == {"open": False}, f"the same button puts it away ({closed})")
+            check(bool(wait_for(lambda: not mini_pages(), 10)), "and its window is gone")
+
             step("the bridge refuses other pages")
             page.goto(stranger_url)
             check(page.evaluate("typeof window.mtk") == "object", "the preload is attached to the foreign page (so the next check means something)")
@@ -434,8 +465,9 @@ def drive(args, command: list[str]) -> None:
                 "await window.mtk.update.status(), await window.mtk.update.check(), await window.mtk.update.install(), "
                 "await window.mtk.update.setAuto(false), await window.mtk.mediaKeys(), "
                 "await window.mtk.setNowPlaying({title: 'x', playing: true}), await window.mtk.setCloseAction('quit'), "
-                "await window.mtk.takeOpenFiles(), await window.mtk.desktopInfo(), await window.mtk.quit()])()")
-            check(answers == [None] * 14 and time.time() - started < 5, f"no dialog opens, nothing updates, nothing quits, and every call answers null ({answers})")
+                "await window.mtk.takeOpenFiles(), await window.mtk.desktopInfo(), await window.mtk.mini.toggle(), await window.mtk.mini.state(), "
+                "await window.mtk.mini.setPinned(false), await window.mtk.mini.showApp(), await window.mtk.quit()])()")
+            check(answers == [None] * 18 and time.time() - started < 5, f"no dialog opens, nothing updates, nothing quits, and every call answers null ({answers})")
             check(process.poll() is None and backend_up(backend_port), "the app is still running after a foreign page asked it to quit")
             page.goto(page_url)
             page.wait_for_selector(".sidebar", timeout=30000)

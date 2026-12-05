@@ -12,7 +12,7 @@ const MIN_VISIBLE = { width: 160, height: 100 }; // how much of the window must 
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
-/** What was saved ({x, y, width, height, maximized, trayNoticeShown}), keeping only what makes sense; {} if unusable. */
+/** What was saved ({x, y, width, height, maximized, trayNoticeShown, pinned}), keeping only what makes sense; {} if unusable. */
 function parseState(text) {
   let raw;
   try {
@@ -23,7 +23,7 @@ function parseState(text) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const state = {};
   for (const key of ['x', 'y', 'width', 'height']) if (isNumber(raw[key])) state[key] = Math.round(raw[key]);
-  for (const key of ['maximized', 'trayNoticeShown']) if (typeof raw[key] === 'boolean') state[key] = raw[key];
+  for (const key of ['maximized', 'trayNoticeShown', 'pinned']) if (typeof raw[key] === 'boolean') state[key] = raw[key];
   return state;
 }
 
@@ -38,15 +38,16 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low,
  * Where to open the window. `workAreas` are the usable rectangles ({x, y, width, height}) of the displays attached now:
  * a monitor that has been unplugged since must not strand the window off-screen. The saved place is used when enough of
  * the window would be on a display, and is moved back inside that display if it hangs over an edge; otherwise only the
- * size is returned and the system chooses the place.
+ * size is returned and the system chooses the place. `defaults` is the size to open at when none was saved, `min` the smallest the
+ * window may be (the main window's by default; the mini player's own).
  */
-function fitToDisplays(state, workAreas, defaults = DEFAULT_SIZE) {
+function fitToDisplays(state, workAreas, defaults = DEFAULT_SIZE, min = MIN_SIZE) {
   const areas = (Array.isArray(workAreas) ? workAreas : []).filter(
     (a) => a && [a.x, a.y, a.width, a.height].every(isNumber) && a.width > 0 && a.height > 0,
   );
   const size = {
-    width: Math.max(MIN_SIZE.width, isNumber(state.width) ? state.width : defaults.width),
-    height: Math.max(MIN_SIZE.height, isNumber(state.height) ? state.height : defaults.height),
+    width: Math.max(min.width, isNumber(state.width) ? state.width : defaults.width),
+    height: Math.max(min.height, isNumber(state.height) ? state.height : defaults.height),
   };
   if (!isNumber(state.x) || !isNumber(state.y) || !areas.length) return size;
 

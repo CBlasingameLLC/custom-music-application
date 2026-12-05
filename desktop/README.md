@@ -47,6 +47,8 @@ in the main process and ignored unless it comes from the backend's own origin.
 | `pathForFile(file)` | The path of a file dropped on the window (Electron's `webUtils`), or `null` |
 | `desktopInfo()` | `{tray, closeAction, hidden}`: whether a tray icon exists, for Diagnostics and the tests |
 | `quit()` | Quit the app (the Quit buttons in the tray menu and in Settings) |
+| `mini.toggle()` | Open the mini player's window, or put it away; answers `{open}` |
+| `mini.state()` / `mini.setPinned(on)` / `mini.showApp()` | For the mini player's own page: `{open, pinned}` (whether the window is kept on top), keep it on top or not (and remember that), and bring the main window forward |
 | `update.status()` / `update.check()` | The updater's state (`idle`, `checking`, `up-to-date`, `downloading`, `ready`, `error`, `disabled`) and a manual check |
 | `update.install()` / `update.setAuto(on)` | Restart into a downloaded update; switch the automatic checks on or off |
 | `update.onStatus(fn)` | Be told whenever the updater's state changes; returns an unsubscribe function |
@@ -62,7 +64,7 @@ cannot both fire.
 
 The app puts an icon by the clock (`tray.png`, with `tray@2x.png` for sharp
 screens, drawn from the same design as `build/icon.png`). Clicking it shows or
-hides the window; its menu has Show/Hide, Play/Pause, Next, Previous and Quit,
+hides the window; its menu has Show/Hide, Open/Close mini player, Play/Pause, Next, Previous and Quit,
 and its tooltip names what is playing. A computer with no notification area simply
 has no tray: the icon is created inside a `try`, and without it the close button always quits, so the
 window can never be hidden with no way back.
@@ -84,6 +86,21 @@ so a crash cannot leave half a file). On the next start the saved place is used 
 would be on a display that still exists; if the monitor it was on has been unplugged only the size is kept and
 the system places the window. A saved place that hangs over a screen edge is moved back inside. The logic takes
 the displays as plain rectangles and is tested without a screen.
+
+## The mini player
+
+A second, small window (`mini-window.js`) that loads `/static/mini.html` from the same backend and the same session as the main
+window. It has no frame (the page draws its own buttons, and is its own handle for dragging), can be made any size from 240 by 72
+up (it starts at 360 by 132, in the bottom right corner of the display the main window is on) and **stays on top of the other
+windows** until the pin in it is pressed. Its place, size and pin are saved to `mini-window.json` in the user-data folder, with the
+same care as the main window's (`window-state.js`: moved back inside a display if the one it was on is gone). It is opened and put
+away with `mini.toggle()` (the button beside the queue's, or `P`) and from the tray's menu, and it is closed when the main window is.
+
+It plays nothing. The main window is the only one that plays; the two pages talk to each other inside the browser engine over a
+`BroadcastChannel` (`src/musictoolkit/web/static/js/minirows.js` says what crosses and when), so none of that passes through this
+process, and the mini window is created with `backgroundThrottling: false` so that its clock keeps running behind other windows.
+What it asks of the shell is the four calls of `mini` above, answered only for the backend's own pages like the others.
+`npm test` covers `mini-window.js` with a stand-in window; `smoke_desktop.py` opens the real one in the installed app.
 
 ## Songs opened with the app
 
