@@ -6,6 +6,7 @@ import { href, jobs, library, loadSettings, notifyError, onJobFinished, toast, t
 import { cardStatus as namesStatus } from '../namerows.js';
 import { cardStatus as unplayableStatus } from '../unplayablerows.js';
 import { cardStatus as tracklistsStatus } from '../tracklistrows.js';
+import { cardStatus as mixesStatus } from '../mixrows.js';
 import { cardStatus as spreadsheetStatus } from '../spreadsheetrows.js';
 
 // ------------------------------------------------------------ hub
@@ -96,6 +97,13 @@ const TOOLS = [
     blurb: 'Ask MusicBrainz what each album holds. An album you have only some of lists every song, the ones you do not have greyed out, and its songs come in the order the artist chose.',
     status: (d) => tracklistsStatus(d.tracklists),
   },
+  {
+    path: '/tools/mixes',
+    icon: 'sparkles',
+    title: 'Better mixes',
+    blurb: 'A mix of one kind of music or one decade holds only songs that are known to be of it. Ask MusicBrainz the kind of music of the artists whose songs have no genre, and the year each song first came out, so that more songs are in the right mixes. Nothing in your files is changed.',
+    status: (d) => mixesStatus(d.mixes),
+  },
 ];
 
 export function ToolsView() {
@@ -112,7 +120,8 @@ export function ToolsView() {
   const { data: spreadsheet } = useAsync(() => api('/tools/spreadsheet/info').catch(() => null), [rev]);
   const { data: tracklists } = useAsync(() => api('/tools/tracklists/info').catch(() => null), [rev]);
   const { data: fixall } = useAsync(() => api('/tools/fixall/info').catch(() => null), [rev]);
-  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable, spreadsheet, tracklists, fixall };
+  const { data: mixes } = useAsync(() => api('/tools/mixes/info').catch(() => null), [rev]);
+  const data = { addMusic, enrich, names, albums, organize, convert, duplicates, missing, unplayable, spreadsheet, tracklists, fixall, mixes };
   return html`
     <${PageHeader} title="Library tools" subtitle="Keep your collection tidy. Every tool shows a preview first and can be undone." />
     <div class="tool-grid">

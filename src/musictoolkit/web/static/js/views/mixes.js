@@ -7,6 +7,7 @@ import { promptText } from '../dialogs.js';
 import { playQueue } from '../player.js';
 import { go, href, library, loadPlaylists, notifyError, toast } from '../state.js';
 import { staticFetch, TrackTable } from '../tracks.js';
+import { improveLine, whyLine } from '../mixrows.js';
 
 /** Queue a mix from its card. One with an order of its own (what you keep coming back to, what is new) is played in it. One that is only the day's draw has no order that means anything,
  *  and is played shuffled, so that it does not open with the same song all day. */
@@ -36,16 +37,23 @@ export function MixCard({ mix, onPlay }) {
 export function MixesView() {
   const rev = useStore(library, (s) => s.rev);
   const { data, error } = useAsync(() => api('/mixes', { params: { tz: viewerOffset() } }), [rev]);
+  const { data: better } = useAsync(() => api('/tools/mixes/info').catch(() => null), [rev]); // (what MusicBrainz could be asked, so that more songs are in a mix of their kind)
+  const more = data?.more || [];
+  const improve = improveLine(better);
   return html`
     <${PageHeader} title="Made for you" subtitle="Mixes drawn from your library and your listening. They change every day." />
     ${error ? html`<${Empty} icon="alert" title="The mixes could not be made">${error.message}<//>`
       : !data ? html`<${Spinner} />`
-      : data.items.length === 0
+      : data.items.length === 0 // (the other mixes are of kinds and decades of which the shelf shows some: with none on the shelf there are none to show)
         ? html`<${Empty} icon="sparkles" title="No mixes yet">
             <p>Mixes appear once there is enough to draw from: a library of a few dozen songs, and some listening. Songs you play here are logged, and your Spotify history can be imported.</p>
             <${Button} icon="upload" onClick=${() => go('/history/import')}>Import Spotify history<//>
           <//>`
-        : html`<div class="grid">${data.items.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}</div>`}`;
+        : html`<div class="grid">${data.items.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}</div>
+            ${more.length > 0 && html`<h2 class="section-title">More mixes</h2>
+              <p class="subtle">Each kind of music and each decade in your library has a mix, and a few of them are on the shelf each day. The rest are here, and each holds only songs that are known to be of it.</p>
+              <div class="grid">${more.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}</div>`}
+            ${improve && html`<p class="hint-card"><${Icon} name="sparkles" size=${14} /><span>${improve} <a href=${href('/tools/mixes')}>Open Better mixes</a></span></p>`}`}`;
 }
 
 export function MixView({ id }) {
@@ -81,6 +89,7 @@ export function MixView({ id }) {
         <h1>${mix.title}</h1>
         <p>${mix.subtitle}</p>
         <p class="subtle">${fmt.plural(mix.tracks.length, 'song')}, ${fmt.duration(seconds)}</p>
+        ${whyLine(mix) && html`<p class="subtle mix-why">${whyLine(mix)}</p>`}
         <div class="hero-actions">
           <${Button} kind="primary" icon="play" onClick=${() => play(null)}>Play<//>
           <${Button} icon="shuffle" onClick=${() => play(null, true)}>Shuffle<//>

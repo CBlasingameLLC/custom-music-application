@@ -6,10 +6,12 @@ from tests.conftest import ids_by_title
 
 
 def test_home_offers_only_the_mixes_the_library_can_fill(web) -> None:
-    items = web.client.get("/api/mixes").json()["items"]
+    answer = web.client.get("/api/mixes").json()
 
-    assert items == [] or all({"id", "title", "subtitle", "count", "cover_track_id"} <= set(i) for i in items)
-    assert all(i["count"] >= 8 for i in items), "nine songs cannot fill most mixes, which want eight or more of a kind"
+    assert set(answer) == {"items", "more"}, "today's shelf, and the mixes that are not on it today"
+    for items in answer.values():
+        assert items == [] or all({"id", "title", "subtitle", "count", "cover_track_id"} <= set(i) for i in items)
+        assert all(i["count"] >= 8 for i in items), "nine songs cannot fill most mixes, which want eight or more of a kind"
 
 
 def test_a_mix_opens_with_songs_in_play_order_and_an_unknown_one_is_a_clear_404(web) -> None:
@@ -21,6 +23,7 @@ def test_a_mix_opens_with_songs_in_play_order_and_an_unknown_one_is_a_clear_404(
 
     assert opened["title"] == "Your favorites" and sorted(t["title"] for t in opened["tracks"]) == ["Drift", "Glacier", "Polar Night"]
     assert opened["ordered"] is False, "a draw: the page plays it shuffled"
+    assert opened["why"] == "", "a mix of what you play has nothing to explain beyond its subtitle"
     missing = web.client.get("/api/mixes/no-such-mix")
     assert missing.status_code == 404 and "no such mix" in missing.json()["detail"]
     assert web.client.get("/api/mixes/unheard", params={"size": 2}).json()["tracks"].__len__() == 2
@@ -46,14 +49,14 @@ def shelves(monkeypatch):
     """Count how often the shelf is really worked out."""
     from musictoolkit.web import mixes
 
-    real = mixes.available
+    real = mixes.available_all
     calls = []
 
     def counting(conn, now=None, offset_minutes=0, size=mixes.DEFAULT_SIZE, minimum=mixes.MIN_TRACKS):
         calls.append((offset_minutes, size))
         return real(conn, now, offset_minutes, size, minimum)
 
-    monkeypatch.setattr(mixes, "available", counting)
+    monkeypatch.setattr(mixes, "available_all", counting)
     return calls
 
 
@@ -78,6 +81,10 @@ def test_a_different_time_zone_or_size_is_a_different_shelf(web, shelves) -> Non
     "INSERT INTO tracks (file_path, title) VALUES ('/new.mp3', 'New')",
     "UPDATE tracks SET favorite = 1 WHERE id = 1",
     "UPDATE tracks SET is_missing = 1 WHERE id = 2",
+    "UPDATE tracks SET genre = 'Zydeco' WHERE id = 1",  # (what the mixes know of the songs: the kind of music of a song ...)
+    "UPDATE tracks SET year = 1999 WHERE id = 1",  # (... and its year ...)
+    "INSERT INTO artist_genres (artist_key, artist, status, tags, fetched_at) VALUES ('x', 'X', 'none', '[]', '2026-12-05T00:00:00+00:00')",  # (... and what MusicBrainz said of an artist ...)
+    "INSERT INTO song_years (artist_key, title_key, artist, title, status, recordings, fetched_at) VALUES ('x', 'y', 'X', 'Y', 'none', '[]', '2026-12-05T00:00:00+00:00')",  # (... and of a song)
 ])
 def test_a_change_to_the_library_or_the_history_makes_the_shelf_be_worked_out_again(web, shelves, change) -> None:
     web.client.get("/api/mixes")

@@ -4,6 +4,7 @@ import musicbrainzngs
 import requests
 
 _configured = False
+ARTISTS_ASKED = 5  # artists asked for a name when the kind of music of an artist is looked for (the first that is the name is the one)
 RECORDINGS_ASKED = 25  # recordings asked for a song when its album is looked for (MusicBrainz allows 100; a song that was played live many times has many recordings of its name)
 
 
@@ -22,6 +23,14 @@ def search_recording(artist: str, title: str, limit: int = 5) -> list[dict]:
         raise RuntimeError("musicbrainz_client.configure() must be called first")
     result = musicbrainzngs.search_recordings(artist=artist, recording=title, limit=limit)
     return result.get("recording-list", [])
+
+
+def search_artists(name: str, limit: int = 5) -> list[dict]:
+    """The artists of MusicBrainz that have this name, best match first, each with its tags (the kinds of music that people gave it, with how many gave each)."""
+    if not _configured:
+        raise RuntimeError("musicbrainz_client.configure() must be called first")
+    result = musicbrainzngs.search_artists(artist=name, limit=limit)
+    return result.get("artist-list", [])
 
 
 def search_release_groups(query: str, limit: int = 25) -> list[dict]:
@@ -99,6 +108,9 @@ class Lookup:
 
     def search_groups(self, query: str) -> list[dict]:
         return search_release_groups(query, limit=10)
+
+    def search_artists(self, name: str) -> list[dict]:
+        return search_artists(name, limit=ARTISTS_ASKED)
 
     def search_recordings(self, artist: str, title: str) -> list[dict]:
         """The recordings of a song (with the releases each is on), as many as a song that has been recorded and played live many times needs for its studio recording to be among them."""
