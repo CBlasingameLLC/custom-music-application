@@ -298,7 +298,10 @@ const mini = createMini({
   stateFile: () => path.join(app.getPath('userData'), 'mini-window.json'),
   workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   home: () => (win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()).workArea : screen.getPrimaryDisplay().workArea),
-  onChange: () => updateTray(),
+  onChange: (open) => {
+    desktopLog(`the mini player's window is ${open ? 'open' : 'gone'}`);
+    updateTray();
+  },
   create: (bounds) => {
     const window = new BrowserWindow({
       ...bounds,
@@ -327,6 +330,8 @@ const mini = createMini({
       return { action: 'deny' };
     });
     window.once('ready-to-show', () => window.show());
+    window.webContents.on('did-finish-load', () => desktopLog(`the mini player's page is loaded (${window.webContents.getURL()}, bounds=${JSON.stringify(window.getBounds())})`));
+    window.webContents.on('did-fail-load', (_event, code, description, url) => desktopLog(`the mini player's page did not load: ${description} (${code}) ${url}`));
     window.loadURL(`${backendOrigin}${MINI_PATH}`);
     return window;
   },

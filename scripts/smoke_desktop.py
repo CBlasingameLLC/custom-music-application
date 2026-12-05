@@ -78,13 +78,21 @@ def kill_tree(process: subprocess.Popen) -> None:
         subprocess.run("pkill -f '[d]ashboard --port' || true", shell=True)
 
 
-def wait_for(predicate, seconds: float, interval: float = 0.25):
+def wait_for(predicate, seconds: float, interval: float = 0.25, pump=None):
+    """Poll `predicate` until it answers something true (that answer) or `seconds` have passed (None).
+
+    Playwright's synchronous API hears of what happens in the browser - a window that opened, a window that closed - only while one of its own calls is running; a script that merely sleeps never
+    hears of it, and `context.pages` stays as it was (measured: one page after three seconds of `time.sleep`, two after `page.wait_for_timeout(300)`). A predicate that looks at `context.pages` passes
+    a page as `pump`, and the wait between two looks is that page's own `wait_for_timeout`."""
     deadline = time.time() + seconds
     while time.time() < deadline:
         value = predicate()
         if value:
             return value
-        time.sleep(interval)
+        if pump is None:
+            time.sleep(interval)
+        else:
+            pump.wait_for_timeout(int(interval * 1000))
     return None
 
 
@@ -430,8 +438,10 @@ def drive(args, command: list[str]) -> None:
             mini_pages = lambda: [pg for pg in context.pages if pg.url.endswith("/static/mini.html")]  # noqa: E731
             opened = page.evaluate("window.mtk.mini.toggle()")
             check(opened == {"open": True}, f"the mini player's window opens ({opened})")
-            mini_page = wait_for(lambda: next(iter(mini_pages()), None), 20)
+            mini_page = wait_for(lambda: next(iter(mini_pages()), None), 20, pump=page)
             check(mini_page is not None, "and is a page of the app's own")
+            if mini_page is None:
+                print(f"  info  the pages that the browser has: {[pg.url for pg in context.pages]}", flush=True)
             if mini_page is not None:
                 mini_page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "status of 404" not in m.text else None)
                 mini_page.on("pageerror", lambda e: problems.append(str(e)))
@@ -445,15 +455,16 @@ def drive(args, command: list[str]) -> None:
                 check(state == {"open": True, "pinned": True}, f"it is kept on top of the other windows until that is turned off ({state})")
                 check(mini_page.evaluate("window.mtk.mini.setPinned(false)") is False and mini_page.evaluate("window.mtk.mini.state()")["pinned"] is False, "and turning that off holds")
                 check(mini_page.evaluate("window.mtk.mini.setPinned(true)") is True, "and on again")
+                playing_now = lambda: page.evaluate("import('/static/js/player.js').then((m) => m.player.get().playing)")  # (the player itself, not a label that other buttons may share)
                 mini_page.get_by_role("button", name="Pause", exact=True).click()
-                check(bool(wait_for(lambda: page.get_by_role("button", name="Play", exact=True).count() > 0, 10)), "pause, pressed in the mini player, pauses the music in the main window")
+                check(bool(wait_for(lambda: not playing_now(), 10)), "pause, pressed in the mini player, pauses the music in the main window")
                 check(bool(wait_for(lambda: mini_page.get_by_role("button", name="Play", exact=True).count() > 0, 10)), "and the mini player shows it")
                 mini_page.get_by_role("button", name="Play", exact=True).click()
-                check(bool(wait_for(lambda: page.get_by_role("button", name="Pause").count() > 0, 10)), "play, pressed there, plays again")
+                check(bool(wait_for(playing_now, 10)), "play, pressed there, plays again")
                 mini_page.evaluate("window.mtk.mini.showApp()")
             closed = page.evaluate("window.mtk.mini.toggle()")
             check(closed == {"open": False}, f"the same button puts it away ({closed})")
-            check(bool(wait_for(lambda: not mini_pages(), 10)), "and its window is gone")
+            check(bool(wait_for(lambda: not mini_pages(), 10, pump=page)), "and its window is gone")
 
             step("the bridge refuses other pages")
             page.goto(stranger_url)
@@ -480,10 +491,10 @@ def drive(args, command: list[str]) -> None:
                 step("navigation stays inside the app")
                 before = len(stranger_hits)
                 page.evaluate(f"setTimeout(() => {{ location.href = {json.dumps(stranger_url + 'blocked')} }}, 0)")
-                time.sleep(1.5)
+                page.wait_for_timeout(1500)  # (not time.sleep: see wait_for, the page's address and the list of windows are only heard of while Playwright is running a call)
                 check(page.url.startswith(f"http://127.0.0.1:{backend_port}/"), "a page-initiated navigation to another site is blocked")
                 page.evaluate(f"window.open({json.dumps(stranger_url + 'popup')})")
-                time.sleep(1.5)
+                page.wait_for_timeout(1500)
                 check(len(context.pages) == 1, "window.open does not create a window")
                 check(len(stranger_hits) == before, "the other site never received a request from the window")
 
