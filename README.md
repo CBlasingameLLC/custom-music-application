@@ -25,11 +25,12 @@ background, and installs it when you close the app (or right away from
 Settings, Updates, "Restart and install"). Switch it off in the same card.
 Installs of 0.2.0 or older have no updater: install 0.3.0 once by hand.
 
-## What it does (v0.39.0)
+## What it does (v0.40.0)
 
 | Area | Features |
 |---|---|
 | **Playback** | In-app player: queue (drag to reorder, play next, save as playlist), shuffle (a Shuffle button, or Play while shuffle is on, opens with any song that can be played, not always the first of the list; a song you press still opens its list), repeat all/one, seek, volume, ReplayGain loudness leveling, gapless playback and crossfade (up to 12 s), 10-band equalizer with presets, sleep timer, resume where you left off, keyboard media keys (desktop app) |
+| **Mini player** | A small window of its own for what is playing (the button beside the queue's, or `P`): the picture, title and artist, a heart, the place in the song (drag it to seek), previous, play or pause, next, shuffle, repeat and the volume. **Drag its edges to make it any size and it changes shape to fit**: from 72 px high a single line (the picture, what plays, play and next), then a bar with the place in the song (and the volume beside the buttons from 480 px wide), and from 230 px high a card with a large picture above the buttons (and the volume from 420 px high). In the desktop app it is a second window without a frame that **stays on top of the other windows** (the pin in it turns that off) and is remembered with its place and size; it is in the tray's menu too. In a browser it is a pop-up window, which the browser places and sizes. It plays nothing itself: the main window plays, tells it what is playing a few times a second and does what it asks, and it says so when that window is gone. It follows the theme and accent chosen in the app |
 | **Browse** | Home shelves, Songs (virtualized; timed against a synthetic library of 100,000 songs and 300,000 plays with `scripts/perf_synthetic.py`: Home, Songs, Albums, Artists, mixes and radio answer in under half a second), Albums, Artists, Favorites, Recently played, instant search |
 | **Filters** | Genre, rating, year, favorites, never played, recently added, plus a rule builder (any/all of: text, number, date and yes/no fields). Save any filter as a **smart playlist** |
 | **Playlists** | Manual and smart playlists, drag-to-reorder, import / export `.m3u8` |
@@ -415,6 +416,7 @@ It has been run against a stand-in for the `tailscale` command and in Chromium, 
 | `Shift` + `←` `→` | Previous / next | `Q` | Queue |
 | `Shift` + `↑` `↓` | Volume | `N` | Now playing |
 | `/` | Search | `L` | Favorite the current song (or station) |
+| `P` | Mini player (open or put away) | | |
 
 In a table of songs, Tab reaches the table once (its column headers are the next stops, `Enter` sorts):
 

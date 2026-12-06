@@ -11,10 +11,11 @@ function tooltipText({ title, artist, playing } = {}) {
   return text.length > MAX_TOOLTIP ? `${text.slice(0, MAX_TOOLTIP - 3)}...` : text;
 }
 
-/** Menu items for Electron's Menu.buildFromTemplate. `actions` supplies toggleWindow, playPause, next, previous, quit. */
-function trayMenuTemplate({ windowVisible, playing, hasTrack }, actions) {
+/** Menu items for Electron's Menu.buildFromTemplate. `actions` supplies toggleWindow, toggleMini, playPause, next, previous, quit. */
+function trayMenuTemplate({ windowVisible, miniOpen, playing, hasTrack }, actions) {
   return [
     { label: windowVisible ? 'Hide Music Toolkit' : 'Show Music Toolkit', click: actions.toggleWindow },
+    { label: miniOpen ? 'Close mini player' : 'Open mini player', click: actions.toggleMini },
     { type: 'separator' },
     { label: playing ? 'Pause' : 'Play', enabled: Boolean(hasTrack), click: actions.playPause },
     { label: 'Next', enabled: Boolean(hasTrack), click: actions.next },

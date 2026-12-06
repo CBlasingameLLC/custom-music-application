@@ -10,6 +10,7 @@ import { installOpenFiles } from './openfiles.js';
 import './dj.js';
 import { loadJam } from './jam.js';
 import { loadVoice } from './voice.js';
+import { miniAvailable, startMiniHost, toggleMini } from './minihost.js';
 import { keepSignedIn } from './remember.js';
 import { MiniPlayer, MoreSheet, PlayerBar, QueueDrawer, Sidebar, TabBar, TopBar } from './views/shell.js';
 import { AlbumsView, AlbumView, ArtistsView, ArtistView, HomeView, SearchView, SongsView } from './views/library.js';
@@ -107,6 +108,7 @@ function useShortcuts() {
         case 'r': cycleRepeat(); break;
         case 'q': ui.set({ queueOpen: !ui.get().queueOpen }); break;
         case 'n': go('/now'); break;
+        case 'p': if (miniAvailable()) toggleMini(); break; // (the mini Player: a small window to keep beside what you are doing)
         case 'l': { // favorite what is playing: a song, or a radio station
           const item = current(s);
           if (item && isTrack(item)) setFavorite([item], !item.favorite).catch(() => {});
@@ -239,6 +241,7 @@ loadSettings().catch(() => {});
 loadFacets().catch(() => {});
 loadPlaylists().catch(() => {});
 restoreQueue();
+startMiniHost(); // (the mini player window, if one is opened, is told what plays here)
 if (!window.mtk) keepSignedIn(); // (the desktop window has no sign-in to keep: its token is new at every launch)
 
 // Installed as an app (Home Screen, Dock), the page says what is wrong when the server cannot be reached (see sw.js). Not in the

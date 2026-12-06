@@ -8,6 +8,7 @@ const { createCloseSetting, shouldKeepRunning, cleanNowPlaying } = require('./cl
 const { filesFromArgv } = require('./launch.js');
 const { tooltipText, trayMenuTemplate } = require('./tray-menu.js');
 const { MIN_SIZE, createSaver, fitToDisplays, loadState } = require('./window-state.js');
+const { PATH: MINI_PATH, createMini } = require('./mini-window.js');
 
 // Chromium's own media-key handling would swallow the keys before the global
 // shortcuts registered below ever see them.
@@ -120,6 +121,15 @@ function registerBridge() {
   });
   handle('desktop-info', () => ({ tray: Boolean(tray), closeAction: closeSetting.get(), hidden: Boolean(win && !win.isVisible()) }));
 
+  // The mini player: opened and put away from the page (and the tray); its own page asks whether it is kept on top, and to keep it so or not, and for the main window to come forward.
+  handle('mini-toggle', () => ({ open: mini.toggle() }));
+  handle('mini-state', () => ({ open: mini.isOpen(), pinned: mini.pinned() }));
+  handle('mini-pin', (on) => mini.setPinned(Boolean(on)));
+  handle('mini-show-app', () => {
+    showWindow();
+    return true;
+  });
+
   handle('update-status', () => updater.status());
   handle('update-check', () => updater.check());
   handle('update-install', () => updater.install());
@@ -223,6 +233,7 @@ const sendKey = (key) => {
 
 const trayActions = {
   toggleWindow,
+  toggleMini: () => mini.toggle(),
   playPause: () => sendKey('playpause'),
   next: () => sendKey('next'),
   previous: () => sendKey('previous'),
@@ -233,7 +244,7 @@ function updateTray() {
   if (!tray) return;
   try {
     const visible = Boolean(win && !win.isDestroyed() && win.isVisible());
-    tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate({ windowVisible: visible, playing: nowPlaying.playing, hasTrack: nowPlaying.hasTrack }, trayActions)));
+    tray.setContextMenu(Menu.buildFromTemplate(trayMenuTemplate({ windowVisible: visible, miniOpen: mini.isOpen(), playing: nowPlaying.playing, hasTrack: nowPlaying.hasTrack }, trayActions)));
     tray.setToolTip(tooltipText(nowPlaying));
   } catch (err) {
     desktopLog(`the tray could not be updated: ${err && err.message}`);
@@ -277,6 +288,54 @@ function handOverFiles(files) {
   pendingFiles.push(...files);
   if (pageListening && win && !win.isDestroyed()) win.webContents.send('open-files', pendingFiles.splice(0));
 }
+
+// ---- the mini player ----------------------------------------------------------------------------------------------
+
+// A second window, small and without a frame (the page draws its own buttons and is its own handle for dragging), that the person can make any size from a line to a card and keep on top of the
+// others. It loads a page of the same backend and the same session as the main window, which is the only one that plays: the two pages talk to each other over a BroadcastChannel inside the
+// engine (src/musictoolkit/web/static/js/minirows.js), nothing of that passes through this process. The decisions that need no screen are in mini-window.js.
+const mini = createMini({
+  stateFile: () => path.join(app.getPath('userData'), 'mini-window.json'),
+  workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
+  home: () => (win && !win.isDestroyed() ? screen.getDisplayMatching(win.getBounds()).workArea : screen.getPrimaryDisplay().workArea),
+  onChange: (open) => {
+    desktopLog(`the mini player's window is ${open ? 'open' : 'gone'}`);
+    updateTray();
+  },
+  create: (bounds) => {
+    const window = new BrowserWindow({
+      ...bounds,
+      frame: false,
+      maximizable: false,
+      fullscreenable: false,
+      show: false,
+      title: 'Music Toolkit',
+      backgroundColor: '#0d0f14',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        backgroundThrottling: false, // (its clock runs while the window is behind others)
+      },
+    });
+    window.setMenuBarVisibility(false);
+    window.webContents.on('will-navigate', (event, url) => {
+      if (originOf(url) === backendOrigin) return;
+      event.preventDefault();
+      openExternally(url);
+    });
+    window.webContents.setWindowOpenHandler(({ url }) => {
+      openExternally(url);
+      return { action: 'deny' };
+    });
+    window.once('ready-to-show', () => window.show());
+    window.webContents.on('did-finish-load', () => desktopLog(`the mini player's page is loaded (${window.webContents.getURL()}, bounds=${JSON.stringify(window.getBounds())})`));
+    window.webContents.on('did-fail-load', (_event, code, description, url) => desktopLog(`the mini player's page did not load: ${description} (${code}) ${url}`));
+    window.loadURL(`${backendOrigin}${MINI_PATH}`);
+    return window;
+  },
+});
 
 // ---- the window ---------------------------------------------------------------------------------------------------
 
@@ -341,6 +400,7 @@ function createWindow(pageUrl) {
   win.on('closed', () => {
     desktopLog('the window is closed');
     win = null;
+    mini.close(); // (it has nothing to show without the window that plays, and a window left open would keep the app from quitting)
   });
   win.loadURL(pageUrl);
 }

@@ -18,18 +18,18 @@ test('a long title is cut to what Windows will show', () => {
   assert.ok(text.endsWith('...') && MAX_TOOLTIP < 127);
 });
 
-test('the tray menu offers the window, the transport and quit', () => {
+test('the tray menu offers the window, the mini player, the transport and quit', () => {
   const calls = [];
-  const actions = Object.fromEntries(['toggleWindow', 'playPause', 'next', 'previous', 'quit'].map((name) => [name, () => calls.push(name)]));
-  const idle = trayMenuTemplate({ windowVisible: true, playing: false, hasTrack: false }, actions);
-  assert.deepEqual(idle.map((item) => item.label || item.type), ['Hide Music Toolkit', 'separator', 'Play', 'Next', 'Previous', 'separator', 'Quit Music Toolkit']);
+  const actions = Object.fromEntries(['toggleWindow', 'toggleMini', 'playPause', 'next', 'previous', 'quit'].map((name) => [name, () => calls.push(name)]));
+  const idle = trayMenuTemplate({ windowVisible: true, miniOpen: false, playing: false, hasTrack: false }, actions);
+  assert.deepEqual(idle.map((item) => item.label || item.type), ['Hide Music Toolkit', 'Open mini player', 'separator', 'Play', 'Next', 'Previous', 'separator', 'Quit Music Toolkit']);
   assert.deepEqual(idle.filter((item) => 'enabled' in item).map((item) => item.enabled), [false, false, false], 'nothing to control until a song is queued');
 
-  const playing = trayMenuTemplate({ windowVisible: false, playing: true, hasTrack: true }, actions);
-  assert.deepEqual(playing.map((item) => item.label).filter(Boolean), ['Show Music Toolkit', 'Pause', 'Next', 'Previous', 'Quit Music Toolkit']);
+  const playing = trayMenuTemplate({ windowVisible: false, miniOpen: true, playing: true, hasTrack: true }, actions);
+  assert.deepEqual(playing.map((item) => item.label).filter(Boolean), ['Show Music Toolkit', 'Close mini player', 'Pause', 'Next', 'Previous', 'Quit Music Toolkit']);
   assert.ok(playing.filter((item) => 'enabled' in item).every((item) => item.enabled));
   for (const item of playing) item.click?.();
-  assert.deepEqual(calls, ['toggleWindow', 'playPause', 'next', 'previous', 'quit']);
+  assert.deepEqual(calls, ['toggleWindow', 'toggleMini', 'playPause', 'next', 'previous', 'quit']);
 });
 
 test('what the close button does follows the setting, and an unknown setting means the default', () => {

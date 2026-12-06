@@ -53,6 +53,13 @@ contextBridge.exposeInMainWorld('mtk', {
     mediaKeyListeners.add(listener);
     return () => mediaKeyListeners.delete(listener);
   },
+  // The mini player window: opened and put away from the main page; its own page asks whether it is kept on top, and to keep it so (or not), and for the main window to come forward.
+  mini: {
+    toggle: () => ipcRenderer.invoke('mini-toggle'),
+    state: () => ipcRenderer.invoke('mini-state'),
+    setPinned: (on) => ipcRenderer.invoke('mini-pin', Boolean(on)),
+    showApp: () => ipcRenderer.invoke('mini-show-app'),
+  },
   update: {
     status: () => ipcRenderer.invoke('update-status'),
     check: () => ipcRenderer.invoke('update-check'),

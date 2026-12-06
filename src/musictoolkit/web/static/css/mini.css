@@ -1,0 +1,81 @@
+/* The mini player (mini.html): a small window of its own, drawn from the tokens of app.css. Its shape (micro, bar, card) is chosen by js/minirows.js from the size of the window. */
+
+html, body.mini-page { height: 100%; margin: 0; background: var(--bg-elev); }
+.mini-page #mini { height: 100%; }
+
+.mw {
+  position: fixed; inset: 0; box-sizing: border-box; display: grid; gap: 10px; padding: 10px; overflow: hidden;
+  background: var(--bg-elev); color: var(--text); font-family: var(--font); border: 1px solid var(--border);
+  -webkit-app-region: drag; user-select: none; -webkit-user-select: none;
+}
+.mw button, .mw input { -webkit-app-region: no-drag; }
+
+/* the buttons of the window itself, in its corner */
+.mw-top { position: absolute; top: 4px; right: 4px; z-index: 2; display: flex; gap: 2px; }
+.mw-ctl.small { width: 24px; height: 24px; border-radius: 6px; background: color-mix(in srgb, var(--bg-elev) 72%, transparent); }
+
+/* the buttons that drive playback */
+.mw-ctl { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--text-dim); cursor: pointer; flex: none; }
+.mw-ctl:hover { background: var(--bg-hover); color: var(--text); }
+.mw-ctl.on { color: var(--accent); }
+.mw-ctl.heart.on { color: #ff5d8f; }
+.mw-ctl:disabled { opacity: 0.4; cursor: default; }
+.mw-ctl:focus-visible, .mw .slider:focus-visible, .mw-play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mw-play { width: 40px; height: 40px; flex: none; }
+
+/* the picture: a square as large as the room it has (a box that is the size of the room, and the picture the smaller of its two sides) */
+.mw-artbox { container-type: size; display: grid; place-items: center; min-width: 0; min-height: 0; }
+.mw-art { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); }
+.mw-art .cover { height: 100%; border-radius: 8px; }
+
+.mw-body { display: grid; gap: 6px; min-width: 0; align-content: center; }
+.mw-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mw-text { min-width: 0; flex: 0 1 auto; }
+.mw-title { font-size: 14px; font-weight: 650; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-sub { font-size: 12px; line-height: 1.3; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mw-seek { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mw-seek .slider { flex: 1; min-width: 0; }
+.mw-seek .time { font-size: 11px; min-width: 34px; }
+.mw-controls { display: flex; align-items: center; gap: 2px; }
+.mw-volume { display: flex; align-items: center; gap: 6px; }
+/* (app.css hides the volume slider of the player bar in a window narrower than 900 px, as a phone's: this small window is always narrow, and has the room for it when it shows the row) */
+.mw .mw-volume .slider.volume { display: block; flex: 1; min-width: 0; width: auto; }
+.mw-idle { grid-column: 1 / -1; align-self: center; justify-self: center; display: grid; gap: 4px; padding: 0 28px; text-align: center; }
+.mw-idle span { font-size: 12px; color: var(--text-dim); line-height: 1.4; }
+.mw-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--border); }
+.mw-progress::after { content: ""; display: block; height: 100%; width: var(--pct, 0%); background: var(--accent); }
+.mw:not(.micro) .mw-progress { display: none; }
+
+/* bar: the picture beside the title, the place in the song and the buttons (and the volume, beside the buttons, when the window is wide enough). The row is as tall as the window: nothing makes it taller. */
+.mw.bar { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+.mw.bar .mw-artbox { height: 100%; aspect-ratio: 1; }
+.mw.bar .mw-body { gap: 4px; container-type: inline-size; }
+.mw.bar .mw-line { padding-right: 52px; } /* (clear of the buttons of the window itself: two, and three where the window can be kept on top) */
+.mw.bar:has(.mw-top > :nth-child(3)) .mw-line { padding-right: 78px; }
+.mw.bar .mw-controls { justify-content: flex-start; margin-left: -6px; }
+.mw.bar .mw-play { width: 36px; height: 36px; }
+.mw.bar[data-volume="true"] .mw-body { grid-template-columns: minmax(0, 1fr) minmax(96px, 150px); column-gap: 10px; }
+.mw.bar[data-volume="true"] .mw-line, .mw.bar[data-volume="true"] .mw-seek { grid-column: 1 / -1; }
+.mw.bar[data-volume="true"] .mw-controls { grid-column: 1; }
+.mw.bar[data-volume="true"] .mw-volume { grid-column: 2; }
+@container (max-width: 190px) { .mw-controls .optional { display: none; } } /* (a narrow bar keeps the buttons that matter: previous, play, next) */
+
+/* card: the picture above all of that */
+.mw.card { grid-template-rows: minmax(0, 1fr) auto; padding: 12px; }
+.mw.card .mw-body { container-type: inline-size; }
+.mw.card .mw-title { font-size: 18px; }
+.mw.card .mw-sub { font-size: 13px; }
+.mw.card .mw-controls { justify-content: center; gap: 6px; }
+.mw.card .mw-controls .mw-play { width: 48px; height: 48px; }
+
+/* micro: a line, the picture, what plays and play and next */
+.mw.micro { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; }
+.mw.micro .mw-artbox { height: 100%; aspect-ratio: 1; }
+.mw.micro .mw-body, .mw.micro .mw-line { display: contents; }
+.mw.micro .mw-text { align-self: center; }
+.mw.micro .mw-seek, .mw.micro .mw-volume, .mw.micro .optional, .mw.micro .mw-line > .mw-ctl { display: none; }
+.mw.micro .mw-controls { padding-right: 4px; }
+.mw.micro .mw-top { opacity: 0; left: 4px; right: auto; } /* (over the picture, which is no button: at the right they would lie over the top of Next, in a window that is 72 px high) */
+.mw.micro:hover .mw-top, .mw.micro:focus-within .mw-top { opacity: 1; }
+.mw.micro .mw-idle { padding: 0 8px; }
+.mw.micro .mw-idle span { display: none; }

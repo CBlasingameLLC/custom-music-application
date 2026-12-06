@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.39.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.40.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -163,7 +163,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.39.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.40.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -624,11 +624,11 @@ The app cannot do that itself. It runs as `mtk`, which may write its data and th
 
 ### Once: put the updater on the server
 
-This is the last update that needs a terminal. The server has to be on 0.23.0 or newer (if it is not, update it with the block under *Update* below, to `v0.39.0`, first). The block is also shown in Settings, Update this server, on a server that does not have the updater yet:
+This is the last update that needs a terminal. The server has to be on 0.23.0 or newer (if it is not, update it with the block under *Update* below, to `v0.40.0`, first). The block is also shown in Settings, Update this server, on a server that does not have the updater yet:
 
 ```bash
 cd ~/custom-music-application 2>/dev/null || { cd ~ && git clone https://github.com/CBlasingameLLC/custom-music-application.git && cd custom-music-application; }
-git fetch --tags && git checkout v0.39.0
+git fetch --tags && git checkout v0.40.0
 sudo install -m 0755 packaging/linux/musictoolkit-update /usr/local/sbin/musictoolkit-update
 sudo install -m 0644 packaging/linux/musictoolkit-update.service packaging/linux/musictoolkit-update.path /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path
@@ -657,7 +657,7 @@ The page asks for the version it was showing, and only that one is installed: a 
 ### From a terminal, with the same safety
 
 ```bash
-echo v0.39.0 | sudo -u mtk tee /var/lib/musictoolkit/update-request >/dev/null
+echo v0.40.0 | sudo -u mtk tee /var/lib/musictoolkit/update-request >/dev/null
 journalctl -u musictoolkit-update -f          # what it is doing, step by step
 cat /run/musictoolkit-update/status.json      # what Settings shows
 ```
@@ -687,7 +687,7 @@ From 0.23.0 on, *Update from the app* above does this from Settings, and puts th
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.39.0`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.40.0`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \

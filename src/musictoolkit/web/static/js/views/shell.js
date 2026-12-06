@@ -8,6 +8,7 @@ import { QueueList } from './nowplaying.js';
 import { Heart, Seek, Transport } from './transport.js';
 import { startRadio } from '../tracks.js';
 import { jam } from '../jam.js';
+import { miniAvailable, toggleMini } from '../minihost.js';
 import { desktop, enc, go, href, jobs, layout, library, loadPlaylists, notifyError, route, setTheme, ui, updates } from '../state.js';
 import { taskLine } from '../trashrows.js';
 import { taskLine as unplayableLine } from '../unplayablerows.js';
@@ -241,6 +242,7 @@ export function PlayerBar() {
       ${episode && html`<button class="speed-btn" title="Playback speed" aria-label=${`Playback speed ${speedLabel(s.speed)}. Press to change it`} onClick=${() => setSpeed(nextSpeed(s.speed))}>${speedLabel(s.speed)}</button>`}
       <${IconButton} icon="mic" title=${song ? 'Now Playing and lyrics' : 'Now Playing'} onClick=${() => go('/now')} />
       <${IconButton} icon="queue" title="Queue" active=${queueOpen} onClick=${() => ui.set({ queueOpen: !queueOpen })} />
+      ${miniAvailable() && html`<${IconButton} icon="pip" title="Mini player" onClick=${toggleMini} />`}
       ${!PLAIN && html`<${IconButton} icon=${volumeIcon} title=${s.muted ? 'Unmute' : 'Mute'} onClick=${toggleMute} />
         <input class="slider volume" type="range" min="0" max="1" step="0.01" value=${s.muted ? 0 : s.volume} aria-label="Volume"
           aria-valuetext=${s.muted ? 'Muted' : `${Math.round(s.volume * 100)} percent`}
