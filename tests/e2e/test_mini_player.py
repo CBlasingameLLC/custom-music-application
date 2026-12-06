@@ -395,6 +395,34 @@ def test_a_new_window_is_told_at_once(playing, live):
         assert not problems, "\n".join(problems)
 
 
+def test_a_window_opened_after_the_song_was_over_says_play_and_a_song_begun_later_brings_pause(playing, live):
+    """The window's data-state is "playing" for any song it shows, over or not: what says that music plays is the button, Play for a song that is over and Pause once one begins. (The installer's own
+    test once waited 30 s for a Pause that was not there: it pressed it on a song of one second that a runner, slow to open the window, had played to its end by then.)"""
+    playing.evaluate(
+        f"""{PLAYER}.then(async (m) => {{
+          const {{ items }} = await fetch('/api/tracks?limit=50&sort=title').then((r) => r.json());
+          await m.playQueue(items.slice(0, 1), 0);
+        }})"""
+    )
+    wait_until(playing, f"{PLAYER}.then((m) => m.player.get().playing && m.deckState().decks.some((d) => d.time > 0.2))", 15)
+    playing.evaluate(f"{PLAYER}.then((m) => {{ const deck = m.deckState().decks.find((d) => d.time > 0.2); m.seek(deck.duration - 0.3); }})")
+    wait_until(playing, f"{PLAYER}.then((m) => !m.player.get().playing)", 15)  # (the only song is over, and nothing follows it)
+    late = playing.context.new_page()
+    problems = watched(late)
+    late.set_viewport_size({"width": 360, "height": 132})
+    late.goto(live.base + MINI)
+    expect(late.locator(".mw")).to_have_attribute("data-state", "playing")  # (it shows the song that was)
+    expect(late.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    expect(late.get_by_role("button", name="Pause", exact=True)).to_have_count(0)
+    playing.locator(".trow").first.locator(".t1").dblclick()  # (a song that begins now reaches a window that is already open)
+    expect(late.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(late.locator(".mw-title")).to_have_text(state(playing)["title"])
+    late.get_by_role("button", name="Pause", exact=True).click()
+    wait_until(playing, f"{PLAYER}.then((m) => !m.player.get().playing)", 5)
+    late.close()
+    assert not problems, "\n".join(problems)
+
+
 def test_nothing_playing_says_so(page, live):
     window = page.context.new_page()
     problems = watched(window)
