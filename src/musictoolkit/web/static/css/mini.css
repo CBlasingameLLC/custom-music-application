@@ -75,7 +75,7 @@ html, body.mini-page { height: 100%; margin: 0; background: var(--bg-elev); }
 .mw.micro .mw-text { align-self: center; }
 .mw.micro .mw-seek, .mw.micro .mw-volume, .mw.micro .optional, .mw.micro .mw-line > .mw-ctl { display: none; }
 .mw.micro .mw-controls { padding-right: 4px; }
-.mw.micro .mw-top { opacity: 0; }
+.mw.micro .mw-top { opacity: 0; left: 4px; right: auto; } /* (over the picture, which is no button: at the right they would lie over the top of Next, in a window that is 72 px high) */
 .mw.micro:hover .mw-top, .mw.micro:focus-within .mw-top { opacity: 1; }
 .mw.micro .mw-idle { padding: 0 8px; }
 .mw.micro .mw-idle span { display: none; }

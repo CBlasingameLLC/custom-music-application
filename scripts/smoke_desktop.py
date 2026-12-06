@@ -78,14 +78,56 @@ def kill_tree(process: subprocess.Popen) -> None:
         subprocess.run("pkill -f '[d]ashboard --port' || true", shell=True)
 
 
-def wait_for(predicate, seconds: float, interval: float = 0.25):
+def wait_for(predicate, seconds: float, interval: float = 0.25, pump=None):
+    """Poll `predicate` until it answers something true (that answer) or `seconds` have passed (None).
+
+    Playwright's synchronous API hears of what happens in the browser - a window that opened, a window that closed - only while one of its own calls is running; a script that merely sleeps never
+    hears of it, and `context.pages` stays as it was (measured: one page after three seconds of `time.sleep`, two after `page.wait_for_timeout(300)`). A predicate that looks at `context.pages` passes
+    a page as `pump`, and the wait between two looks is that page's own `wait_for_timeout`."""
     deadline = time.time() + seconds
     while time.time() < deadline:
         value = predicate()
         if value:
             return value
-        time.sleep(interval)
+        if pump is None:
+            time.sleep(interval)
+        else:
+            pump.wait_for_timeout(int(interval * 1000))
     return None
+
+
+def play_the_tone(page) -> None:
+    """Start the long fixture ("Smoke Tone", 12 s) from the list of songs, with a double click, as a person would.
+
+    The others last a fraction of a second (the song that a second launch hands to the app is a copy of the shortest one: 1 s), so a step that needs music playing starts the tone itself, when it needs it,
+    and does not rely on what an earlier step left behind: that may be over by the time the step runs (on a slow runner it was, and a button that is only there while music plays was never found)."""
+    page.evaluate("location.hash = '#/songs'")
+    page.wait_for_selector(".trow:not(.skeleton)", timeout=20000)
+    row = page.locator(".trow", has_text="Smoke Tone")
+    (row if row.count() else page.locator(".trow")).first.locator(".t1").dblclick()
+
+
+MAIN_TITLE = ".pb-text .t1"  # where the main window's player bar names the song
+MINI_TITLE = ".mw-title"  # where the mini player names it
+
+
+def title_shown(page, selector: str) -> str:
+    """The title a window shows ('' when it shows none yet). Read at once: a locator's inner_text would wait 30 s for a title that is not there."""
+    return page.evaluate(f"document.querySelector({json.dumps(selector)})?.innerText ?? ''") or ""
+
+
+def wait_for_both_to_show_another_song(page, mini_page, than: str, seconds: float):
+    """Wait until the main window and the mini player show the same song, and not `than` (what the main window showed before it was asked for another). Answers the title, or None.
+
+    The main window changes song first and the mini player hears of it a moment later (or the other way round, by a few milliseconds that a busy runner stretches): a check made at one instant saw
+    the windows apart ("Fixture Title" in one, the tone in the other) on the first build after the mini player was merged, and the same check had passed twice before. What the two windows show
+    is compared when both have had the time to follow, which is what is meant by "the mini player shows what the main window plays"."""
+
+    def agreed():
+        main, mini = title_shown(page, MAIN_TITLE), title_shown(mini_page, MINI_TITLE)
+        return main if main == mini and main != than else None  # (two windows that show nothing agree on '', which is no answer to wait_for: it looks again)
+
+    return wait_for(agreed, seconds)
 
 
 def last_closing_note(profile: Path) -> str:
@@ -397,11 +439,7 @@ def drive(args, command: list[str]) -> None:
             check(status in (200, 201), f"add the music folder (HTTP {status})")
             total = wait_for(lambda: page.evaluate("fetch('/api/about').then(r => r.json()).then(a => a.tracks)") == len(mp3s), 60, 0.5)
             check(bool(total), f"the scan found {len(mp3s)} songs")
-            page.evaluate("location.hash = '#/songs'")
-            page.wait_for_selector(".trow:not(.skeleton)", timeout=20000)
-            # Prefer the long tone fixture: the others last a fraction of a second.
-            row = page.locator(".trow", has_text="Smoke Tone")
-            (row if row.count() else page.locator(".trow")).first.locator(".t1").dblclick()
+            play_the_tone(page)
             playing = wait_for(lambda: page.get_by_role("button", name="Pause").count() > 0, 30)
             check(bool(playing), "the song streams and starts playing (cookie auth, Range requests, decoding)")
             if args.strict_audio and playing:
@@ -430,30 +468,46 @@ def drive(args, command: list[str]) -> None:
             mini_pages = lambda: [pg for pg in context.pages if pg.url.endswith("/static/mini.html")]  # noqa: E731
             opened = page.evaluate("window.mtk.mini.toggle()")
             check(opened == {"open": True}, f"the mini player's window opens ({opened})")
-            mini_page = wait_for(lambda: next(iter(mini_pages()), None), 20)
+            mini_page = wait_for(lambda: next(iter(mini_pages()), None), 20, pump=page)
             check(mini_page is not None, "and is a page of the app's own")
+            if mini_page is None:
+                print(f"  info  the pages that the browser has: {[pg.url for pg in context.pages]}", flush=True)
             if mini_page is not None:
                 mini_page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "status of 404" not in m.text else None)
                 mini_page.on("pageerror", lambda e: problems.append(str(e)))
                 mini_page.wait_for_selector(".mw", timeout=20000)
-                shown = wait_for(lambda: mini_page.locator(".mw").get_attribute("data-state") == "playing", 15)
-                check(bool(shown), "it shows that something is playing: the two windows talk to each other")
-                main_title = page.locator(".pb-text .t1").first.inner_text()
-                check(mini_page.locator(".mw-title").inner_text() == main_title, f"and what ({main_title!r})")
+                # What is playing now is the song that the second launch handed over: 1 s long. A runner that was slow to open this window had it over by then, and the window said Play and offered
+                # no Pause (the click waited 30 s for it, and the upgrade check failed on exactly that). So the long tone is started now, with the window open: a song that begins after the window
+                # is there is the better thing to show that the two windows talk to each other. (The window's data-state is "playing" for any song it shows, over or not: it cannot say.)
+                handed_title = title_shown(page, MAIN_TITLE)
+                play_the_tone(page)
+                # Both windows are waited for, to show the tone: the mini player still showed the handed song for a moment (and its Pause button, for as long as that song played), and the main
+                # window can be a moment behind the mini player or ahead of it. Looked at once, right after the double click, they were seen apart on the first build after the merge.
+                together = wait_for_both_to_show_another_song(page, mini_page, handed_title, 15)
+                there, here = title_shown(page, MAIN_TITLE), title_shown(mini_page, MINI_TITLE)
+                check(bool(together), f"it shows what the main window plays, a song that began after it opened: the two windows talk to each other ({there!r} in the main window, {here!r} in the mini player)")
+                pause = mini_page.get_by_role("button", name="Pause", exact=True)
+                offered = wait_for(lambda: pause.count() > 0, 15)
+                check(bool(offered), "and that it is playing")
                 check(mini_page.evaluate("document.querySelectorAll('audio').length") == 0, "it has no audio of its own")
                 state = mini_page.evaluate("window.mtk.mini.state()")
                 check(state == {"open": True, "pinned": True}, f"it is kept on top of the other windows until that is turned off ({state})")
                 check(mini_page.evaluate("window.mtk.mini.setPinned(false)") is False and mini_page.evaluate("window.mtk.mini.state()")["pinned"] is False, "and turning that off holds")
                 check(mini_page.evaluate("window.mtk.mini.setPinned(true)") is True, "and on again")
-                mini_page.get_by_role("button", name="Pause", exact=True).click()
-                check(bool(wait_for(lambda: page.get_by_role("button", name="Play", exact=True).count() > 0, 10)), "pause, pressed in the mini player, pauses the music in the main window")
-                check(bool(wait_for(lambda: mini_page.get_by_role("button", name="Play", exact=True).count() > 0, 10)), "and the mini player shows it")
-                mini_page.get_by_role("button", name="Play", exact=True).click()
-                check(bool(wait_for(lambda: page.get_by_role("button", name="Pause").count() > 0, 10)), "play, pressed there, plays again")
+                playing_now = lambda: page.evaluate("import('/static/js/player.js').then((m) => m.player.get().playing)")  # (the player itself, not a label that other buttons may share)
+                if offered:
+                    pause.click()
+                    check(bool(wait_for(lambda: not playing_now(), 10)), "pause, pressed in the mini player, pauses the music in the main window")
+                    play = mini_page.get_by_role("button", name="Play", exact=True)
+                    shows_it = wait_for(lambda: play.count() > 0, 10)
+                    check(bool(shows_it), "and the mini player shows it")
+                    if shows_it:
+                        play.click()
+                        check(bool(wait_for(playing_now, 10)), "play, pressed there, plays again")
                 mini_page.evaluate("window.mtk.mini.showApp()")
             closed = page.evaluate("window.mtk.mini.toggle()")
             check(closed == {"open": False}, f"the same button puts it away ({closed})")
-            check(bool(wait_for(lambda: not mini_pages(), 10)), "and its window is gone")
+            check(bool(wait_for(lambda: not mini_pages(), 10, pump=page)), "and its window is gone")
 
             step("the bridge refuses other pages")
             page.goto(stranger_url)
@@ -480,10 +534,10 @@ def drive(args, command: list[str]) -> None:
                 step("navigation stays inside the app")
                 before = len(stranger_hits)
                 page.evaluate(f"setTimeout(() => {{ location.href = {json.dumps(stranger_url + 'blocked')} }}, 0)")
-                time.sleep(1.5)
+                page.wait_for_timeout(1500)  # (not time.sleep: see wait_for, the page's address and the list of windows are only heard of while Playwright is running a call)
                 check(page.url.startswith(f"http://127.0.0.1:{backend_port}/"), "a page-initiated navigation to another site is blocked")
                 page.evaluate(f"window.open({json.dumps(stranger_url + 'popup')})")
-                time.sleep(1.5)
+                page.wait_for_timeout(1500)
                 check(len(context.pages) == 1, "window.open does not create a window")
                 check(len(stranger_hits) == before, "the other site never received a request from the window")
 
@@ -503,10 +557,7 @@ def drive(args, command: list[str]) -> None:
                 looked = time.time()
                 describe_windows(process, "before the close button is pressed")
                 print(f"  info  looking at the app's windows took {time.time() - looked:.1f} s", flush=True)
-            page.evaluate("location.hash = '#/songs'")
-            page.wait_for_selector(".trow:not(.skeleton)", timeout=20000)
-            row = page.locator(".trow", has_text="Smoke Tone")
-            (row if row.count() else page.locator(".trow")).first.locator(".t1").dblclick()
+            play_the_tone(page)
             check(bool(wait_for(lambda: page.evaluate("import('/static/js/player.js').then((m) => m.player.get().playing)"), 30)), "music is playing")
             page.evaluate("import('/static/js/player.js').then((m) => { m.player.set({ repeat: 'one' }); })")
             check(page.evaluate("import('/static/js/player.js').then((m) => m.player.get().repeat)") == "one", "and it repeats, so it cannot end before the window is closed")

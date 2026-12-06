@@ -280,6 +280,37 @@ RESIZED_WHEN_IT_STARTS_TO_LISTEN = """(() => {
 })();"""
 
 
+# What the desktop app's window has and a browser's pop-up has not: the pin (the page finds it in window.mtk.mini).
+DESKTOP_BRIDGE = "window.mtk = { mini: { state: async () => ({ open: true, pinned: true }), setPinned: async (on) => Boolean(on), showApp: async () => true, toggle: async () => ({ open: false }) } };"
+OVERLAP = """() => {
+  const boxes = (nodes) => Array.from(nodes, (e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label') || e.title || e.tagName, x: r.x, y: r.y, w: r.width, h: r.height }; }).filter((b) => b.w > 0 && b.h > 0);
+  const top = boxes(document.querySelectorAll('.mw-top button'));
+  const others = boxes(Array.from(document.querySelectorAll('.mw button, .mw input')).filter((e) => !e.closest('.mw-top')));
+  const touching = [];
+  for (const a of top) for (const b of others) if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) touching.push(`${a.name} over ${b.name}`);
+  return { top: top.map((a) => a.name), touching };
+}"""
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_the_buttons_of_the_window_itself_lie_over_no_other_button_in_any_shape(playing, live, desktop):
+    """The buttons that show when the pointer is over the window (the pin, the way back to the app, close) lie over the rest of a small window. Over a button they would take its clicks, though they are not seen (opacity 0): at 240 by 72
+    they lay over the top of Next (axe: "partially obscured", found by CI's browser). Measured here as boxes, in every shape, with the pin (desktop) and without it (a pop-up)."""
+    window = playing.context.new_page()
+    problems = watched(window)
+    if desktop:
+        window.add_init_script(DESKTOP_BRIDGE)
+    window.set_viewport_size({"width": 360, "height": 132})
+    window.goto(live.base + MINI)
+    for width, height, layout, volume in SHAPES:
+        resized(window, width, height, layout, volume)
+        found = window.evaluate(OVERLAP)
+        assert len(found["top"]) == (3 if desktop else 2), found
+        assert found["touching"] == [], f"{width}x{height}: {found['touching']}"
+    window.close()
+    assert not problems, "the mini player reported problems:\n" + "\n".join(problems)
+
+
 def test_a_bar_with_more_text_than_room_keeps_its_picture_inside_the_window(mini):
     """Text that is made much larger (a person's own font size) does not push the picture out of a bar: the row is as tall as the window, whatever it holds."""
     resized(mini, 360, 132, "bar", False)
@@ -362,6 +393,34 @@ def test_a_new_window_is_told_at_once(playing, live):
         expect(late.locator(".mw-title")).to_have_text(shown, timeout=600)
         late.close()
         assert not problems, "\n".join(problems)
+
+
+def test_a_window_opened_after_the_song_was_over_says_play_and_a_song_begun_later_brings_pause(playing, live):
+    """The window's data-state is "playing" for any song it shows, over or not: what says that music plays is the button, Play for a song that is over and Pause once one begins. (The installer's own
+    test once waited 30 s for a Pause that was not there: it pressed it on a song of one second that a runner, slow to open the window, had played to its end by then.)"""
+    playing.evaluate(
+        f"""{PLAYER}.then(async (m) => {{
+          const {{ items }} = await fetch('/api/tracks?limit=50&sort=title').then((r) => r.json());
+          await m.playQueue(items.slice(0, 1), 0);
+        }})"""
+    )
+    wait_until(playing, f"{PLAYER}.then((m) => m.player.get().playing && m.deckState().decks.some((d) => d.time > 0.2))", 15)
+    playing.evaluate(f"{PLAYER}.then((m) => {{ const deck = m.deckState().decks.find((d) => d.time > 0.2); m.seek(deck.duration - 0.3); }})")
+    wait_until(playing, f"{PLAYER}.then((m) => !m.player.get().playing)", 15)  # (the only song is over, and nothing follows it)
+    late = playing.context.new_page()
+    problems = watched(late)
+    late.set_viewport_size({"width": 360, "height": 132})
+    late.goto(live.base + MINI)
+    expect(late.locator(".mw")).to_have_attribute("data-state", "playing")  # (it shows the song that was)
+    expect(late.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    expect(late.get_by_role("button", name="Pause", exact=True)).to_have_count(0)
+    playing.locator(".trow").first.locator(".t1").dblclick()  # (a song that begins now reaches a window that is already open)
+    expect(late.get_by_role("button", name="Pause", exact=True)).to_be_visible()
+    expect(late.locator(".mw-title")).to_have_text(state(playing)["title"])
+    late.get_by_role("button", name="Pause", exact=True).click()
+    wait_until(playing, f"{PLAYER}.then((m) => !m.player.get().playing)", 5)
+    late.close()
+    assert not problems, "\n".join(problems)
 
 
 def test_nothing_playing_says_so(page, live):
