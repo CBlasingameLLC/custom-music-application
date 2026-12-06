@@ -109,6 +109,7 @@ const COLUMNS = {
   time: { label: 'Time', name: 'Length', width: '64px', sort: 'duration' },
   heart: { label: '', name: 'Favorite', width: '38px' },
   more: { label: '', name: 'Actions', width: '38px' },
+  add: { label: '', name: 'Add', width: '38px' },
 };
 
 // Which columns survive as the window narrows (least important first to go).
@@ -146,6 +147,8 @@ export function TrackTable({
   onReorder,
   onRemove,
   removeLabel,
+  onAdd,
+  addLabel = 'Add to the playlist',
   empty,
   numbering = 'index',
   thumbs = true,
@@ -413,7 +416,7 @@ export function TrackTable({
     }
   }
 
-  const gridTemplate = cols.map((c) => (width < 520 && (c === 'heart' || c === 'more') ? '44px' : COLUMNS[c].width)).join(' '); // (a finger needs more than 38 px)
+  const gridTemplate = cols.map((c) => (width < 520 && (c === 'heart' || c === 'more' || c === 'add') ? '44px' : COLUMNS[c].width)).join(' '); // (a finger needs more than 38 px)
   const selectedTracks = selected.size ? loadedSelection() : [];
   const activeId = cursor !== null && total !== null && cursor < total && cursor >= range.first && cursor <= range.last ? rowId(cursor) : undefined;
 
@@ -461,6 +464,7 @@ export function TrackTable({
           onClick=${(e) => { e.stopPropagation(); setFavorite([track], !track.favorite).then(() => patchLoaded([track.id], { favorite: !track.favorite })).catch(notifyError); }}>
           <${Icon} name="heart" size=${16} fill=${track.favorite} />
         </button></div>`,
+      add: html`<div role="gridcell" class="tcell more"><button class="icon-btn" tabIndex="-1" aria-label=${`${addLabel}: ${track.title}`} onClick=${(e) => { e.stopPropagation(); onAdd?.([track]); }}><${Icon} name="plus" size=${16} /></button></div>`,
       more: html`<div role="gridcell" class="tcell more"><button class="icon-btn" tabIndex="-1" aria-label="More actions" onClick=${(e) => {
         e.stopPropagation();
         const box = e.currentTarget.getBoundingClientRect();

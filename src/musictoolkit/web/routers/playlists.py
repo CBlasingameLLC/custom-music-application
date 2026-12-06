@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from musictoolkit.sync import playlist_import
+from musictoolkit.web import discovery, mixes
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.queries import build_rule_sql, build_selection, parse_rules
 
@@ -204,6 +205,15 @@ def move_track(playlist_id: int, body: MoveTrack, ctx: AppContext = Depends(get_
         write_order(conn, playlist_id, current)
         conn.commit()
     return {"ok": True}
+
+
+@router.get("/{playlist_id}/recommended")
+def recommended(playlist_id: int, size: int = discovery.RECOMMEND_SIZE, seed: int | None = None, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """Songs that go with the songs of a playlist and are not in it, best first (see `discovery.recommend`): the same list all day (and until the playlist or the library changes), another `seed`, another list."""
+    with ctx.db() as conn:
+        _require_manual(_playlist_row(conn, playlist_id))
+        tracks = discovery.recommend(conn, ordered_ids(conn, playlist_id), size=size, seed=mixes.daily_seed(datetime.now(timezone.utc)) if seed is None else seed)
+    return {"playlist_id": playlist_id, "tracks": tracks}
 
 
 @router.get("/{playlist_id}/export.m3u8")

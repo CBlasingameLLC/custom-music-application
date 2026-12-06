@@ -22,6 +22,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -67,6 +68,7 @@ def main() -> None:
 
     from musictoolkit.config import Config
     from musictoolkit.db.connection import connect
+    from musictoolkit.web import mixes
     from musictoolkit.web.app import create_app
 
     work = Path(tempfile.mkdtemp(prefix="mtk-perf-"))
@@ -97,6 +99,9 @@ def main() -> None:
     first_album = get(f"/rest/getArtist?{sub}&id={first_artist}")["subsonic-response"]["artist"]["album"][0]["id"]
     mix_ids = [m["id"] for m in get("/api/mixes?tz=0")["items"]]
     some = [r["id"] for r in client.get("/api/tracks?limit=5&sort=plays&dir=desc").json()["items"]]
+    most_played = client.get("/api/tracks?limit=20&sort=plays&dir=desc").json()["items"]
+    busiest = quote(most_played[0]["artist"])
+    playlist = client.post("/api/playlists", json={"name": "Perf", "track_ids": [r["id"] for r in most_played]}).json()["id"]  # (twenty songs: a long playlist asks the same six songs)
     cases = [
         ("Home", "/api/home"), ("Songs, first page", "/api/tracks?limit=100&sort=title"), ("Songs, sorted by plays", "/api/tracks?limit=100&sort=plays&dir=desc"),
         ("Albums", "/api/albums?limit=100"), ("Artists", "/api/artists?limit=100"),
@@ -106,6 +111,8 @@ def main() -> None:
         ("Mixes (all of Home's shelf)", "/api/mixes?tz=0"),
         *((f"Mix: {mix}", f"/api/mixes/{mix}?tz=0") for mix in mix_ids),
         *((f"Radio from song {n + 1}", f"/api/radio/track/{track}") for n, track in enumerate(some[:3])),
+        ("Artist page: the busiest", f"/api/artist?name={busiest}"), ("This Is: the busiest artist", f"/api/mixes/{mixes.this_is_id(most_played[0]['artist'])}"),
+        ("Fans also like: the busiest", f"/api/artist/similar?name={busiest}"), ("Recommended for a playlist of 20", f"/api/playlists/{playlist}/recommended"),
         ("New releases", "/api/releases"),
         ("Subsonic: artists", f"/rest/getArtists?{sub}"), ("Subsonic: an artist", f"/rest/getArtist?{sub}&id={first_artist}"), ("Subsonic: an album", f"/rest/getAlbum?{sub}&id={first_album}"),
         *((f"Subsonic: albums, {kind}", f"/rest/getAlbumList2?{sub}&type={kind}&size=100") for kind in ("alphabeticalByName", "newest", "frequent", "recent", "random", "starred")),

@@ -5,7 +5,8 @@ import { Button, Cover, Empty, PageHeader, PlaylistCard, Spinner } from '../comp
 import { confirmDialog, pickFile, promptText } from '../dialogs.js';
 import { openSmartPlaylistEditor, describeRule } from '../filters.js';
 import { go, library, loadPlaylists, notifyError, toast } from '../state.js';
-import { TrackTable } from '../tracks.js';
+import { playQueue } from '../player.js';
+import { staticFetch, TrackTable } from '../tracks.js';
 import { addMatchingToBurnList, playMatching } from './library.js';
 
 const playPlaylist = (playlist, shuffle = false) =>
@@ -49,6 +50,35 @@ export function PlaylistsView() {
           <p>Make a playlist from any song's menu, or let a <strong>smart playlist</strong> fill itself from rules such as “rated 4+ and not played this month”.</p>
         <//>`
       : html`<div class="grid">${playlists.map((p) => html`<${PlaylistCard} key=${p.id} playlist=${p} onPlay=${playPlaylist} />`)}</div>`}`;
+}
+
+/** Songs that go with a playlist and are not in it, each with a button that adds it, and a way to ask for others. */
+function Recommended({ id, version, onAdded }) {
+  const [seed, setSeed] = useState(0);
+  const { data, loading } = useAsync(() => api(`/playlists/${id}/recommended`, { params: { seed: seed || undefined } }), [id, version, seed]);
+  const tracks = data?.tracks || [];
+  async function add(items) {
+    try {
+      await api(`/playlists/${id}/tracks`, { method: 'POST', body: { ids: items.map((track) => track.id) } });
+      toast(`Added “${items[0].title}” to the playlist`);
+      onAdded();
+    } catch (error) {
+      notifyError(error);
+    }
+  }
+  return html`<section class="recommended">
+    <div class="recommended-head">
+      <h2 class="section-title">Recommended</h2>
+      <span class="subtle">Songs that go with this playlist</span>
+      <span class="spacer"></span>
+      <${Button} small icon="refresh" disabled=${loading || !tracks.length} onClick=${() => setSeed(Math.floor(Math.random() * 1_000_000) + 1)}>Show others<//>
+    </div>
+    ${loading && !data ? html`<${Spinner} />` : tracks.length
+      ? html`<${TrackTable} fetchPage=${staticFetch(tracks)} resetKey=${`rec${id}:${version}:${seed}:${tracks.map((track) => track.id).join(',')}`} label="Recommended songs"
+          columns=${['num', 'title', 'artist', 'time', 'heart', 'add', 'more']} onAdd=${add} addLabel="Add to this playlist"
+          onPlay=${(index) => playQueue(tracks, index, { source: 'Recommended for this playlist' })} />`
+      : html`<p class="subtle">Nothing to recommend yet: add a few songs to this playlist, and play some of your music, and songs that go with them show here.</p>`}
+  </section>`;
 }
 
 export function PlaylistView({ id }) {
@@ -117,5 +147,6 @@ export function PlaylistView({ id }) {
       reorderable=${ordered} onReorder=${reorder} onRemove=${manual ? removeTracks : undefined}
       onPlay=${(index) => playMatching({ playlist: id, sort: sort.key, dir: sort.dir }, index, { source: `Playlist: ${playlist.name}` })}
       empty=${html`<${Empty} icon="music" title="This playlist is empty">${manual ? 'Add songs from any song’s “…” menu, or select several and use “Playlist”.' : 'No songs match these rules yet.'}<//>`} />
-    ${ordered && playlist.tracks > 1 && html`<p class="hint-card subtle"><${Icon} name="grip" size=${14} /> Drag songs to reorder them.</p>`}`;
+    ${ordered && playlist.tracks > 1 && html`<p class="hint-card subtle"><${Icon} name="grip" size=${14} /> Drag songs to reorder them.</p>`}
+    ${manual && html`<${Recommended} id=${id} version=${version} onAdded=${refresh} />`}`;
 }

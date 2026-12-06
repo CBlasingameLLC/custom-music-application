@@ -25,7 +25,8 @@ from typing import Any
 
 from musictoolkit.ingest import mixfacts
 from musictoolkit.recommend import facets, genres
-from musictoolkit.web.queries import HISTORY_JOIN, tracks_by_ids
+from musictoolkit.recommend.planner import title_key
+from musictoolkit.web.queries import ALBUM_ARTIST_SQL, ARTIST_SQL, HISTORY_JOIN, tracks_by_ids
 
 MIN_TRACKS = 8  # fewer than this is not worth a card
 MIN_KIND = 12  # songs that a mix of a kind of music or a decade needs: fewer would be the same songs every day
@@ -39,6 +40,9 @@ SHELF_DECADES = 3  # mixes of a decade on the shelf each day
 ARTIST_SHARE = 8  # one artist has at most a size / ARTIST_SHARE (and never fewer than three) of the songs of a draw
 POOL_SHARE = 2 / 3  # a draw from a small pool holds at most this share of it: what is left out today is for tomorrow
 FROM = f"FROM tracks t {HISTORY_JOIN}"
+THIS_IS = "this-is-"  # the ids of "This Is <artist>": this and the artist's name, as a mix id is spelled (see `this_is_id`)
+THIS_IS_MIN = 5  # different songs that an artist needs for a "This Is" of its own
+THIS_IS_SIZE = 50  # songs in it at the most
 
 
 @dataclass
@@ -219,11 +223,11 @@ def _draw(conn: sqlite3.Connection, spec: Mix, size: int, seed: int, avoid: set[
     return [song_id for song_id, _ in _apart(picked)]
 
 
-def _apart(songs: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    """The songs in an order with no artist twice in a row, where that can be done."""
+def _apart(songs: list[tuple[int, str]], after: str | None = None) -> list[tuple[int, str]]:
+    """The songs in an order with no artist twice in a row, where that can be done (`after` is the artist of the song that comes before the first)."""
     ordered: list[tuple[int, str]] = []
     waiting = list(songs)
-    last = None
+    last = after
     while waiting:
         index = next((i for i, (_, artist) in enumerate(waiting) if artist != last), 0)
         song = waiting.pop(index)
@@ -311,6 +315,9 @@ def build(conn: sqlite3.Connection, mix_id: str, now: datetime | None = None, of
     """One mix with its songs in play order, or None if there is no such mix (or it is empty today)."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     size = max(1, min(int(size), MAX_SIZE))
+    artist = this_is_of(mix_id)
+    if artist is not None:
+        return this_is(conn, artist, size, seed, now)
     chosen = next((s for s in _specs(conn, now, offset_minutes) if s.id == mix_id), None) or _legacy(mix_id)
     if chosen is None:
         return None
@@ -322,20 +329,81 @@ def build(conn: sqlite3.Connection, mix_id: str, now: datetime | None = None, of
     return {"id": chosen.id, "title": chosen.title, "subtitle": chosen.subtitle, "why": why, "ordered": chosen.order is not None, "tracks": tracks_by_ids(conn, ids)}
 
 
-def genre_id(genre: str) -> str:
-    """A mix id that is safe in a URL whatever the genre is called (letters, digits, - and _ only)."""
-    return "genre-" + base64.urlsafe_b64encode(genre.encode("utf-8")).decode("ascii").rstrip("=")
+def _spelled(text: str) -> str:
+    """A name as a mix id has it: safe in a URL whatever it is called (letters, digits, - and _ only)."""
+    return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii").rstrip("=")
 
 
-def genre_of(mix_id: str) -> str | None:
-    if not mix_id.startswith("genre-"):
-        return None
-    encoded = mix_id[len("genre-"):]
+def _unspelled(encoded: str) -> str | None:
     try:
         text = base64.b64decode((encoded + "=" * (-len(encoded) % 4)).replace("-", "+").replace("_", "/"), validate=True).decode("utf-8")
     except ValueError:  # not base64, or not text
         return None
     return text or None
+
+
+def genre_id(genre: str) -> str:
+    return "genre-" + _spelled(genre)
+
+
+def genre_of(mix_id: str) -> str | None:
+    return _unspelled(mix_id[len("genre-"):]) if mix_id.startswith("genre-") else None
+
+
+# ------------------------------------------------------------------------------------------- "This Is <artist>"
+
+
+def this_is_id(artist: str) -> str:
+    return THIS_IS + _spelled(artist)
+
+
+def this_is_of(mix_id: str) -> str | None:
+    """The artist of the mix "This Is <artist>" that has this id, or None for any other id."""
+    return _unspelled(mix_id[len(THIS_IS):]) if mix_id.startswith(THIS_IS) else None
+
+
+def _essentials(conn: sqlite3.Connection, artist: str, seed: int) -> list[sqlite3.Row]:
+    """The songs of an artist, one for each song name (a song that is on an album, on a compilation and live is one song), best first: the ones you starred, then the ones you play most, then the ones
+    you rated highest; what is still level is in an order that changes with the day. The artist is what the artist's own page means by it: the songs it is the artist of, and the songs of its albums."""
+    rows = conn.execute(
+        f"SELECT t.id AS id, t.title AS title, t.favorite AS favorite, COALESCE(t.rating, 0) AS rating, COALESCE(h.plays, 0) AS plays "
+        f"{FROM} WHERE t.is_missing = 0 AND t.no_audio = 0 AND ({ARTIST_SQL} = ? OR {ALBUM_ARTIST_SQL} = ?)",
+        (artist, artist),
+    ).fetchall()
+    rows.sort(key=lambda row: (-row["favorite"], -row["plays"], -row["rating"], _unit(row["id"], seed)))
+    seen: set[str] = set()
+    best: list[sqlite3.Row] = []
+    for row in rows:
+        name = title_key(row["title"])
+        if name not in seen:
+            seen.add(name)
+            best.append(row)
+    return best
+
+
+def this_is_count(conn: sqlite3.Connection, artist: str) -> int:
+    """How many different songs "This Is <artist>" could hold (none, when there is too little for one)."""
+    count = len(_essentials(conn, artist, 0))
+    return count if count >= THIS_IS_MIN else 0
+
+
+def this_is(conn: sqlite3.Connection, artist: str, size: int = THIS_IS_SIZE, seed: int | None = None, now: datetime | None = None) -> dict[str, Any] | None:
+    """"This Is <artist>": the songs of one artist that you care for most, in that order. None when the library has too few different songs of the artist (or none) for one."""
+    best = _essentials(conn, artist, daily_seed((now or datetime.now(timezone.utc)).astimezone(timezone.utc)) if seed is None else seed)
+    if len(best) < THIS_IS_MIN:
+        return None
+    picked = best[: max(1, min(int(size), MAX_SIZE))]
+    starred, played = sum(1 for row in picked if row["favorite"]), sum(1 for row in picked if row["plays"])
+    if starred or played:
+        how = f"{_songs(len(picked))} of {artist}, " + " and ".join(
+            text for n, text in ((starred, f"{starred:,} that you starred first"), (played, f"{played:,} that you have played, the most played first")) if n
+        ) + "."
+    else:
+        how = f"{_songs(len(picked))} of {artist}. You have not starred or played any of them yet, so they come in an order that changes every day."
+    return {
+        "id": this_is_id(artist), "title": f"This Is {artist}", "subtitle": f"The songs of {artist} you care for most", "why": how + " A song that is on more than one album, or in more than one version (a remaster, an edit), is in it once.",
+        "ordered": True, "tracks": tracks_by_ids(conn, [row["id"] for row in picked]),
+    }
 
 
 # ------------------------------------------------------------------------------------------- song radio
@@ -368,11 +436,10 @@ def _who(row: sqlite3.Row) -> str:
     return (row["artist"] or row["album_artist"] or "").strip().lower()
 
 
-def _kin(conn: sqlite3.Connection, track_id: int, seed_row: sqlite3.Row, mine: facets.Facet, together: dict[int, int], wanted: int, salt: int) -> dict[int, tuple[float, str]]:
+def _kin(conn: sqlite3.Connection, track_id: int, seed_row: sqlite3.Row, mine: facets.Facet, placed: facets.Index, together: dict[int, int], wanted: int, salt: int) -> dict[int, tuple[float, str]]:
     """The candidates for a song whose kind of music is known, each with what it scores before the sittings are counted (and the artist, for spreading them). Only songs of that kind are in it (the
     nearest in time first, and in a year that can be right: 1970 and the year of a collection say nothing), songs of the same artist, and songs that were played in the same sittings: a song of
     another kind that nothing joins to this one is not a candidate, whatever its tags say."""
-    placed = mixfacts.index(conn)
 
     def era(song_id: int) -> int:
         facet = placed.facets.get(song_id)
@@ -432,6 +499,25 @@ def _like(conn: sqlite3.Connection, track_id: int, seed_row: sqlite3.Row, togeth
     return chosen
 
 
+def goes_with(conn: sqlite3.Connection, track_id: int, seed_row: sqlite3.Row, wanted: int, salt: int, placed: facets.Index | None = None) -> dict[int, tuple[float, str]]:
+    """The songs that go with one song, each with how well (more is better, always above nothing) and its artist: the same sitting in your history, the same kind of music and time, the same artist,
+    and what you tend to like (see `_kin` and `_like`). `wanted` is how many the database is asked to hand back at the most for each of those. `placed` is the library's songs placed (`mixfacts.index`), for a
+    caller that asks about several songs and has it already: looking whether it is still the library's costs about as much as asking one song what goes with it, at a hundred thousand songs."""
+    if placed is None:
+        placed = mixfacts.index(conn)
+    together = _together(conn, track_id)
+    most_together = max(together.values(), default=0)
+    mine = placed.facets.get(track_id)
+    chosen = _kin(conn, track_id, seed_row, mine, placed, together, wanted, salt) if mine is not None and mine.family else _like(conn, track_id, seed_row, together, wanted, salt)
+    # The songs that were played together get their bonus here: nothing else has it.
+    scored: dict[int, tuple[float, str]] = {}
+    for candidate, (partial, artist) in chosen.items():
+        score = partial + (4 * together[candidate] / most_together + 2 if candidate in together else 0)
+        if score > 0:
+            scored[candidate] = (score, artist)
+    return scored
+
+
 def radio(conn: sqlite3.Connection, track_id: int, size: int = DEFAULT_SIZE, seed: int | None = None) -> list[dict[str, Any]]:
     """Songs that go with one song: the same sitting in your history, the same kind of music and time (when the kind of the song is known only songs of that kind, the same artist and those of the
     same sitting; see `_kin`), the same artist (a few), and what you tend to like. Returns the seed first, then the rest in an order that does not repeat an artist back to back."""
@@ -440,38 +526,22 @@ def radio(conn: sqlite3.Connection, track_id: int, size: int = DEFAULT_SIZE, see
     if seed_row is None:
         return []
     seed_artist = _who(seed_row)
-    together = _together(conn, track_id)
-    most_together = max(together.values(), default=0)
     rng = random.Random(f"radio:{track_id}:{seed}")
-    wanted = size * CANDIDATES_PER_PLACE
     salt = _salt(f"radio:{track_id}", seed if seed is not None else 0)
-    mine = mixfacts.index(conn).facets.get(track_id)
-    chosen = _kin(conn, track_id, seed_row, mine, together, wanted, salt) if mine is not None and mine.family else _like(conn, track_id, seed_row, together, wanted, salt)
-    # The songs that were played together get their bonus here: nothing else has it.
-    scored: list[tuple[float, int, str]] = []
-    for candidate, (partial, artist) in chosen.items():
-        score = partial + (4 * together[candidate] / most_together + 2 if candidate in together else 0)
-        if score > 0:
-            scored.append((score + rng.random() * 0.5, candidate, artist))
+    scored = [(score + rng.random() * 0.5, candidate, artist) for candidate, (score, artist) in goes_with(conn, track_id, seed_row, size * CANDIDATES_PER_PLACE, salt).items()]
     scored.sort(reverse=True)
+    return tracks_by_ids(conn, [track_id, *(candidate for candidate, _ in _apart(spread(scored, size - 1, max(2, size // 3)), seed_artist))])
 
-    # Spread the artists: no more than a third of the radio from one, and never the same artist twice in a row.
+
+def spread(scored: list[tuple[float, int, str]], count: int, cap: int) -> list[tuple[int, str]]:
+    """The first `count` songs of a list that is best first, with no more than `cap` of one artist: how a radio and a list of recommendations are kept from being one artist's songs."""
     per_artist: dict[str, int] = {}
     picked: list[tuple[int, str]] = []
-    cap = max(2, size // 3)
     for _, candidate, artist in scored:
         if per_artist.get(artist, 0) >= cap:
             continue
         per_artist[artist] = per_artist.get(artist, 0) + 1
         picked.append((candidate, artist))
-        if len(picked) >= size - 1:
+        if len(picked) >= count:
             break
-    ordered: list[int] = [track_id]
-    last_artist = seed_artist
-    waiting = list(picked)
-    while waiting:
-        index = next((i for i, (_, artist) in enumerate(waiting) if artist != last_artist), 0)
-        candidate, artist = waiting.pop(index)
-        ordered.append(candidate)
-        last_artist = artist
-    return tracks_by_ids(conn, ordered)
+    return picked

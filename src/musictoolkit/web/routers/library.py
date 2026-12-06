@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from musictoolkit.ingest import tracklistcache, tracklists
-from musictoolkit.web import queries
+from musictoolkit.web import discovery, mixes, queries
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.queries import (
     ALBUM_ARTIST_SQL,
@@ -334,12 +334,22 @@ def get_artist(name: str, ctx: AppContext = Depends(get_ctx)) -> dict:
         ).fetchall()
         top_sel = build_selection(conn, artist=name, sort="plays", direction="desc")
         top = list_tracks(conn, top_sel, 0, 10)
+        this_is = mixes.this_is_id(name) if mixes.this_is_count(conn, name) else None
     return {
         "name": name,
         "tracks": count,
         "albums": [_album_dict(r) for r in albums],
         "top_tracks": top["items"],
+        "this_is": this_is,  # the id of the mix "This Is <artist>", when there are songs enough for one
     }
+
+
+@router.get("/artist/similar")
+def get_similar_artists(name: str, limit: int = discovery.SIMILAR_SIZE, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """The artists that go with an artist, best first, each with why (see `discovery.similar_artists`)."""
+    with ctx.db() as conn:
+        found = discovery.similar_artists(conn, name, limit=limit)
+    return {"name": name, "items": found}
 
 
 # --- facets, search, home -------------------------------------------------

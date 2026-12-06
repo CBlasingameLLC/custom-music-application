@@ -197,14 +197,15 @@ def test_playlist_from_a_selection_can_be_reordered_and_trimmed(page, live):
     assert playlist["tracks"] == 3
 
     page.evaluate(f"location.hash = '#/playlist/{playlist['id']}'")
-    expect(page.locator(".trow:not(.skeleton)")).to_have_count(3)
-    page.locator(".trow").nth(0).locator(".t1").drag_to(page.locator(".trow").nth(2).locator(".t1"))
+    songs = page.get_by_role("grid", name="Songs", exact=True)  # (the songs recommended for the playlist are below its own, in a grid of their own)
+    expect(songs.locator(".trow:not(.skeleton)")).to_have_count(3)
+    songs.locator(".trow").nth(0).locator(".t1").drag_to(songs.locator(".trow").nth(2).locator(".t1"))
     wait_until(page, f"fetch('/api/tracks?playlist={playlist['id']}').then(r => r.json()).then(d => d.items[2].title === 'Drift')")
     assert [t["title"] for t in api(page, f"/tracks?playlist={playlist['id']}")["items"]] == ["Glacier", "Gravel Dust", "Drift"]
 
-    page.locator(".trow").nth(1).locator(".t1").click()
+    songs.locator(".trow").nth(1).locator(".t1").click()
     page.keyboard.press("Delete")
-    expect(page.locator(".trow:not(.skeleton)")).to_have_count(2)
+    expect(songs.locator(".trow:not(.skeleton)")).to_have_count(2)
     assert api(page, f"/playlists/{playlist['id']}")["tracks"] == 2
 
 

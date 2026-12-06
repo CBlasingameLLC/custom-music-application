@@ -657,16 +657,17 @@ def test_a_song_is_moved_up_and_down_a_playlist_from_the_keyboard(page, live) ->
     ids = {t["title"]: t["id"] for t in api(page, "/tracks?limit=100")["items"]}
     playlist = api(page, "/playlists", "POST", {"name": "Road trip", "track_ids": [ids["Glacier"], ids["Drift"], ids["Wires"]]})
     page.evaluate(f"location.hash = '#/playlist/{playlist['id']}'")
-    expect(page.locator(".trow:not(.skeleton)")).to_have_count(3)
-    page.get_by_role("grid", name="Songs").focus()
+    songs = page.get_by_role("grid", name="Songs", exact=True)  # (the page has the songs recommended for the playlist below its own: a grid of its own, and rows of its own)
+    expect(songs.locator(".trow:not(.skeleton)")).to_have_count(3)
+    songs.focus()
     page.keyboard.press("Home")  # the cursor is on Glacier
     titles = lambda: [t["title"] for t in api(page, f"/tracks?playlist={playlist['id']}")["items"]]  # noqa: E731
 
     def moved(key: str, title: str, at: int) -> None:
         page.keyboard.press(key)
         wait_until(page, f"fetch('/api/tracks?playlist={playlist['id']}').then(r => r.json()).then(d => d.items[{at}].title === '{title}')")
-        expect(page.locator(".trow.cursor .t1")).to_have_text(title)  # the cursor goes with the song, once the list has reloaded
-        expect(page.locator(".trow:not(.skeleton)")).to_have_count(3)
+        expect(songs.locator(".trow.cursor .t1")).to_have_text(title)  # the cursor goes with the song, once the list has reloaded
+        expect(songs.locator(".trow:not(.skeleton)")).to_have_count(3)
 
     moved("Alt+ArrowDown", "Glacier", 1)
     assert titles() == ["Drift", "Glacier", "Wires"]
