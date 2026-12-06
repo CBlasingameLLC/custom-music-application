@@ -10,7 +10,7 @@ song in six, the year of a collection on the songs of the albums it was made fro
 - **Year.** A year that can be right is kept: not 1970 (the placeholder), not before 1900 or after next year, not blank, and not on a collection ("Greatest Hits", "The ... Collection", "Chronicle"),
   whose songs carry the year of the collection, not of the song. The year that MusicBrainz gave for the song (`original_years`: the earliest official release of it) is taken instead when there is one,
   and when it is earlier than the year of the tag it is the one that counts: a reissue is later than the first release, never earlier.
-- A person's own word (`overrides`, from the marks of *Fix by hand*) is above all of it.
+- A person's own word (`overrides`, from the marks of *Mark and fix*, see ingest/marks.py) is above all of it: a kind of music, a year, or `none` (leave the song out of such mixes).
 """
 
 from __future__ import annotations
@@ -85,9 +85,9 @@ class Song:
 @dataclass(frozen=True)
 class Facet:
     family: str = ""  # a key of genres.FAMILIES, or "" when the song's family is not known
-    family_source: str = ""  # tag (its own genre), artist (what most of the artist's songs are), musicbrainz, mark
+    family_source: str = ""  # tag (its own genre), artist (what most of the artist's songs are), musicbrainz, mark; none (a person left it out of the mixes of a kind of music)
     year: int = 0  # the year the song came out, or 0 when it is not known
-    year_source: str = ""  # tag, original (MusicBrainz), mark
+    year_source: str = ""  # tag, original (MusicBrainz), mark; none (a person left it out of the mixes of a decade)
 
     @property
     def decade(self) -> int:
@@ -164,7 +164,9 @@ def build(
 def _place(song: Song, consensus: Mapping[str, str], asked: Mapping[str, str], original: Mapping[tuple[str, str], int], said: Mapping[str, Any], last: int, title_key: Any) -> Facet:
     own = genres.family_of(song.genre)
     key = song.artist_key
-    if said.get("family") in genres.KEYS:
+    if said.get("family") == "none":
+        family, family_source = "", "none"  # (a person left it out of the mixes of a kind of music)
+    elif said.get("family") in genres.KEYS:
         family, family_source = str(said["family"]), "mark"
     elif key in consensus:
         family, family_source = consensus[key], "tag" if own == consensus[key] else "artist"
@@ -177,7 +179,9 @@ def _place(song: Song, consensus: Mapping[str, str], asked: Mapping[str, str], o
 
     year, year_source = 0, ""
     said_year = said.get("year")
-    if isinstance(said_year, int) and yearsmod.released(said_year, last):
+    if said_year == "none":
+        year, year_source = 0, "none"  # (a person left it out of the mixes of a decade)
+    elif isinstance(said_year, int) and yearsmod.released(said_year, last):
         year, year_source = said_year, "mark"
     else:
         tagged = trusted_year(song.year, song.album, last)

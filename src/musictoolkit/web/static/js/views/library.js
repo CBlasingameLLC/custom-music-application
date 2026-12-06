@@ -256,6 +256,7 @@ export function AlbumView({ albumKey }) {
           <${Button} icon="queue" onClick=${() => { addToQueue(album.tracks); toast(`Added "${album.album}" to the queue`); }}>Add to queue<//>
           <${Button} icon="cd" onClick=${() => addToBurnList(album.tracks)}>Add to burn list<//>
           <${Button} icon="edit" onClick=${() => openTagEditor(album.tracks.filter((t) => !t.borrowed).map((t) => t.id))}>Edit tags<//>
+          <${Button} icon="tag" onClick=${() => go(`/tools/marks?artist=${enc(album.artist)}&album=${enc(album.album)}`)}>Mark or fix<//>
         </div>
       </div>
     </div>
@@ -299,6 +300,7 @@ export function ArtistView({ name }) {
           <${Button} kind="primary" icon="play" onClick=${() => playMatching({ artist: artist.name }, null, { source: artist.name })}>Play<//>
           <${Button} icon="shuffle" onClick=${() => playMatching({ artist: artist.name }, null, { shuffle: true, source: artist.name })}>Shuffle<//>
           <${Button} icon="list" onClick=${() => go(`/songs?artist=${enc(artist.name)}`)}>All songs<//>
+          <${Button} icon="tag" onClick=${() => go(`/tools/marks?artist=${enc(artist.name)}`)}>Mark or fix<//>
         </div>
       </div>
     </div>

@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from musictoolkit.ingest import artistgenres, originalyear
+from musictoolkit.ingest import artistgenres, marks, originalyear
 from musictoolkit.ingest import years as yearsmod
 from musictoolkit.recommend import facets
 from musictoolkit.recommend.planner import title_key
@@ -24,7 +24,8 @@ SIGNATURE = (
     "(SELECT COALESCE(SUM((id % 10007 + 1) * (COALESCE(year, 0) * 131 + LENGTH(COALESCE(genre, '')) * 31 + COALESCE(unicode(genre), 0) * 7 + COALESCE(unicode(substr(genre, 2, 1)), 0) * 3"
     "  + LENGTH(COALESCE(artist, '')) * 11 + LENGTH(COALESCE(album, '')) * 13 + COALESCE(unicode(artist), 0) + COALESCE(unicode(album), 0))), 0) FROM tracks "
     " WHERE is_missing = 0 AND no_audio = 0) AS tags, (SELECT COALESCE(SUM(file_mtime), 0) FROM tracks WHERE is_missing = 0 AND no_audio = 0) AS changed, "
-    "(SELECT COUNT(*) || ':' || COALESCE(MAX(fetched_at), '') FROM artist_genres) AS artists, (SELECT COUNT(*) || ':' || COALESCE(MAX(fetched_at), '') FROM song_years) AS song_years"
+    "(SELECT COUNT(*) || ':' || COALESCE(MAX(fetched_at), '') FROM artist_genres) AS artists, (SELECT COUNT(*) || ':' || COALESCE(MAX(fetched_at), '') FROM song_years) AS song_years, "
+    "(SELECT COUNT(*) || ':' || COALESCE(SUM(id * 31 + LENGTH(key) * 5 + LENGTH(value) * 7 + COALESCE(unicode(value), 0) * 3), 0) || ':' || COALESCE(MAX(created_at), '') FROM marks) AS marks"
 )
 _kept: dict[str, tuple[tuple[Any, ...], facets.Index]] = {}
 _asked: dict[str, tuple[tuple[Any, ...], "Plan"]] = {}
@@ -47,7 +48,7 @@ def songs_of(conn: sqlite3.Connection) -> tuple[list[facets.Song], dict[int, flo
 
 
 def load(conn: sqlite3.Connection, overrides: dict[int, dict[str, Any]] | None = None) -> facets.Index:
-    """Place every song of the library (see `recommend/facets.py`)."""
+    """Place every song of the library (see `recommend/facets.py`), with what a person said of its artist, album or song (see `ingest/marks.py`) above all of it."""
     last = yearsmod.last_year()
     songs, lengths = songs_of(conn)
     first_length: dict[tuple[str, str], float] = {}
@@ -58,7 +59,8 @@ def load(conn: sqlite3.Connection, overrides: dict[int, dict[str, Any]] | None =
         year = originalyear.choose(recordings, first_length.get(key, 0.0), last)
         if year:
             original[key] = year
-    return facets.build(songs, asked_artists=artistgenres.read_all(conn), original_years=original, overrides=overrides, last=last, title_key=title_key)
+    said = overrides if overrides is not None else marks.overrides(conn, songs)
+    return facets.build(songs, asked_artists=artistgenres.read_all(conn), original_years=original, overrides=said, last=last, title_key=title_key)
 
 
 def index(conn: sqlite3.Connection) -> facets.Index:
