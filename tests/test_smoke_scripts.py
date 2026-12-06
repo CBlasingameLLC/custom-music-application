@@ -149,3 +149,69 @@ def test_the_first_song_is_started_when_the_list_has_no_long_tone(smoke_desktop)
     page = Songs(["Fixture Title", "Smoke One"])
     smoke_desktop.play_the_tone(page)
     assert page.done[-1] == ("double click", ".t1", "Fixture Title")
+
+
+class Window:
+    """A window that shows the titles it is given, one at each look (the last one for good), and notes what it was asked."""
+
+    def __init__(self, titles: list[str | None]) -> None:
+        self.titles = list(titles)
+        self.asked: list[str] = []
+
+    def evaluate(self, expression: str) -> str | None:
+        self.asked.append(expression)
+        return self.titles.pop(0) if len(self.titles) > 1 else self.titles[0]
+
+
+def test_the_smoke_test_names_the_song_where_the_two_pages_are_drawn_with_it(smoke_desktop) -> None:
+    """A page that is renamed in the app would leave the smoke test looking at nothing, and it would say so after a 10-minute build."""
+    static = SCRIPTS.parent / "src" / "musictoolkit" / "web" / "static" / "js"
+    shell, mini = (static / "views" / "shell.js").read_text(), (static / "mini.js").read_text()
+    assert smoke_desktop.MAIN_TITLE == ".pb-text .t1" and 'class="pb-text"' in shell and 'class="t1"' in shell
+    assert smoke_desktop.MINI_TITLE == ".mw-title" and 'class="mw-title"' in mini
+
+
+def test_the_title_a_window_shows_is_read_at_once_and_is_empty_when_it_shows_none(smoke_desktop) -> None:
+    shows = Window(["Smoke Tone"])
+    assert smoke_desktop.title_shown(shows, ".pb-text .t1") == "Smoke Tone"
+    assert '".pb-text .t1"' in shows.asked[0]  # (the selector is put in as a string, quotes and all)
+    assert smoke_desktop.title_shown(Window([None]), ".mw-title") == ""  # (a window with no title answers null: not an error, not a wait)
+
+
+def test_the_two_windows_are_waited_for_until_they_show_the_same_other_song(smoke_desktop, monkeypatch) -> None:
+    """The sequence that failed on the build after the merge: the windows seen apart, each one ahead of the other in turn, then together."""
+    clock = Clock()
+    monkeypatch.setattr(smoke_desktop, "time", clock)
+    main = Window(["Fixture Title", "Fixture Title", "Smoke Tone", "Smoke Tone"])
+    mini = Window(["Smoke Tone", "Fixture Title", "Fixture Title", "Smoke Tone"])
+    assert smoke_desktop.wait_for_both_to_show_another_song(main, mini, "Fixture Title", 15) == "Smoke Tone"
+    assert len(main.asked) == len(mini.asked) == 4 and clock.slept == [0.25] * 3
+    assert smoke_desktop.MAIN_TITLE in main.asked[0] and smoke_desktop.MINI_TITLE in mini.asked[0]  # (each window is asked for its own title)
+
+
+def test_the_windows_are_not_taken_to_agree_while_they_show_the_song_they_started_with(smoke_desktop, monkeypatch) -> None:
+    """A double click that did nothing leaves both windows on the song they had: that is not the mini player showing what began after it opened."""
+    monkeypatch.setattr(smoke_desktop, "time", Clock())
+    assert smoke_desktop.wait_for_both_to_show_another_song(Window(["Fixture Title"]), Window(["Fixture Title"]), "Fixture Title", 1) is None
+
+
+@pytest.mark.parametrize(
+    ("main", "mini"),
+    [
+        (["Smoke Tone"], ["Fixture Title"]),  # apart for good
+        (["Smoke Tone"], [""]),  # the mini player shows no song
+        (["Smoke Tone"], [None]),
+        ([""], ["Smoke Tone"]),  # the main window shows none
+        ([""], [""]),  # neither does
+        ([None], [None]),
+    ],
+)
+def test_windows_that_do_not_show_the_same_song_never_agree(smoke_desktop, monkeypatch, main, mini) -> None:
+    monkeypatch.setattr(smoke_desktop, "time", Clock())
+    assert smoke_desktop.wait_for_both_to_show_another_song(Window(main), Window(mini), "Fixture Title", 1) is None
+
+
+def test_the_song_they_agree_on_may_be_any_song_but_the_one_before(smoke_desktop, monkeypatch) -> None:
+    monkeypatch.setattr(smoke_desktop, "time", Clock())
+    assert smoke_desktop.wait_for_both_to_show_another_song(Window(["Another"]), Window(["Another"]), "Fixture Title", 1) == "Another"
+    assert smoke_desktop.wait_for_both_to_show_another_song(Window(["Another"]), Window(["Another"]), "", 1) == "Another"  # (nothing was showing before)

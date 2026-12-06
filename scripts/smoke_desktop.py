@@ -107,6 +107,29 @@ def play_the_tone(page) -> None:
     (row if row.count() else page.locator(".trow")).first.locator(".t1").dblclick()
 
 
+MAIN_TITLE = ".pb-text .t1"  # where the main window's player bar names the song
+MINI_TITLE = ".mw-title"  # where the mini player names it
+
+
+def title_shown(page, selector: str) -> str:
+    """The title a window shows ('' when it shows none yet). Read at once: a locator's inner_text would wait 30 s for a title that is not there."""
+    return page.evaluate(f"document.querySelector({json.dumps(selector)})?.innerText ?? ''") or ""
+
+
+def wait_for_both_to_show_another_song(page, mini_page, than: str, seconds: float):
+    """Wait until the main window and the mini player show the same song, and not `than` (what the main window showed before it was asked for another). Answers the title, or None.
+
+    The main window changes song first and the mini player hears of it a moment later (or the other way round, by a few milliseconds that a busy runner stretches): a check made at one instant saw
+    the windows apart ("Fixture Title" in one, the tone in the other) on the first build after the mini player was merged, and the same check had passed twice before. What the two windows show
+    is compared when both have had the time to follow, which is what is meant by "the mini player shows what the main window plays"."""
+
+    def agreed():
+        main, mini = title_shown(page, MAIN_TITLE), title_shown(mini_page, MINI_TITLE)
+        return main if main == mini and main != than else None  # (two windows that show nothing agree on '', which is no answer to wait_for: it looks again)
+
+    return wait_for(agreed, seconds)
+
+
 def last_closing_note(profile: Path) -> str:
     """The shell's own note of the last time its window was asked to close (it says what the shell had been told was playing), or ''."""
     log_file = profile / ".musictoolkit" / "logs" / "desktop.log"
@@ -456,12 +479,16 @@ def drive(args, command: list[str]) -> None:
                 # What is playing now is the song that the second launch handed over: 1 s long. A runner that was slow to open this window had it over by then, and the window said Play and offered
                 # no Pause (the click waited 30 s for it, and the upgrade check failed on exactly that). So the long tone is started now, with the window open: a song that begins after the window
                 # is there is the better thing to show that the two windows talk to each other. (The window's data-state is "playing" for any song it shows, over or not: it cannot say.)
+                handed_title = title_shown(page, MAIN_TITLE)
                 play_the_tone(page)
+                # Both windows are waited for, to show the tone: the mini player still showed the handed song for a moment (and its Pause button, for as long as that song played), and the main
+                # window can be a moment behind the mini player or ahead of it. Looked at once, right after the double click, they were seen apart on the first build after the merge.
+                together = wait_for_both_to_show_another_song(page, mini_page, handed_title, 15)
+                there, here = title_shown(page, MAIN_TITLE), title_shown(mini_page, MINI_TITLE)
+                check(bool(together), f"it shows what the main window plays, a song that began after it opened: the two windows talk to each other ({there!r} in the main window, {here!r} in the mini player)")
                 pause = mini_page.get_by_role("button", name="Pause", exact=True)
                 offered = wait_for(lambda: pause.count() > 0, 15)
-                check(bool(offered), "it shows that music is playing, a song that began after it opened: the two windows talk to each other")
-                main_title = page.locator(".pb-text .t1").first.inner_text()
-                check(mini_page.locator(".mw-title").inner_text() == main_title, f"and what ({main_title!r})")
+                check(bool(offered), "and that it is playing")
                 check(mini_page.evaluate("document.querySelectorAll('audio').length") == 0, "it has no audio of its own")
                 state = mini_page.evaluate("window.mtk.mini.state()")
                 check(state == {"open": True, "pinned": True}, f"it is kept on top of the other windows until that is turned off ({state})")
