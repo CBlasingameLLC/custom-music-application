@@ -11,6 +11,7 @@ import base64
 import pytest
 from playwright.sync_api import expect
 
+from tests.e2e.conftest import wait_until
 from tests.e2e.test_accessibility import settled
 from tests.e2e.test_tracklists import brain, look_up, open_page, with_albums  # noqa: F401  (the fixture and the set-up of the Complete albums tests)
 
@@ -33,6 +34,11 @@ TOO_BIG = """() => {
 }"""
 
 
+# Every picture that is in view has been asked for. The browser says which picture an image is for (currentSrc) in a task of its own, a moment after the image is drawn (and a lazy image, after a frame
+# as well: measured in Chromium, it is empty in the task that adds the image and in the next one), so a look at it as soon as the cover is there can find nothing, and on a slow machine did.
+ASKED = """() => [...document.querySelectorAll('.cover img')].filter((img) => { const box = img.getBoundingClientRect(); return box.bottom > 0 && box.top < innerHeight; }).every((img) => img.currentSrc !== '')"""
+
+
 @pytest.fixture
 def pictures(page):
     page.route("**/api/art/**", lambda route: route.fulfill(status=200, content_type="image/png", body=PIXEL))
@@ -49,6 +55,7 @@ def test_the_covers_of_the_albums_in_part_are_small_and_the_text_is_beside_them(
         cover, text = tiles.nth(number).locator(".cover").bounding_box(), tiles.nth(number).locator(".short-text").bounding_box()
         assert round(cover["width"]) == 56 and round(cover["height"]) == 56, cover
         assert text["x"] >= cover["x"] + cover["width"], f"the text is beside the cover, not under or over it: {cover} {text}"
+        wait_until(page, f"!!document.querySelectorAll('.short-album .cover img')[{number}]?.currentSrc")  # (it is empty until the browser has said which picture it is for)
         asked = page.evaluate("(n) => Number(document.querySelectorAll('.short-album .cover img')[n].currentSrc.split('size=')[1])", number)
         assert asked >= 56 * page.evaluate("window.devicePixelRatio"), "the picture is as sharp as the cover is big"
 
@@ -72,6 +79,7 @@ def test_no_cover_on_any_page_is_drawn_larger_than_the_picture_it_asked_for(page
     for address in pages:
         page.evaluate(f"location.hash = '{address}'")
         settled(page)
+        wait_until(page, f"({ASKED})()")
         found = page.evaluate(TOO_BIG)
         seen += found["covers"]
         wide += [f"{address}: {cover}" for cover in found["wide"]]
