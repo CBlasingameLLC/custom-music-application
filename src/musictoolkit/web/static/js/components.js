@@ -159,11 +159,12 @@ export function AlbumCard({ album, onPlay }) {
   </a>`;
 }
 
-export function ArtistCard({ artist }) {
+export function ArtistCard({ artist, note }) {
   return html`<a class="card artist" href=${href(`/artist/${enc(artist.name)}`)}>
     <div class="card-art"><${Cover} trackId=${artist.cover_track_id} name=${artist.name} size=200 round /></div>
     <div class="card-title">${artist.name}</div>
     <div class="card-sub">${fmt.plural(artist.albums ?? 0, 'album')} · ${fmt.plural(artist.tracks, 'song')}</div>
+    ${note && html`<div class="card-sub card-note">${note}</div>`}
   </a>`;
 }
 

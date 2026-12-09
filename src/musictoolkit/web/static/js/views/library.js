@@ -283,6 +283,15 @@ export function ArtistsView() {
       : html`<div class="grid">${data.items.map((a) => html`<${ArtistCard} key=${a.name} artist=${a} />`)}</div>`}`;
 }
 
+/** The artists that go with an artist (played in the same sittings, or of the same kind of music), as a shelf; nothing when there are none. */
+function SimilarArtists({ name, rev }) {
+  const { data } = useAsync(() => api('/artist/similar', { params: { name } }), [name, rev]);
+  if (!data || !data.items.length) return null;
+  return html`<${Shelf} title="Fans also like">
+    ${data.items.map((artist) => html`<${ArtistCard} key=${artist.name} artist=${artist} note=${artist.why} />`)}
+  <//>`;
+}
+
 export function ArtistView({ name }) {
   const rev = useLibraryRev();
   const { data: artist, error } = useAsync(() => api('/artist', { params: { name } }), [name, rev]);
@@ -300,6 +309,7 @@ export function ArtistView({ name }) {
           <${Button} kind="primary" icon="play" onClick=${() => playMatching({ artist: artist.name }, null, { source: artist.name })}>Play<//>
           <${Button} icon="shuffle" onClick=${() => playMatching({ artist: artist.name }, null, { shuffle: true, source: artist.name })}>Shuffle<//>
           <${Button} icon="list" onClick=${() => go(`/songs?artist=${enc(artist.name)}`)}>All songs<//>
+          ${artist.this_is && html`<${Button} icon="sparkles" onClick=${() => go(`/mix/${artist.this_is}`)}>This Is ${artist.name}<//>`}
           <${Button} icon="tag" onClick=${() => go(`/tools/marks?artist=${enc(artist.name)}`)}>Mark or fix<//>
         </div>
       </div>
@@ -308,7 +318,8 @@ export function ArtistView({ name }) {
       <${TrackTable} fetchPage=${staticFetch(top.filter((t) => t.plays > 0).slice(0, 5))} resetKey=${'top' + artist.name + rev}
         columns=${['num', 'title', 'album', 'plays', 'time', 'heart', 'more']} onPlay=${(i) => playQueue(top.filter((t) => t.plays > 0), i, { source: artist.name })} />`}
     <h2 class="section-title">Albums</h2>
-    <div class="grid">${artist.albums.map((a) => html`<${AlbumCard} key=${a.key} album=${a} onPlay=${(al) => playAlbum(al.key)} />`)}</div>`;
+    <div class="grid">${artist.albums.map((a) => html`<${AlbumCard} key=${a.key} album=${a} onPlay=${(al) => playAlbum(al.key)} />`)}</div>
+    <${SimilarArtists} name=${artist.name} rev=${rev} />`;
 }
 
 // ------------------------------------------------------------ search
