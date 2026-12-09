@@ -74,13 +74,13 @@ export function PageHeader({ title, subtitle, children }) {
   </header>`;
 }
 
-export function Button({ icon, children, kind = '', onClick, title, disabled, type = 'button', small }) {
+export function Button({ icon, children, kind = '', onClick, title, disabled, type = 'button', small, ariaLabel }) {
   return html`<button
     class="btn ${kind} ${small ? 'small' : ''}"
     type=${type}
     onClick=${onClick}
     title=${title}
-    aria-label=${!children && title ? title : undefined}
+    aria-label=${ariaLabel || (!children && title ? title : undefined)}
     disabled=${disabled}
   >
     ${icon && html`<${Icon} name=${icon} size=${small ? 15 : 17} />`}${children && html`<span>${children}</span>`}

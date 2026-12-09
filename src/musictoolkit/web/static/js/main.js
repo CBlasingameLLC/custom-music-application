@@ -30,6 +30,7 @@ import { ConvertView } from './views/convert.js';
 import { DuplicatesView } from './views/duplicates.js';
 import { FillNamesView } from './views/fillnames.js';
 import { BetterMixesView } from './views/bettermixes.js';
+import { MarksView } from './views/marks.js';
 import { FixAlbumsView } from './views/fixalbums.js';
 import { FixAllView } from './views/fixall.js';
 import { MissingView } from './views/missing.js';
@@ -73,6 +74,7 @@ function View() {
       if (second === 'names') return html`<${FillNamesView} />`;
       if (second === 'albums') return html`<${FixAlbumsView} />`;
       if (second === 'mixes') return html`<${BetterMixesView} />`;
+      if (second === 'marks') return html`<${MarksView} artist=${query.artist || ''} album=${query.album || ''} key=${`${query.artist || ''}|${query.album || ''}`} />`;
       if (second === 'fixall') return html`<${FixAllView} />`;
       if (second === 'organize') return html`<${OrganizeView} />`;
       if (second === 'convert') return html`<${ConvertView} />`;

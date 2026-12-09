@@ -885,6 +885,23 @@ input.mono { font-size: 13.5px; }
 .fix-left { margin: 18px 0 0; }
 .fix-left summary { cursor: pointer; font-weight: 600; }
 .fix-left-list { margin: 10px 0 0; padding-left: 20px; font-size: 13.5px; line-height: 1.5; }
+
+/* Mark and fix by hand: the artists whose albums are in pieces and the marks (one list), the picker that finds an artist, an album or a song, and the form that marks it. */
+.mark-section { margin: 0; } /* (a section of its own: the bar of the albums that stays on the screen stays in its section, and goes with it) */
+.mark-list { list-style: none; margin: 8px 0 14px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.mark-list > li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 9px 14px; font-size: 13.5px; }
+.mark-list > li + li { border-top: 1px solid var(--border); }
+.mark-what { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.mark-picker { margin: 10px 0 14px; max-width: 520px; }
+.mark-picker .field { margin-bottom: 6px; }
+.mark-found { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-elev); overflow: hidden; }
+.mark-found li + li { border-top: 1px solid var(--border); }
+.mark-pick { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; width: 100%; padding: 8px 14px; text-align: left; font: inherit; color: var(--text); background: none; border: 0; cursor: pointer; }
+.mark-pick:hover, .mark-pick:focus-visible { background: var(--bg-hover); }
+.mark-none { padding: 8px 14px; }
+.mark-form { margin: 10px 0 14px; max-width: 520px; }
+.mark-subject { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.mark-problem { margin: -8px 0 14px; color: var(--warn); font-size: 12.5px; }
 @media (max-width: 700px) { .fix-row { grid-template-columns: minmax(0, 1fr); } .fix-title { flex: 1 1 12em; } } /* (a long name stays beside its tick box, and wraps) */
 
 /* ---- updates ---- */
