@@ -24,7 +24,7 @@ you listed (see *Sign in with Tailscale*).
 
 ```bash
 sudo apt install -y python3-venv git
-git clone --depth 1 --branch v0.43.0 https://github.com/CBlasingameLLC/custom-music-application.git
+git clone --depth 1 --branch v0.44.0 https://github.com/CBlasingameLLC/custom-music-application.git
 cd custom-music-application
 sudo groupadd -f music
 sudo useradd --system --home-dir /var/lib/musictoolkit --shell /usr/sbin/nologin --groups music mtk
@@ -163,7 +163,7 @@ not there (the drive is not mounted) is skipped, said in the journal, and given 
 link that signs in, with the token in it, every time it started**, so a service that ran it wrote the token into the journal. `mtk serve` never
 prints it, and from 0.10.1 `dashboard` prints the link only when its output is a terminal. To move such a service over:
 
-1. Update the program to the release (`git fetch --tags && git checkout v0.43.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
+1. Update the program to the release (`git fetch --tags && git checkout v0.44.0` in the folder it was installed from, then `pip install --upgrade .` with the service's
    virtual environment).
 2. In the unit file (`systemctl cat musictoolkit`), end the command with `serve` instead of `dashboard --port 4533`, keep `EnvironmentFile=` (the `MTK_TOKEN` in it is
    used as it is), and put in `config.toml` the address and the names the devices reach it by, written exactly:
@@ -528,7 +528,7 @@ Every step after the copying is a button in the app, on a phone too: *Library to
    What becomes of a zip once all of it is unpacked is your choice: *Move it to the trash* (the first time), *Delete it*, or *Keep it in _unpacked*.
    **The trash of this server is on the drive**: a zip in it still takes its room, in `/srv/music/.Trash-<number>` until it is emptied. From 0.26.0 *Add music* says how much it holds (and `sudo du -sh /srv/music/.Trash-*` still does) and has **Empty the trash…**: type `delete` and what is in the trash of that drive is deleted for good (only that: the `files` and `info` inside a folder called `.Trash-<number>` at the top of the drive of a library folder; a link in it is removed, never followed; what this account may not remove is left and told).
    On a drive that is filling up choose *Delete it* once the first batch has been checked: a zip is deleted only after every song in it has been written and checked.
-3. **Fix albums** (*Library tools*), when an album shows up as many (one per guest, one per disc, or one per song): *Look for albums to fix* shows, for each album, what would be written to which songs. Tick the ones that are right and **Write**: it is one batch, undone with one tap (the *Updated tags* message, or *Recent changes* on that page). It joins what the files say belongs together (the artist that most songs have, one spelling of the name, a disc in the name) and writes "Various Artists" for a compilation (songs of one folder that share an album and have no artist in common, most of them with a track number). Songs whose Album is empty or only their own title (a store's single, a download from a video site) are *suggested* an album from your Spotify listening history (import it first: *History, Import Spotify history*), unticked until you tick them. **From 0.37.0, where the history has nothing for a song, *Ask MusicBrainz about N songs* (on the same page, once the contact address is in Settings) asks, in the background and one song a second, which album each was first released on**: the first official album or EP it is on, with the number of the song on it, its disc (when it is not the first) and the year the album came out, as a suggestion that is unticked too (*Fix everything* has a step for the same, *Albums of songs that have none, from MusicBrainz*, which also starts unticked). The answers are kept, so that a song is not asked about twice. An album whose songs have the same disc and track number twice is left alone, and told. **From 0.38.0 a deluxe, expanded or anniversary edition is an album of its own** (a remaster, a mono or stereo mix or an explicit version is still part of the album it is a copy of), and a song that joins an album takes the year most of that album's songs have. **From 0.43.0 a title that starts with the number of the song itself** (`01 - Intro` on track 1, which a program that names files by number leaves in the tag) **is a kind of card of its own**: each song that changes is listed with its title before and after, the number is taken out (`Intro`) only when it is the number of that song (`99 Problems` and `7 Rings` stay), and it is written, like the rest, as one batch with its own Undo. It replaces a title that is there, so *Fix everything* only counts these songs and leaves them to this page. From 0.35.0 **Fix everything** (*Library tools*, the first card) does this and the other tag fixes in one go, in the order in which each helps the next (names from file names, missing tags, albums and artists, years, what each album holds): it looks first and says what each step would do, you tick the steps, and each step is one batch with its own Undo. It does not run Organize files (the next step), which moves files and so shows its own preview.
+3. **Fix albums** (*Library tools*), when an album shows up as many (one per guest, one per disc, or one per song): *Look for albums to fix* shows, for each album, what would be written to which songs. Tick the ones that are right and **Write**: it is one batch, undone with one tap (the *Updated tags* message, or *Recent changes* on that page). It joins what the files say belongs together (the artist that most songs have, one spelling of the name, a disc in the name) and writes "Various Artists" for a compilation (songs of one folder that share an album and have no artist in common, most of them with a track number). Songs whose Album is empty or only their own title (a store's single, a download from a video site) are *suggested* an album from your Spotify listening history (import it first: *History, Import Spotify history*), unticked until you tick them. **From 0.37.0, where the history has nothing for a song, *Ask MusicBrainz about N songs* (on the same page, once the contact address is in Settings) asks, in the background and one song a second, which album each was first released on**: the first official album or EP it is on, with the number of the song on it, its disc (when it is not the first) and the year the album came out, as a suggestion that is unticked too (*Fix everything* has a step for the same, *Albums of songs that have none, from MusicBrainz*, which also starts unticked). The answers are kept, so that a song is not asked about twice. An album whose songs have the same disc and track number twice is left alone, and told. **From 0.38.0 a deluxe, expanded or anniversary edition is an album of its own** (a remaster, a mono or stereo mix or an explicit version is still part of the album it is a copy of), and a song that joins an album takes the year most of that album's songs have. **From 0.44.0 a title that starts with the number of the song itself** (`01 - Intro` on track 1, which a program that names files by number leaves in the tag) **is a kind of card of its own**: each song that changes is listed with its title before and after, the number is taken out (`Intro`) only when it is the number of that song (`99 Problems` and `7 Rings` stay), and it is written, like the rest, as one batch with its own Undo. It replaces a title that is there, so *Fix everything* only counts these songs and leaves them to this page. From 0.35.0 **Fix everything** (*Library tools*, the first card) does this and the other tag fixes in one go, in the order in which each helps the next (names from file names, missing tags, albums and artists, years, what each album holds): it looks first and says what each step would do, you tick the steps, and each step is one batch with its own Undo. It does not run Organize files (the next step), which moves files and so shows its own preview.
 4. **Organize files** (*Library tools*) on the library folder. The preview shows only the new songs moving into your layout and the rest as unchanged; apply it as one batch (Undo is
    there). Lyrics and cover pictures go with the songs, and the album folders that are left empty are removed; `_new` itself stays, so the share and the next zips have their place.
 5. **Check:** the number of songs and albums, and `df -h /srv/music` for the room that is left. A single drive is one copy of what you bought: keep a second one (another drive and
@@ -624,11 +624,11 @@ The app cannot do that itself. It runs as `mtk`, which may write its data and th
 
 ### Once: put the updater on the server
 
-This is the last update that needs a terminal. The server has to be on 0.23.0 or newer (if it is not, update it with the block under *Update* below, to `v0.43.0`, first). The block is also shown in Settings, Update this server, on a server that does not have the updater yet:
+This is the last update that needs a terminal. The server has to be on 0.23.0 or newer (if it is not, update it with the block under *Update* below, to `v0.44.0`, first). The block is also shown in Settings, Update this server, on a server that does not have the updater yet:
 
 ```bash
 cd ~/custom-music-application 2>/dev/null || { cd ~ && git clone https://github.com/CBlasingameLLC/custom-music-application.git && cd custom-music-application; }
-git fetch --tags && git checkout v0.43.0
+git fetch --tags && git checkout v0.44.0
 sudo install -m 0755 packaging/linux/musictoolkit-update /usr/local/sbin/musictoolkit-update
 sudo install -m 0644 packaging/linux/musictoolkit-update.service packaging/linux/musictoolkit-update.path /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now musictoolkit-update.path
@@ -657,7 +657,7 @@ The page asks for the version it was showing, and only that one is installed: a 
 ### From a terminal, with the same safety
 
 ```bash
-echo v0.43.0 | sudo -u mtk tee /var/lib/musictoolkit/update-request >/dev/null
+echo v0.44.0 | sudo -u mtk tee /var/lib/musictoolkit/update-request >/dev/null
 journalctl -u musictoolkit-update -f          # what it is doing, step by step
 cat /run/musictoolkit-update/status.json      # what Settings shows
 ```
@@ -687,7 +687,7 @@ From 0.23.0 on, *Update from the app* above does this from Settings, and puts th
 
 The database is brought up to date by the new version when it starts, so the block begins with a copy of it (the copy is made whole, and checked). Each step after that waits
 for the one before it: a step that fails (no copy, no folder, no network, a version that does not exist) ends the block **before the service is stopped**, and the service is
-started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.43.0`).
+started again whatever happens to the install. `vX.Y.Z` is the version you want (`v0.44.0`).
 
 ```bash
 sudo -u mtk /opt/musictoolkit/venv/bin/mtk --config /var/lib/musictoolkit/config.toml backup now \

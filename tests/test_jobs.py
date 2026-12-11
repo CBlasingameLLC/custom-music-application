@@ -153,3 +153,22 @@ def test_lanes_run_independently_but_each_lane_stays_in_order() -> None:
     manager.wait(slow.id)
     assert order == ["first", "second", "slow"]
     assert first.status == second.status == slow.status == "done"
+
+
+def test_a_lane_is_busy_while_a_job_of_it_is_queued_or_running_and_a_job_runs_in_the_main_lane_unless_it_says_otherwise() -> None:
+    manager = JobManager()
+    gate = threading.Event()
+
+    running = manager.submit("enrich", "network job", lambda handle: gate.wait(5) and None, lane="network")
+    queued = manager.submit("radar", "after it", lambda handle: None, lane="network")
+
+    assert manager.lane_busy("network") and not manager.lane_busy("main")
+    assert running.lane == queued.lane == "network"
+    gate.set()
+    manager.wait(running.id)
+    manager.wait(queued.id)
+    assert not manager.lane_busy("network")
+    main = manager.submit("tags", "a tag edit", lambda handle: None)
+    assert main.lane == "main"
+    manager.wait(main.id)
+    assert not manager.lane_busy("main")

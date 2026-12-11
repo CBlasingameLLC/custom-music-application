@@ -2,11 +2,13 @@
 
 A mix of a kind of music or of a decade holds only the songs that are known to be of it (`web/mixes.py`), so a song with no genre and an artist that none of the genres places, or with no year that can
 be right, is in none of them. MusicBrainz knows the kind of music of an artist (the tags that people gave it) and the year a song first came out. Asking is a job, one question a second: every
-answer is kept as soon as it is given, so a stop, or a failure of the network, keeps what was done, and the next time only the rest is asked. Nothing is written to a song (`ingest/mixfacts.py`)."""
+answer is kept as soon as it is given, so a stop, or a failure of the network, keeps what was done, and the next time only the rest is asked. Nothing is written to a song (`ingest/mixfacts.py`).
+The same job runs by itself whenever there is something to ask (`web/bettermixes_job.py`), and what the last run did is kept for the page."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,8 +16,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from musictoolkit.ingest import artistgenres, mixfacts, originalyear
 from musictoolkit.integrations import musicbrainz_client
 from musictoolkit.recommend import genres
+from musictoolkit.web import bettermixes_job
 from musictoolkit.web.context import AppContext, get_ctx
-from musictoolkit.web.jobs import JobHandle
+from musictoolkit.web.jobs import Job, JobCancelled, JobHandle
 
 router = APIRouter(prefix="/api/tools/mixes")
 
@@ -33,7 +36,7 @@ def _plural(n: int, word: str) -> str:
 def info(ctx: AppContext = Depends(get_ctx)) -> dict:
     """What the mixes know of the library (how many songs have a kind of music and a decade, and by what), what was asked of MusicBrainz, and what is left to ask."""
     with ctx.db() as conn:
-        return {"contact_set": bool(ctx.config.musicbrainz.contact.strip()), **mixfacts.status(conn)}
+        return {"contact_set": bool(ctx.config.musicbrainz.contact.strip()), **mixfacts.status(conn), "auto": bettermixes_job.status(conn, ctx.config)}
 
 
 @router.post("/ask")
@@ -48,8 +51,37 @@ def ask(ctx: AppContext = Depends(get_ctx)) -> dict:
         todo = mixfacts.plan(conn)
     if not todo.questions:
         raise HTTPException(status_code=409, detail="There is nothing to ask MusicBrainz")
-    title = f"Asking MusicBrainz about {_plural(len(todo.artists), 'artist')} and {_plural(len(todo.songs), 'song')}"
-    return {"job": ctx.jobs.submit(KIND, title, lambda handle: ask_for_mixes(ctx, handle, todo), lane="network").to_dict()}
+    return {"job": submit_ask(ctx, todo, how="manual").to_dict()}
+
+
+def submit_ask(ctx: AppContext, todo: mixfacts.Plan, how: str) -> Job:
+    """Queue the job that asks MusicBrainz what is left to ask (network lane), keeping when it started and how ("manual", or "auto": by itself), and how it ended. `todo` names the job; what
+    is asked is worked out again when it starts, so that a job queued behind another one (the person's, and one by itself) asks only what the first did not."""
+    title = f"Asking MusicBrainz{' by itself' if how == 'auto' else ''} about {_plural(len(todo.artists), 'artist')} and {_plural(len(todo.songs), 'song')}"
+
+    def run(handle: JobHandle) -> dict[str, Any]:
+        with ctx.db() as conn:
+            left = mixfacts.plan(conn)
+            if not left.questions:  # the job before it asked everything: nothing ran, and what the last run did is still what the page says
+                return {"artists": 0, "placed": 0, "songs": 0, "dated": 0, "failed": 0, "stopped": ""}
+            bettermixes_job.remember(conn, started=_stamp(), how=how, finished=None, outcome=None, result=None)
+        outcome, result = "failed", None
+        try:
+            result = ask_for_mixes(ctx, handle, left)
+            outcome = "no answer" if result["stopped"] else "done"
+            return result
+        except JobCancelled:
+            outcome = "stopped"
+            raise
+        finally:
+            with ctx.db() as conn:
+                bettermixes_job.remember(conn, finished=_stamp(), outcome=outcome, result=result)
+
+    return ctx.jobs.submit(KIND, title, run, lane="network")
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def ask_for_mixes(ctx: AppContext, handle: JobHandle, todo: mixfacts.Plan, say: Say | None = None) -> dict[str, Any]:

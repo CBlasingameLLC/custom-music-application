@@ -101,6 +101,7 @@ from musictoolkit.web.uploads import Uploads
 from musictoolkit.radio.hub import RadioHub
 from musictoolkit.web import remember, tailnet
 from musictoolkit.web.backup_job import BackupSchedule
+from musictoolkit.web.bettermixes_job import BetterMixesSchedule
 from musictoolkit.web.hosts import LOOPBACK_HOSTS, clean_names, hostname_of
 from musictoolkit.web.podcast_job import PodcastSchedule
 from musictoolkit.web.radar_job import RadarSchedule
@@ -190,6 +191,7 @@ def create_app(
         logger.warning("Could not tidy up after an interrupted rip, burn or conversion", exc_info=True)
     ctx.scrobbler = Scrobbler(ctx)
     ctx.radar = RadarSchedule(ctx)
+    ctx.bettermixes = BetterMixesSchedule(ctx)
     ctx.radio = RadioHub()
     ctx.podcast_slots = Slots(6)
     ctx.podcasts = PodcastSchedule(ctx)
@@ -219,6 +221,7 @@ def create_app(
             manage.submit_scan(ctx, list(ctx.config.library.roots), title="Refreshing library")
         ctx.scrobbler.start()
         ctx.radar.start()
+        ctx.bettermixes.start()
         ctx.podcasts.start()
         ctx.rescan.start()
         ctx.backups.start()
@@ -241,6 +244,7 @@ def create_app(
             ctx.backups.stop()
             ctx.rescan.stop()
             ctx.podcasts.stop()
+            ctx.bettermixes.stop()
             ctx.radar.stop()
             ctx.scrobbler.stop()
 
