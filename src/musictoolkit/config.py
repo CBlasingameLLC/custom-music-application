@@ -75,6 +75,7 @@ class AppConfig:
     rescan_on_launch: bool = True
     lyrics_lrclib: bool = False  # look up lyrics on lrclib.net when a file has none
     release_radar: bool = False  # look for new releases by artists you play (ListenBrainz, MusicBrainz) about once a day
+    better_mixes_auto: str = "after_asking"  # ask MusicBrainz by itself about the new artists and songs that the mixes cannot place: on | off | after_asking (from the first time you ask it yourself)
     auto_update: bool = True  # the desktop app checks GitHub Releases for new versions and installs them
     close_action: str = "tray_if_playing"  # what the desktop window's close button does: quit | tray_if_playing | tray
     podcast_refresh: bool = True  # look for new episodes of the podcasts you follow every few hours (only while there are any)
