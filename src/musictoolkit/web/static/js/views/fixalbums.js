@@ -162,10 +162,11 @@ function Look({ info, busy, refresh }) {
   const songs = songsWritten(chosen);
   const artists = chosen.filter((one) => one.kind === 'artists').length;
   const years = chosen.filter((one) => one.kind === 'years').length;
+  const titles = chosen.filter((one) => one.kind === 'titles').length;
   const tick = (ids, on) => setTicked((prev) => { const next = new Set(prev); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); return next; });
 
   async function write() {
-    const ok = await confirmDialog(confirmText(chosen.length - artists - years, songs, artists, years));
+    const ok = await confirmDialog(confirmText(chosen.length - artists - years - titles, songs, artists, years, titles));
     if (!ok) return;
     try {
       const { job } = await api('/tools/albums/apply', { method: 'POST', body: { job_id: scan.jobId, ids: chosen.map((one) => one.id) } });
@@ -222,7 +223,7 @@ function Look({ info, busy, refresh }) {
         <${Button} small disabled=${busy} onClick=${() => tick(index.filter(ofKind).map((one) => one.id), false)}>Untick all${kind ? ' of this kind' : ''}<//>
       </div>
       <div class="enrich-bar fix-bar">
-        <span class="fix-chosen">${chosenLine(chosen.length - artists - years, artists, years)}</span>
+        <span class="fix-chosen">${chosenLine(chosen.length - artists - years - titles, artists, years, titles)}</span>
         <span class="spacer"></span>
         <${Button} kind="primary" icon="check" disabled=${busy || !chosen.length} onClick=${write}>Write to ${fmt.plural(songs, 'song')}<//>
       </div>
@@ -249,7 +250,7 @@ export function FixAlbumsView() {
   if (!info) return html`<${PageHeader} title="Fix albums" /><${Spinner} />`;
   const history = info.history;
   return html`
-    <${PageHeader} title="Fix albums" subtitle="Find albums that your library holds in pieces, such as songs of one album filed under different artists, and make each one album. You see every change first, the files are written to, and it can be undone." />
+    <${PageHeader} title="Fix albums" subtitle="Find albums that your library holds in pieces, such as songs of one album filed under different artists, and make each one album. Titles that start with the number of the song, such as “01 - Intro”, are written without it. You see every change first, the files are written to, and it can be undone." />
     <div class="stat-row">
       <div class="stat"><strong>${fmt.number(info.albums)}</strong><span>${info.albums === 1 ? 'album' : 'albums'} in your library</span></div>
       <div class="stat"><strong>${fmt.number(info.one_song)}</strong><span>${info.one_song === 1 ? 'album has' : 'albums have'} one song</span></div>

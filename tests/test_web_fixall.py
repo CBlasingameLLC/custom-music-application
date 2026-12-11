@@ -17,6 +17,7 @@ from musictoolkit.web.routers import fixalbums
 from tests.conftest import build_web, make_track, scan
 from tests.test_web_fillnames import build_library as names_library
 from tests.test_web_fixalbums import finished, overlap  # noqa: F401  (a fixture: two fixes that write to one song)
+from tests.test_web_fixalbums_titles import mixed, numbered  # noqa: F401  (fixtures: albums whose titles start with the number of the song)
 from tests.test_web_years import Brain
 
 URL = "/api/tools/fixall"
@@ -1001,6 +1002,45 @@ def test_when_the_albums_are_whole_a_second_run_has_nothing_to_write(albums_libr
     (step,) = done(web, ["albums"])["steps"]
 
     assert (step["songs"], step["batches"], step["detail"]["edited"], step["detail"]["kinds"]) == (0, [], 0, {"artists": 0, "join": 0, "compilation": 0, "years": 0})
+
+
+def test_the_look_counts_the_songs_whose_title_starts_with_their_number_and_does_not_count_them_among_the_albums_the_step_writes(numbered) -> None:
+    web, _ = numbered
+
+    row = rows(look(web))["albums"]
+
+    assert (row["count"], row["songs"], row["left"], row["titles"]) == (0, 0, 0, 6)  # (six songs for Fix albums to show: the step has nothing to write)
+    assert row["kinds"] == {"artists": 0, "join": 0, "compilation": 0, "years": 0}
+
+
+def test_the_albums_step_leaves_a_title_that_starts_with_the_number_of_the_song_as_it_is(numbered) -> None:
+    web, files = numbered
+    before = {title: tags_of(path) for title, path in files.items()}
+
+    (step,) = done(web, ["albums"])["steps"]
+
+    assert (step["status"], step["songs"], step["batches"], step["detail"]["edited"]) == ("done", 0, [], 0)
+    assert step["detail"]["kinds"] == {"artists": 0, "join": 0, "compilation": 0, "years": 0}
+    assert {title: tags_of(path) for title, path in files.items()} == before
+    assert rows(look(web))["albums"]["titles"] == 6  # (still there, for Fix albums)
+    assert finished(web, web.client.post("/api/tools/albums/scan"))["kinds"]["titles"] == 3
+
+
+def test_the_albums_step_joins_an_album_that_has_numbered_titles_and_writes_no_title_to_its_songs(mixed) -> None:
+    web, files = mixed
+    row = rows(look(web))["albums"]
+    assert (row["count"], row["songs"], row["titles"], row["kinds"]["join"]) == (1, 2, 2, 1)  # (the songs of the guests are written to: the two songs of the titles are counted apart, and one is in both)
+
+    (step,) = done(web, ["albums"])["steps"]
+
+    assert (step["status"], step["songs"], step["detail"]["edited"], step["detail"]["kinds"]["join"]) == ("done", 2, 2, 1)
+    heard = tags_of(files["02 - Heard 'Em Say"])
+    assert (heard["albumartist"], heard["title"]) == ("Kanye West", "02 - Heard 'Em Say")
+    assert tags_of(files["01 - Wake Up Mr. West"])["title"] == "01 - Wake Up Mr. West"
+    with web.ctx.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM tag_edits WHERE batch_id = ?", (step["batches"][0],)).fetchone()[0] == 2
+    after = rows(look(web))["albums"]
+    assert (after["count"], after["songs"], after["titles"]) == (0, 0, 2)
 
 
 # ============================================================================================================================== the years step

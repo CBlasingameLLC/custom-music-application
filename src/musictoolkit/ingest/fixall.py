@@ -15,7 +15,8 @@ The order is what lets each step help the next:
    are on their real albums when those are looked at, and before the years, so that the album is asked about and not the single. A guess of a database, however strict its rule, so this
    step is the one that starts unticked, and *Fix albums* shows the same albums song by song for a person who wants to look at them first.
 4. **albums**: the artists written two ways, the albums held in pieces, the compilations and the years that the songs themselves give, as the library is now that the tags are filled in.
-   What the listening history could name an album for is a guess and is left to *Fix albums*.
+   What the listening history could name an album for is a guess and is left to *Fix albums*. So are the titles that start with the song's own number ("01 - Intro" on track 1): a title
+   that is there is replaced, which a person sees song by song first (the plan counts them, so that it can say where they are).
 5. **years**: the albums whose songs say no year that can be right are asked about on MusicBrainz, and the years it gives are written. After the albums, because an album is asked about by the
    name it has once the albums are whole.
 6. **tracklists**: what each album holds, from MusicBrainz, for *Complete albums*. Nothing is written to the songs.
@@ -48,7 +49,8 @@ TITLES = {
 }
 STATUSES = ("done", "partial", "failed", "stopped")  # partial: it did its work but something went wrong on the way; stopped: the person stopped the job in it
 NAME_KINDS = tuple(kind for kind in namefill.KINDS if kind != "guesses")  # what the names of the files say for sure
-ALBUM_KINDS = tuple(kind for kind in albumfix.KINDS if kind != "names")  # all but the albums that the listening history suggests
+LEFT_TO_FIX_ALBUMS = ("names", "titles")  # the albums that the listening history suggests (a guess), and the titles that start with a number (they replace a title that is there: see each song first)
+ALBUM_KINDS = tuple(kind for kind in albumfix.KINDS if kind not in LEFT_TO_FIX_ALBUMS)  # what the albums step writes: the rest of what Fix albums finds
 REAL_ALBUM_KINDS = ("names", "join", "compilation")  # the fixes that can give a song its album (the artists and the years are the business of other steps)
 GOOD_MATCH = 0.9  # a match of MusicBrainz is written without asking at this confidence (the 90 percent that Fix missing tags calls good)
 QUESTION_SECONDS = 1.2  # MusicBrainz answers one question a second; with the answer, a little more
@@ -91,6 +93,7 @@ def plan(
         _row(
             "albums", contact, work=len(whole), count=len(whole), songs=albumfix.written_songs(whole), left=len(albums.left),
             kinds={kind: sum(1 for fix in whole if fix.kind == kind) for kind in ALBUM_KINDS},
+            titles=albumfix.written_songs(fix for fix in albums.fixes if fix.kind == "titles"),  # (not written here: Fix albums lists them, song by song)
         ),
         _row("years", contact, work=len(asks), questions=len(asks), count=len(asks)),
         _row("tracklists", contact, work=due, questions=due, count=due),

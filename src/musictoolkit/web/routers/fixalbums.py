@@ -165,7 +165,9 @@ def apply(body: ApplyBody, ctx: AppContext = Depends(get_ctx)) -> dict:
         ctx.previews.pop("albums", None)  # what was shown has been used up
         return {**result.to_dict(), "albums": len(chosen) - stale, "stale": stale}
 
-    title = f"Writing album tags to {_plural(songs, 'song')}"
+    kinds = {fix.kind for fix in chosen}
+    what = "titles" if kinds == {"titles"} else "album tags and titles" if "titles" in kinds else "album tags"  # (the job says what it is writing: a title is not an album tag)
+    title = f"Writing {what} to {_plural(songs, 'song')}"
     return {"job": ctx.jobs.submit("tags", title, run).to_dict()}
 
 
