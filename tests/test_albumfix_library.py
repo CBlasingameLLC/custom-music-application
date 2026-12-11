@@ -111,6 +111,8 @@ def random_library(conn, seed: int, albums: int = 60) -> None:
                 columns.update(album=columns["title"], track_number=None)
             else:
                 columns.update(album=rng.choice([None, "", "   "]), artist=rng.choice(ARTISTS + [None, ""]), disc_number=rng.choice([None, 0, 1]))
+            if row % 13 == 0 and columns["track_number"]:  # (what a program that names files by number leaves in the title: from no random number, so that the libraries the other tests look at stay what they were)
+                columns["title"] = f"{columns['track_number']:02d} - {columns['title']}"
             add(conn, row, **columns)
 
 
@@ -161,11 +163,12 @@ def test_no_song_is_in_two_fixes_and_a_fix_never_writes_what_is_already_there(co
     written = [song_id for fix in report.fixes for song_id, _ in fix.edits]
     assert len(set(written)) == report.edited_songs
     kinds = {song_id: [fix.kind for fix in report.fixes if any(one == song_id for one, _ in fix.edits)] for song_id in set(written)}
-    assert all(len(here) == len(set(here)) and sum(kind in ("join", "compilation", "names") for kind in here) <= 1 for here in kinds.values()), "a song is in two fixes only when they write other things (its artist, its album, its year)"
+    assert all(len(here) == len(set(here)) and sum(kind in ("join", "compilation", "names") for kind in here) <= 1 for here in kinds.values()), "a song is in two fixes only when they write other things (its artist, its album, its year, its title)"
+    assert any("titles" in here for here in kinds.values()), "the invented library must have a title that starts with its song's number"
     for fix in report.fixes:
         for song_id, changes in fix.edits:
             song = songs[song_id]
-            now = {"artist": song.artist, "album_artist": song.album_artist, "album": song.album, "disc_number": song.disc, "year": song.year}
+            now = {"title": song.title, "artist": song.artist, "album_artist": song.album_artist, "album": song.album, "disc_number": song.disc, "year": song.year}
             assert changes and all(now[column] != value for column, value in changes.items()), (song, changes)
 
 

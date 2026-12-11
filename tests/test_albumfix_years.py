@@ -219,9 +219,9 @@ def test_what_is_written_is_what_the_albums_have_and_nothing_is_left_to_fix() ->
     assert [one.year for one in after] == [1992] * 4 + [1990] * 3
 
 
-def test_the_fixes_of_the_years_are_listed_after_the_albums_and_before_the_names() -> None:
+def test_the_fixes_of_the_years_are_listed_after_the_albums_and_before_the_titles_and_the_names() -> None:
     songs = [*album("Dirt", [1992, 1992, 1970]), song("Giant", 1970, artist="Some Band", track=1, title="Giant")]
-    assert [kind for kind in albumfix.KINDS] == ["artists", "join", "compilation", "years", "names"]
+    assert [kind for kind in albumfix.KINDS] == ["artists", "join", "compilation", "years", "titles", "names"]
 
     report = analyze(songs, today=TODAY)
 

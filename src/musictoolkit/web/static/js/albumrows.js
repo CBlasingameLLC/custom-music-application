@@ -5,13 +5,16 @@ const group = (n) => String(Number(n) || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ','
 const plural = (n, one, many = `${one}s`) => `${group(n)} ${Number(n) === 1 ? one : many}`;
 const quoted = (name) => `“${name}”`;
 
-export const KINDS = ['artists', 'join', 'compilation', 'years', 'names'];
-export const KIND_TITLES = { artists: 'Artists written two ways', join: 'Albums in pieces', compilation: 'Compilations', years: 'Years that cannot be right', names: 'Albums for songs that have none' };
+export const KINDS = ['artists', 'join', 'compilation', 'years', 'titles', 'names'];
+export const KIND_TITLES = {
+  artists: 'Artists written two ways', join: 'Albums in pieces', compilation: 'Compilations', years: 'Years that cannot be right', titles: 'Titles that start with their number', names: 'Albums for songs that have none',
+};
 const KIND_HELP = {
   artists: 'One artist is written two ways in your files (“Metallica” and “Metallica” with a mark after it, “METALLICA”, “Beyonce” and “Beyoncé”), so your library has two artists, with a profile each. The spelling most of the songs use is written to the others.',
   join: 'The songs of one album are filed under different artists, or under different spellings of its name, or with a remaster in it (“Dirt” and “Dirt (2022 Remaster)”). A deluxe edition is an album of its own: “Dirt (Deluxe Edition)” is not joined to “Dirt”. The Album artist and the name are written so that your library has them as one album.',
   compilation: 'Songs of one folder that share an album name and have no artist in common. “Various Artists” is written as their Album artist, so that they are one album.',
   years: 'Some songs of these albums have the year 1970 (what a program writes when it does not know the year), or another year that cannot be right, so your library lists the album as 1970. They are given the year that most of the other songs of the album have, or the year MusicBrainz gives for the album.',
+  titles: 'The titles of these songs start with the number of the song itself (“01 - Intro” on track 1: what a program that names files by number leaves in the tag). The number is taken out of the title, so it is “Intro”. A number that is not the number of the song itself stays, so “99 Problems” and “7 Rings” are left as they are. This replaces a title that is there, so every song is listed with its title before and after.',
   names: 'These songs have no album of their own: it is empty, or it only repeats the name of the song. Your listening history says which album you played them on, and where it says nothing MusicBrainz says which album each was first released on, with its number on it and the year. These are suggestions, so they start unticked.',
 };
 const FIELDS = { title: 'title', artist: 'artist', albumartist: 'album artist', album: 'album', genre: 'genre', date: 'year', tracknumber: 'track', discnumber: 'disc' };
@@ -64,6 +67,7 @@ export function written(fix) {
   if (fix.disc_set) lines.push(`The disc number is written to ${plural(fix.disc_set, 'song')}.`);
   if (fix.track_set) lines.push(`The number of the song on the album is written to ${plural(fix.track_set, 'song')}.`);
   if (fix.year_set) lines.push(`The year ${fix.year} is written to ${plural(fix.year_set, 'song')}: ${yearFrom(fix)}.`);
+  if (fix.title_set) lines.push(`The title is written without the number it starts with (the number of the song on its album) in ${plural(fix.title_set, 'song')}.`);
   if (fix.named) lines.push(`${plural(fix.named, 'song')} ${fix.named === 1 ? 'is' : 'are'} given the album ${quoted(fix.album)} ${namedFrom(fix)}.`);
   if (fix.copies) lines.push(`${plural(fix.copies, 'song')} ${fix.copies === 1 ? 'is' : 'are'} a copy of another song of this album (the same disc, number and title). ${fix.copies === 1 ? 'It is' : 'They are'} joined with the album too; Find duplicates can move the extra ${fix.copies === 1 ? 'copy' : 'copies'} away.`);
   return lines;
@@ -77,9 +81,10 @@ export function replaced(fix) {
   return (fix.sources || []).map((source) => `${source.credit} (${group(source.songs)})`).join(', ');
 }
 
-/** What one song is given, as a list of changes to show side by side: what it is filed under, its album, its disc. */
+/** What one song is given, as a list of changes to show side by side: its title, what it is filed under, its album, its disc. */
 export function rowChanges(row) {
   const changes = [];
+  if (row.title_to !== row.title_from) changes.push({ label: 'Title', from: row.title_from, to: row.title_to });
   if (row.artist_to !== row.artist_from) changes.push({ label: 'Filed under', from: row.artist_from || '(no artist)', to: row.artist_to });
   if (row.album_to !== row.album_from) changes.push({ label: 'Album', from: row.album_from || '(no album)', to: row.album_to });
   if (row.disc_to) changes.push({ label: 'Disc', from: '', to: String(row.disc_to) });
@@ -106,15 +111,18 @@ export function moreSongs(fix, shown) {
 /** Things in a list: "a", "a and b", "a, b and c". */
 const listed = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
 
-/** What a look found, for the line under the figures. */
+/** What a look or a choice holds, by the kind of card: "3 albums, 2 artists, 1 album year and 6 albums’ titles" (the albums are the ones that are joined or given a name, the titles are the songs that start with their number). */
+const counted = (albums, artists = 0, years = 0, titles = 0) => listed([albums && plural(albums, 'album'), artists && plural(artists, 'artist'), years && plural(years, 'album year'), titles && plural(titles, 'album’s titles', 'albums’ titles')].filter(Boolean));
+
+/** What a look found, for the line under the figures. What becomes of the albums is told only when some album does: a look of years or of titles joins nothing. */
 export function lookLine(look) {
   if (!look.fixes) return look.left ? `Nothing could be fixed safely. ${plural(look.left, 'album')} ${look.left === 1 ? 'is' : 'are'} left alone, with the reason for each below.` : 'Every album in your library is already one album.';
-  const after = `That makes ${plural(look.albums_before, 'album')} into ${group(look.albums_after)}, and the albums with one song from ${group(look.one_song_before)} to ${group(look.one_song_after)}.`;
+  const moves = look.albums_before !== look.albums_after || look.one_song_before !== look.one_song_after;
+  const after = moves ? ` That makes ${plural(look.albums_before, 'album')} into ${group(look.albums_after)}, and the albums with one song from ${group(look.one_song_before)} to ${group(look.one_song_after)}.` : '';
   const artists = (look.kinds && look.kinds.artists) || 0;
   const years = (look.kinds && look.kinds.years) || 0;
-  const albums = look.fixes - artists - years;
-  const where = listed([albums && plural(albums, 'album'), artists && plural(artists, 'artist'), years && plural(years, 'album year')].filter(Boolean));
-  return `${plural(look.edited_songs, 'song')} would be written to, in ${where}. ${after}`;
+  const titles = (look.kinds && look.kinds.titles) || 0;
+  return `${plural(look.edited_songs, 'song')} would be written to, in ${counted(look.fixes - artists - years - titles, artists, years, titles)}.${after}`;
 }
 
 /** What the page says of the albums that MusicBrainz could be asked the year of (n of them), and what it needs first. */
@@ -191,18 +199,17 @@ export function songsWritten(chosen) {
   return new Set(chosen.flatMap((one) => one.song_ids || [])).size;
 }
 
-/** What the bar says of the choice: how many albums, artists and years are ticked (the button beside it says how many songs are written to). */
-export function chosenLine(albums, artists = 0, years = 0) {
-  if (!albums && !artists && !years) return 'No album is ticked';
-  return `${listed([albums && plural(albums, 'album'), artists && plural(artists, 'artist'), years && plural(years, 'album year')].filter(Boolean))} ticked`;
+/** What the bar says of the choice: how many albums, artists, years and titles are ticked (the button beside it says how many songs are written to). */
+export function chosenLine(albums, artists = 0, years = 0, titles = 0) {
+  if (!albums && !artists && !years && !titles) return 'No album is ticked';
+  return `${counted(albums, artists, years, titles)} ticked`;
 }
 
-/** The question asked before writing. */
-export function confirmText(albums, songs, artists = 0, years = 0) {
-  const what = listed([albums && plural(albums, 'album'), artists && plural(artists, 'artist'), years && plural(years, 'album year')].filter(Boolean));
+/** The question asked before writing (the title is among the tags it names only when titles are ticked). */
+export function confirmText(albums, songs, artists = 0, years = 0, titles = 0) {
   return {
     title: `Write to ${plural(songs, 'song')}?`,
-    message: `The artist, the Album artist, the album name, the disc number, the number of the song and the year shown for ${what} are written into the files themselves, so every other program sees them too. You can undo this from the “Updated tags” message, or from Recent changes on this page.`,
+    message: `The artist, the Album artist, the album name, ${titles ? 'the title, ' : ''}the disc number, the number of the song and the year shown for ${counted(albums, artists, years, titles)} are written into the files themselves, so every other program sees them too. You can undo this from the “Updated tags” message, or from Recent changes on this page.`,
     confirm: `Write to ${plural(songs, 'song')}`,
   };
 }

@@ -28,10 +28,19 @@ not guess at anything the files do not say:
 - A song with no Album tag is never joined to anything. (The listening history may name it: see albumnames. So may MusicBrainz, for the songs the history has nothing for: see
   realalbum, which gives the album, the number of the song on it, its disc and the year the album came out. Both are suggestions: a person looks at them before they are written.)
 - Nothing is proposed for an album that the library already has as one album.
+
+And one thing that is about a song and not about its album, listed under the album the song is on because that is how a person looks at it:
+
+- **A title that starts with the song's own number** ("01 - Intro" on track 1: what a program that names files by number leaves in the tag) is written without it ("Intro"; see
+  `numbered_title`). A number is taken out only when it is the song's own track number, which is what `tracklists.song_title` says and what matching with a tracklist and Find duplicates
+  already read past, so "99 Problems" and "7 Rings" are titles that start with a number and stay as they are. It replaces a title that is there, so a person sees each song with its title
+  before and after (the card lists each song that changes, up to `SHOWN_TITLES` of them, where the other kinds list the first `SHOWN_SONGS`), and *Fix everything* leaves it to this page.
+  A title that would be empty is never written, and nor is one to a file whose format cannot be written to (that is told).
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import unicodedata
@@ -46,15 +55,17 @@ from typing import Any
 from musictoolkit.ingest import names as artistnames
 from musictoolkit.ingest import realalbum, tagwrite, years as yearsmod
 from musictoolkit.ingest.albumnames import Name, tidy
+from musictoolkit.ingest.tracklists import song_title
 from musictoolkit.recommend.planner import NOT_AN_ARTIST, album_key, artist_key, edition_key, fold
 
 VARIOUS = "Various Artists"
 SHARE = 70  # percent of an album's songs that have to carry the artist for it to be the album's
 MIN_COMPILATION = 3  # songs of one folder that have to share an Album for them to be a compilation
 SHOWN_SONGS = 6  # how many of an album's songs a fix lists
+SHOWN_TITLES = 100  # ... and a fix of titles, which replaces a title that is there, so a person is to see each song before and after (more than this many on one album is a box set: the rest is counted)
 SHOWN_SOURCES = 6  # how many of the different credits that were replaced a fix lists
 SHOWN_FOLDERS = 3
-KINDS = ("artists", "join", "compilation", "years", "names")  # in the order they are listed
+KINDS = ("artists", "join", "compilation", "years", "titles", "names")  # in the order they are listed
 _SEPARATORS = re.compile(r"\s*(?:,|;|/|&|\+|\bfeat\b|\bft\b|\bfeaturing\b|\bwith\b|\band\b|\bx\b|\bvs\b)\s*", re.IGNORECASE)  # (a dot after one is taken away with the punctuation)
 _BRACKETS = re.compile(r"[()\[\]]")
 _GUESTS = re.compile(r"\s*[(\[]?\s*\b(?:feat|ft|featuring|with)\b", re.IGNORECASE)
@@ -123,6 +134,7 @@ class Fix:
     year_set: int = 0  # songs that are given it
     source: str = ""  # where that year comes from: "songs" (the other songs of the album) or "musicbrainz"; for the albums named to songs: "history", "musicbrainz" or "both"
     track_set: int = 0  # songs that are given their number on the album (the albums that MusicBrainz names)
+    title_set: int = 0  # songs whose title is written without the number it starts with (kind "titles")
 
     @property
     def suggested(self) -> bool:
@@ -133,7 +145,7 @@ class Fix:
         return {
             "id": self.id, "album": self.album, "artist": self.artist, "kind": self.kind, "songs": self.songs, "changed": self.changed, "artist_set": self.artist_set,
             "album_set": self.album_set, "disc_set": self.disc_set, "named": self.named, "folders": self.folders, "rows": self.rows, "copies": self.copies,
-            "year": self.year, "year_set": self.year_set, "source": self.source, "track_set": self.track_set, "suggested": self.suggested,
+            "year": self.year, "year_set": self.year_set, "source": self.source, "track_set": self.track_set, "title_set": self.title_set, "suggested": self.suggested,
             "sources": [{"credit": credit, "songs": n} for credit, n in self.sources],
         }
 
@@ -325,6 +337,7 @@ def _row(entry: _Entry, changes: Mapping[str, Any]) -> dict[str, Any]:
     song = entry.song
     return {
         "id": song.id, "title": song.title or Path(song.path).name, "file": Path(song.path).name,
+        "title_from": song.title, "title_to": changes.get("title") or song.title,
         "artist_from": song.raw_credit, "artist_to": changes.get("album_artist") or changes.get("artist") or song.raw_credit,
         "album_from": song.album, "album_to": changes.get("album") or song.album,
         "disc_to": changes.get("disc_number") or 0, "track_from": song.track, "track_to": changes.get("track_number") or 0,
@@ -529,6 +542,46 @@ def _year_fixes(songs: list[Song], applied: Mapping[int, Mapping[str, Any]], ask
         ))
 
 
+# ------------------------------------------------------------ titles
+
+
+def numbered_title(song: Song) -> str | None:
+    """The title to write to a song whose title starts with its own track number ("01 - Intro" on track 1 is "Intro"), or None when nothing is to be written: no number starts the title, the number
+    is not the song's own ("99 Problems" on track 4, "7 Rings"; a song with no track number has no number of its own), or nothing would be left of the title once it is out. What counts as the
+    song's own number is `tracklists.song_title`'s, which matching with a tracklist and Find duplicates already read the title by, so that what is written is what they already took it to be."""
+    cleaned = song_title(song.title, song.track)
+    if cleaned == song.title:
+        return None
+    return artistnames.tidy(cleaned) or None  # (tidied as every title the library keeps is: a title of nothing that can be seen is no title)
+
+
+def _title_fixes(songs: list[Song], applied: Mapping[int, Mapping[str, Any]], report: Report) -> None:
+    """The songs whose title starts with their own number, listed under the album they are on once the other fixes are written, so that a person sees an album's songs together. The songs are
+    written to the title and nothing else; a song whose file cannot be written to is told, not proposed."""
+    albums: dict[tuple[str, str], list[Song]] = defaultdict(list)
+    for song in songs:
+        albums[_filed(song, applied.get(song.id, {}))].append(song)
+    for (credit, album), members in albums.items():
+        edits: list[tuple[_Entry, dict[str, Any]]] = []
+        for song in members:
+            title = numbered_title(song)
+            if title is None:
+                continue
+            if not song.writable:
+                report.note_unwritable(song)
+                continue
+            edits.append((_Entry(song, song.album, song.disc or applied.get(song.id, {}).get("disc_number") or 0), {"title": title}))  # (its disc, or the one that joining the album gives it)
+        if not edits:
+            continue
+        ordered = sorted(edits, key=lambda item: (item[0].disc or 1, item[0].song.track, item[0].song.id))
+        report.fixes.append(Fix(
+            key=f"title|{json.dumps([credit, album], ensure_ascii=False)}",  # (the album exactly as the library groups it: two spellings that differ in case are two albums, and two fixes)
+            album=album, artist=credit, kind="titles", songs=len(members), changed=len(edits), artist_set=0, album_set=0, disc_set=0, named=0, sources=[],
+            folders=list(dict.fromkeys(Path(entry.song.path).parent.name for entry, _ in edits))[:SHOWN_FOLDERS],
+            rows=[_row(entry, changes) for entry, changes in ordered[:SHOWN_TITLES]], edits=[(entry.song.id, changes) for entry, changes in edits], title_set=len(edits),
+        ))
+
+
 def analyze(
     songs: Iterable[Song], names: Mapping[int, Name] | None = None, years: Mapping[tuple[str, str], yearsmod.Asked] | None = None, today: date | None = None,
     found: Mapping[tuple[str, str], realalbum.Asked] | None = None,
@@ -560,6 +613,7 @@ def analyze(
     report.albums_before, report.one_song_before = _groups(before, {})
     report.albums_after, report.one_song_after = _groups(before, applied)
     _year_fixes(before, applied, years or {}, last, report)
+    _title_fixes(before, applied, report)
     report.fixes.sort(key=lambda fix: (KINDS.index(fix.kind), -fix.changed, fix.key))
     for number, fix in enumerate(report.fixes):
         fix.id = number

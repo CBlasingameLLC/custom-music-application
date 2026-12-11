@@ -88,6 +88,11 @@ CASES = {
         [step("songalbums", count=300, waiting=40)],
         [step("songalbums", count=1, waiting=1)],
         [step("songalbums", count=0, waiting=0)],
+        [step("albums", songs=10, left=0, kinds={**KINDS, "join": 2, "compilation": 1}, titles=76)],
+        [step("albums", songs=0, left=0, kinds=KINDS, titles=1)],
+        [step("albums", songs=1, left=1, kinds={**KINDS, "join": 1}, titles=3)],
+        [step("albums", songs=0, left=2, kinds=KINDS, titles=0)],
+        [step("albums", songs=0, left=0, kinds=KINDS, titles=1200)],
     ],
     "timeLine": [
         [step("names")],
@@ -197,6 +202,7 @@ def test_every_step_has_a_help_that_says_what_it_does_and_where_the_rest_is_left
     assert "Fill in from file names" in helps["names"] and "guesses" in helps["names"]
     assert "90%" in helps["tags"] and "Fix missing tags" in helps["tags"]
     assert "Fix albums" in helps["albums"] and "listening history" in helps["albums"]
+    assert "the titles that start with the number of the song (“01 - Intro” on track 1)" in helps["albums"] and "Fix albums shows each song with its title before and after" in helps["albums"]
     assert "1970" in helps["years"] and "MusicBrainz" in helps["years"]
     assert "Complete albums" in helps["tracklists"] and "Nothing is written" in helps["tracklists"]
     assert "first released on" in helps["songalbums"] and "starts unticked" in helps["songalbums"] and "Fix albums" in helps["songalbums"] and "undo" in helps["songalbums"]
@@ -251,7 +257,7 @@ def test_what_a_step_would_do_is_said_in_a_sentence_for_each_step(said: dict) ->
 
 
 def test_what_the_step_that_names_the_albums_of_songs_would_do_is_said_in_a_sentence(said: dict) -> None:
-    assert said["stepLine"][30:] == [
+    assert said["stepLine"][30:37] == [
         "MusicBrainz is asked which album each of 705 songs that have lost their album was first released on. Each song is given that album, its number on it and the year it came out.",
         "MusicBrainz is asked which album 1 song that has lost its album was first released on. Each song is given that album, its number on it and the year it came out.",
         "40 songs already have an answer that is not written. Each song is given that album, its number on it and the year it came out.",
@@ -260,6 +266,15 @@ def test_what_the_step_that_names_the_albums_of_songs_would_do_is_said_in_a_sent
         "MusicBrainz is asked which album 1 song that has lost its album was first released on, and 1 song already has an answer that is not written. Each song is given that album, its number on it and the year it came out.",
         "No song has lost its album.",
     ]
+
+
+def test_the_titles_that_start_with_a_number_are_counted_and_left_to_fix_albums(said: dict) -> None:
+    joined, whole, left, none, many = said["stepLine"][37:]
+    assert joined == "2 albums in pieces and 1 compilation: 10 songs are written to. 76 songs have a title that starts with their own number, left to Fix albums."
+    assert whole == "Every album is whole. 1 song has a title that starts with its own number, left to Fix albums."
+    assert left == "1 album in pieces: 1 song is written to. 1 album is left alone. 3 songs have a title that starts with their own number, left to Fix albums."
+    assert none == "Every album is whole. 2 albums are left alone."  # (no title to leave: nothing is said of it, as of a plan from before there were titles)
+    assert many == "Every album is whole. 1,200 songs have a title that starts with their own number, left to Fix albums."
 
 
 def test_a_step_says_how_long_it_takes_or_why_it_cannot_be_run(said: dict) -> None:
