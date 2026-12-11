@@ -23,12 +23,13 @@ EDITABLE: dict[str, set[str]] = {
     "listenbrainz": {"enabled", "username", "user_token", "scrobble", "now_playing"},
     "lastfm": {"enabled", "api_key", "api_secret"},
     "sync": {"device_scheme"},
-    "app": {"rescan_on_launch", "lyrics_lrclib", "release_radar", "auto_update", "close_action", "podcast_refresh"},
+    "app": {"rescan_on_launch", "lyrics_lrclib", "release_radar", "better_mixes_auto", "auto_update", "close_action", "podcast_refresh"},
     "disc": {"rip_format", "rip_mp3_quality", "rip_accuracy", "rip_root", "rip_scheme", "rip_cover", "eject_after_rip", "eject_after_burn", "burn_verify", "burn_gapless"},
 }
 # Fields that take one of a few words.
 CHOICES: dict[tuple[str, str], set[str]] = {
     ("app", "close_action"): {"quit", "tray_if_playing", "tray"},
+    ("app", "better_mixes_auto"): {"on", "off", "after_asking"},
     ("disc", "rip_format"): {"flac", "mp3"},
     ("disc", "rip_mp3_quality"): {"320", "256", "192", "128"},
     ("disc", "rip_accuracy"): {"verified", "fast"},
@@ -55,7 +56,7 @@ def public_settings(cfg: Config) -> dict[str, Any]:
             "has_secret": bool(cfg.lastfm.api_secret),
         },
         "sync": {"device_scheme": cfg.sync.device_scheme},
-        "app": {"rescan_on_launch": cfg.app.rescan_on_launch, "lyrics_lrclib": cfg.app.lyrics_lrclib, "release_radar": cfg.app.release_radar, "auto_update": cfg.app.auto_update, "close_action": cfg.app.close_action, "podcast_refresh": cfg.app.podcast_refresh},
+        "app": {"rescan_on_launch": cfg.app.rescan_on_launch, "lyrics_lrclib": cfg.app.lyrics_lrclib, "release_radar": cfg.app.release_radar, "better_mixes_auto": cfg.app.better_mixes_auto, "auto_update": cfg.app.auto_update, "close_action": cfg.app.close_action, "podcast_refresh": cfg.app.podcast_refresh},
         "disc": {
             "rip_format": cfg.disc.rip_format, "rip_mp3_quality": cfg.disc.rip_mp3_quality, "rip_accuracy": cfg.disc.rip_accuracy,
             "rip_root": cfg.disc.rip_root, "rip_scheme": cfg.disc.rip_scheme, "rip_cover": cfg.disc.rip_cover, "eject_after_rip": cfg.disc.eject_after_rip,

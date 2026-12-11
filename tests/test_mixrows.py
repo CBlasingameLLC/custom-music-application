@@ -33,6 +33,24 @@ out.task = [m.taskLine(null), m.taskLine({ artists: 53, placed: 41, songs: 614, 
 out.card = [m.cardStatus(null), m.cardStatus({ coverage: cov({ songs: 0 }) }), m.cardStatus(info()), m.cardStatus(info({ artists: { to_ask: 1 }, songs: { to_ask: 0 } })), m.cardStatus(info({ artists: { to_ask: 0 }, songs: { to_ask: 0 } }))];
 out.improve = [m.improveLine(null), m.improveLine(info({ artists: { to_ask: 0 }, songs: { to_ask: 0 } })), m.improveLine(info()), m.improveLine(info({ coverage: cov({ songs: 0 }) }))];
 out.why = [m.whyLine({ why: 'Because.' }), m.whyLine({ why: '' }), m.whyLine({}), m.whyLine(null)];
+const auto = (a = {}, extra = {}) => ({ ...info(), contact_set: true, auto: { setting: 'on', asked: true, on: true, contact_set: true, last: null, next_after: null, ...a }, ...extra });
+const last = (l = {}) => ({ started: 'S', finished: 'F', how: 'auto', outcome: 'done', result: { artists: 1, placed: 1, songs: 0, dated: 0, failed: 0, stopped: '' }, ...l });
+const w = (iso) => `<${iso}>`;
+out.auto = [
+  m.autoLine(null), m.autoLine(info()), m.autoLine(auto({}, { contact_set: false })),
+  m.autoLine(auto({ setting: 'off', on: false }), w),
+  m.autoLine(auto({ setting: 'after_asking', asked: false, on: false }), w),
+  m.autoLine(auto(), w),
+  m.autoLine(auto({ last: last({ finished: null, outcome: null, result: null }) }), w),
+  m.autoLine(auto({ last: last() }), w),
+  m.autoLine(auto({ last: last({ how: 'manual', result: null }) }), w),
+  m.autoLine(auto({ last: last({ outcome: 'stopped', result: null }), next_after: 'N' }), w),
+  m.autoLine(auto({ last: last({ outcome: 'no answer', result: { artists: 0, placed: 0, songs: 0, dated: 0, failed: 3, stopped: 'MusicBrainz did not answer.' } }) }), w),
+  m.autoLine(auto({ last: last({ outcome: 'failed', result: null }), next_after: 'N' }), w),
+  m.autoLine(auto({ last: last({ result: { artists: 2, placed: 1, songs: 3, dated: 2, failed: 1, stopped: 'Cut short.' } }) }), w),
+  m.autoLine(auto({ last: last() })),
+  m.autoLine(auto({ setting: 'after_asking', asked: true, on: true, last: last({ how: 'manual' }) }), w),
+];
 console.log(JSON.stringify(out));
 """
 
@@ -116,3 +134,24 @@ def test_the_page_of_the_mixes_says_how_many_songs_are_in_no_kind_and_what_can_b
 
 def test_a_mix_says_why_only_when_it_has_something_to_say(said: dict) -> None:
     assert said["why"] == ["Because.", "", "", ""]
+
+
+ALWAYS = "It also asks by itself, in the background, whenever new music comes in."
+
+
+def test_the_page_says_whether_it_asks_by_itself_and_what_the_last_time_came_to(said: dict) -> None:
+    assert said["auto"] == [
+        "", "", "",
+        "It does not ask by itself: MusicBrainz is asked only when you press the button.",
+        "After the first time you ask, it also asks by itself, in the background, whenever new music comes in.",
+        ALWAYS,
+        ALWAYS,
+        f"{ALWAYS} It was last asked by itself on <F>: 1 artist asked, 1 given a kind of music.",
+        f"{ALWAYS} It was last asked by you on <F>.",
+        f"{ALWAYS} It was last asked by itself on <F>, and it was stopped. It asks again after <N>.",
+        f"{ALWAYS} It was last asked by itself on <F>, and MusicBrainz did not answer.",
+        f"{ALWAYS} It was last asked by itself on <F>, and it failed. It asks again after <N>.",
+        f"{ALWAYS} It was last asked by itself on <F>: 2 artists asked, 1 given a kind of music. 3 songs asked, 2 given a year. 1 answer failed.",
+        f"{ALWAYS} It was last asked by itself on F: 1 artist asked, 1 given a kind of music.",
+        f"{ALWAYS} It was last asked by you on <F>: 1 artist asked, 1 given a kind of music.",
+    ]

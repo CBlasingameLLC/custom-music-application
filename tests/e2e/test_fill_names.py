@@ -801,3 +801,33 @@ def test_a_file_that_is_only_tags_is_left_out_of_the_look(page, live) -> None:
     look(page)
 
     expect(page.locator(".fix-look")).to_have_text("7 songs would be written to, in 6 folders: 6 titles, 3 track numbers, 7 artists, 7 albums.")
+
+
+def test_a_look_that_a_newer_look_overtook_asks_nothing_more_of_the_server(page, live) -> None:
+    """The page asks for a look in two steps (what it found, then the first of the list). The server keeps only the newest look, so a step asked for an older one is refused ("out of date"),
+    which the browser reports as an error even though the page drops the answer: a look that was overtaken between its two steps does not take the second."""
+    with_blanks(page, live)
+    open_page(page)
+    look(page)
+    expect(cards(page)).to_have_count(6)
+    held = []
+
+    def hold_the_first(route):
+        if held:
+            route.continue_()
+        else:
+            held.append((route, route.fetch()))  # (asked of the server now, while this look is the newest: given to the page later)
+
+    page.route("**/api/tools/names/index/*", hold_the_first)
+    page.get_by_role("button", name="Look again").click()
+    deadline = 100
+    while not held and deadline:
+        page.wait_for_timeout(100)
+        deadline -= 1
+    assert held, "the second look asked for what it found"
+    page.get_by_role("button", name="Read the file names").click()  # (a third look, while the second waits for its answer: the page has no list, so the button says so)
+    expect(cards(page)).to_have_count(6)
+    route, answer = held[0]
+    route.fulfill(response=answer)
+    page.wait_for_timeout(500)
+    expect(cards(page)).to_have_count(6)

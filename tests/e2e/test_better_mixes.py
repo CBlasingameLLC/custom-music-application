@@ -199,7 +199,7 @@ def test_the_button_cannot_be_pressed_again_while_musicbrainz_is_being_asked(pag
 
     expect(page.get_by_role("button", name="Ask about 1 artist")).to_be_disabled()
     gate.set()
-    expect(page.get_by_text("1 artist asked, 1 given a kind of music.")).to_be_visible()
+    expect(page.locator(".toasts").get_by_text("1 artist asked, 1 given a kind of music.")).to_be_visible()
 
 
 def test_without_a_contact_address_the_page_says_so_and_asking_cannot_start(page, live, brain) -> None:
@@ -218,7 +218,7 @@ def test_asking_places_the_songs_of_the_artist_and_they_get_a_mix(page, live, br
 
     page.get_by_role("button", name="Ask about 1 artist").click()
 
-    expect(page.get_by_text("1 artist asked, 1 given a kind of music.")).to_be_visible()
+    expect(page.locator(".toasts").get_by_text("1 artist asked, 1 given a kind of music.")).to_be_visible()
     assert brain.asked == [("artist", "Beat Maker")]
     stats = page.locator(".stat-row .stat strong")
     expect(stats.nth(0)).to_have_text("21")
@@ -228,6 +228,122 @@ def test_asking_places_the_songs_of_the_artist_and_they_get_a_mix(page, live, br
     page.get_by_role("link", name="See the mixes").click()
     expect(page.locator(".mix-card .card-title", has_text="Hip-Hop & Rap Mix")).to_be_visible()
     expect(page.locator(".hint-card", has_text="in no mix of a kind of music")).to_have_count(0)
+
+
+# ============================================================================================================================== asking by itself
+
+ALWAYS = "It also asks by itself, in the background, whenever new music comes in."
+
+
+def by_itself(page):
+    return page.get_by_role("checkbox", name="Ask by itself whenever new music comes in")
+
+
+def test_as_it_comes_it_asks_by_itself_only_after_the_first_time_and_the_switch_turns_it_on_and_off(page, live, brain) -> None:
+    with_beats(page, live)
+    open_page(page)
+
+    expect(by_itself(page)).not_to_be_checked()
+    expect(page.locator(".auto-line")).to_have_text("After the first time you ask, it also asks by itself, in the background, whenever new music comes in.")
+
+    by_itself(page).check()
+    expect(page.locator(".auto-line")).to_have_text(ALWAYS)
+    assert live.ctx.config.app.better_mixes_auto == "on"
+
+    by_itself(page).uncheck()
+    expect(page.locator(".auto-line")).to_have_text("It does not ask by itself: MusicBrainz is asked only when you press the button.")
+    assert live.ctx.config.app.better_mixes_auto == "off"
+    expect(by_itself(page)).not_to_be_checked()
+
+
+def test_once_you_have_asked_it_asks_by_itself_and_the_page_says_what_the_last_time_came_to(page, live, brain) -> None:
+    with_beats(page, live)
+    open_page(page)
+
+    page.get_by_role("button", name="Ask about 1 artist").click()
+
+    expect(page.locator(".toasts").get_by_text("1 artist asked, 1 given a kind of music.")).to_be_visible()
+    expect(by_itself(page)).to_be_checked()
+    expect(page.locator(".auto-line")).to_contain_text(f"{ALWAYS} It was last asked by you on ")
+    expect(page.locator(".auto-line")).to_contain_text(": 1 artist asked, 1 given a kind of music.")
+    assert live.ctx.config.app.better_mixes_auto == "after_asking", "asking does not change the setting: it is what lets it ask by itself"
+    finished = api(page, "/tools/mixes/info")["auto"]["last"]["finished"]
+    said = page.evaluate("(iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })", finished)
+    expect(page.locator(".auto-line")).to_contain_text(f"by you on {said}: ")  # (the moment in words, in the time of this computer)
+
+
+def test_a_read_of_the_page_that_comes_back_late_does_not_put_back_what_was_there_before(page, live, brain) -> None:
+    """The page is read again when the library changes and when the switch is turned. A read asked for first and answered last says what was true before the switch: it is not shown."""
+    with_beats(page, live)
+    open_page(page)
+    # (the scan that filled the library is told of now: when the page hears that a job ended it reads every page again, and a read in the middle of this test would hide what it looks for)
+    page.evaluate("import('/static/js/state.js').then((s) => s.refreshJobs())")
+    expect(by_itself(page)).not_to_be_checked()
+    held = []
+
+    def hold_the_first(route):
+        if held:
+            route.continue_()
+        else:
+            held.append((route, route.fetch()))  # (asked of the server now, given to the page later)
+
+    page.route("**/api/tools/mixes/info", hold_the_first)
+    page.evaluate("import('/static/js/state.js').then((s) => s.bumpLibrary())")
+    deadline = 50
+    while not held and deadline:
+        page.wait_for_timeout(100)
+        deadline -= 1
+    assert held, "the page read itself again when the library changed"
+    by_itself(page).check()
+    expect(page.locator(".auto-line")).to_have_text(ALWAYS)
+
+    route, answer = held[0]
+    route.fulfill(response=answer)
+    page.wait_for_timeout(500)
+    assert by_itself(page).is_checked(), "the answer that came late was shown"  # (looked at once, not waited for: a later read would put the right one back)
+    assert page.locator(".auto-line").inner_text() == ALWAYS
+
+
+def test_a_run_by_itself_shows_on_the_page_while_it_asks_and_after(page, live, brain) -> None:
+    live.ctx.config.app.better_mixes_auto = "on"
+    with_beats(page, live)
+    gate = threading.Event()
+    brain.gate = gate
+    open_page(page)
+    expect(by_itself(page)).to_be_checked()
+
+    assert live.ctx.bettermixes.tick() is True
+
+    expect(page.locator(".job-banner")).to_contain_text("Asking MusicBrainz by itself about 1 artist and 0 songs")
+    expect(page.get_by_role("button", name="Ask about 1 artist")).to_be_disabled()
+    gate.set()
+    expect(page.locator(".auto-line")).to_contain_text(f"{ALWAYS} It was last asked by itself on ")
+    expect(page.locator(".stat-row .stat strong").nth(2)).to_have_text("0")
+    assert brain.asked == [("artist", "Beat Maker")]
+
+
+def test_without_a_contact_address_there_is_no_switch_for_asking_by_itself(page, live, brain) -> None:
+    with_beats(page, live, contact="")
+
+    open_page(page)
+
+    expect(page.get_by_role("button", name="Ask about 1 artist")).to_be_disabled()
+    expect(by_itself(page)).to_have_count(0)
+    expect(page.locator(".auto-line")).to_have_count(0)
+
+
+def test_settings_has_the_choice_of_when_it_asks_by_itself_with_the_others_that_go_online(page, live) -> None:
+    page.evaluate("location.hash = '#/settings'")
+    card = page.locator(".card-panel", has=page.get_by_role("heading", name="Online lookups"))
+    choice = card.get_by_role("combobox", name="Ask MusicBrainz by itself about new artists and songs, for the mixes")
+
+    expect(choice).to_have_value("after_asking")
+    expect(choice.locator("option")).to_have_text(["After the first time I ask, on Better mixes", "Always", "Never: only when I ask"])
+    choice.select_option("off")
+
+    expect(page.get_by_text("Saved").first).to_be_visible()
+    assert live.ctx.config.app.better_mixes_auto == "off"
+    expect(card.get_by_role("link", name="Better mixes")).to_have_attribute("href", re.compile("#/tools/mixes$"))
 
 
 # ============================================================================================================================== accessibility

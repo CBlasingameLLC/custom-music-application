@@ -32,6 +32,7 @@ class Job:
     id: str
     kind: str
     title: str
+    lane: str  # the lane it runs in (see JobManager)
     status: str = "queued"  # queued | running | done | error | cancelled
     done: int = 0
     total: int = 0
@@ -113,7 +114,7 @@ class JobManager:
         self._workers: dict[str, threading.Thread] = {}
 
     def submit(self, kind: str, title: str, fn: JobFn, lane: str = "main") -> Job:
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, title=title)
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, title=title, lane=lane)
         with self._lock:
             self._jobs[job.id] = job
             self._order.append(job.id)
@@ -137,6 +138,10 @@ class JobManager:
 
     def is_busy(self, kind: str | None = None) -> bool:
         return any(kind is None or job.kind == kind for job in self.active())
+
+    def lane_busy(self, lane: str) -> bool:
+        """Is a job of the lane queued or running? (The main lane: something is writing the library or the files.)"""
+        return any(job.lane == lane for job in self.active())
 
     def cancel(self, job_id: str) -> bool:
         job = self._jobs.get(job_id)
