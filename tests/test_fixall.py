@@ -75,6 +75,13 @@ def test_every_kind_of_fix_albums_is_written_but_the_albums_that_the_history_sug
     assert "names" in albumfix.KINDS
 
 
+def test_the_titles_that_start_with_their_own_number_are_a_fix_of_fix_albums_that_fix_everything_does_not_write() -> None:
+    """A number at the front of a title is how some people keep an album in order on a player that sorts by title: it is looked at and ticked, never written without a look."""
+    assert "numbered" in albumfix.KINDS and "numbered" not in fixall.ALBUM_KINDS
+    assert fixall.LOOKED_AT_FIRST == ("names", "numbered")
+    assert set(fixall.ALBUM_KINDS) | set(fixall.LOOKED_AT_FIRST) == set(albumfix.KINDS) and not set(fixall.ALBUM_KINDS) & set(fixall.LOOKED_AT_FIRST)
+
+
 def test_a_match_of_musicbrainz_is_written_at_ninety_percent_as_fix_missing_tags_calls_good() -> None:
     assert fixall.GOOD_MATCH == 0.9
 
@@ -131,6 +138,18 @@ def test_the_albums_step_counts_each_kind_but_not_the_albums_the_history_suggest
 
     assert row["kinds"] == {"artists": 1, "join": 2, "compilation": 1, "years": 1}
     assert (row["count"], row["songs"], row["left"], row["work"]) == (5, 7, 2, True)
+
+
+def test_the_albums_step_does_not_count_the_titles_that_start_with_their_own_number() -> None:
+    row = by_key(make_plan(albums=[album_fix("numbered", 1, 2, 3), album_fix("numbered", 4)]))["albums"]
+
+    assert (row["count"], row["songs"], row["work"]) == (0, 0, False) and row["kinds"] == {"artists": 0, "join": 0, "compilation": 0, "years": 0}
+
+
+def test_a_song_that_an_album_fix_and_the_titles_both_write_to_is_counted_for_the_album_fix_only() -> None:
+    row = by_key(make_plan(albums=[album_fix("join", 1, 2), album_fix("numbered", 2, 3)]))["albums"]
+
+    assert (row["count"], row["songs"], row["work"]) == (1, 2, True)
 
 
 def test_a_song_that_two_album_fixes_write_to_is_one_song() -> None:

@@ -197,6 +197,7 @@ def test_every_step_has_a_help_that_says_what_it_does_and_where_the_rest_is_left
     assert "Fill in from file names" in helps["names"] and "guesses" in helps["names"]
     assert "90%" in helps["tags"] and "Fix missing tags" in helps["tags"]
     assert "Fix albums" in helps["albums"] and "listening history" in helps["albums"]
+    assert "track number" in helps["albums"] and "tick" in helps["albums"]  # (the titles that start with their own number are a fix of Fix albums that this step does not write)
     assert "1970" in helps["years"] and "MusicBrainz" in helps["years"]
     assert "Complete albums" in helps["tracklists"] and "Nothing is written" in helps["tracklists"]
     assert "first released on" in helps["songalbums"] and "starts unticked" in helps["songalbums"] and "Fix albums" in helps["songalbums"] and "undo" in helps["songalbums"]

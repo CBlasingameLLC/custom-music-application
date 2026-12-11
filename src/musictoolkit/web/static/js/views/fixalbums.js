@@ -5,7 +5,7 @@ import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js'
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
 import { href, jobs, library, notifyError, onJobFinished, toast, trackJob } from '../state.js';
 import { undoTagEdit } from '../tagtools.js';
-import { KINDS, askLabel, askLine, askedLine, batchLine, by, chosenLine, confirmText, foundAskedLine, foundLabel, foundLine, foundSoFarLine, historyLine, howMany, kindHelp, kindTitle, leftLine, lookLine, moreSongs, nowLabel, replaced, rowChanges, rowNotes, songsWritten, staleLine, startsTickedItem, suggestionLabel, unwritableLine, written } from '../albumrows.js';
+import { KINDS, askLabel, askLine, askedLine, batchLine, by, chosenLine, confirmText, foundAskedLine, foundLabel, foundLine, foundSoFarLine, historyLine, howMany, kindHelp, kindTitle, leftLine, lookLine, moreSongs, nowLabel, replaced, rowChanges, rowNotes, songsWritten, staleLine, startsTicked, startsTickedItem, suggestionLabel, unwritableLine, written } from '../albumrows.js';
 
 const WATCHED = ['albums-scan', 'tags', 'years', 'song-albums'];
 const PAGE = 20;
@@ -36,7 +36,7 @@ function Card({ fix, ticked, onTick }) {
     <header class="fix-head">
       <input type="checkbox" checked=${ticked} onChange=${(event) => onTick(event.target.checked)} aria-label=${`Write to ${fix.album}`} />
       <span class="fix-title"><strong>${fix.album}</strong>${owner && html`<span class="subtle"> · ${owner}</span>`}</span>
-      <span class="chip ${fix.kind === 'names' ? 'ok' : 'good'}">${kindTitle(fix.kind)}</span>
+      <span class="chip ${startsTicked(fix.kind) ? 'good' : 'ok'}">${kindTitle(fix.kind)}</span>
       ${suggestion && html`<span class="chip ok">${suggestion}</span>`}
       <span class="spacer"></span>
       <span class="subtle">${howMany(fix)} written to</span>
@@ -162,10 +162,11 @@ function Look({ info, busy, refresh }) {
   const songs = songsWritten(chosen);
   const artists = chosen.filter((one) => one.kind === 'artists').length;
   const years = chosen.filter((one) => one.kind === 'years').length;
+  const titles = chosen.filter((one) => one.kind === 'numbered').length;
   const tick = (ids, on) => setTicked((prev) => { const next = new Set(prev); ids.forEach((id) => (on ? next.add(id) : next.delete(id))); return next; });
 
   async function write() {
-    const ok = await confirmDialog(confirmText(chosen.length - artists - years, songs, artists, years));
+    const ok = await confirmDialog(confirmText(chosen.length - artists - years - titles, songs, artists, years, titles));
     if (!ok) return;
     try {
       const { job } = await api('/tools/albums/apply', { method: 'POST', body: { job_id: scan.jobId, ids: chosen.map((one) => one.id) } });
@@ -222,7 +223,7 @@ function Look({ info, busy, refresh }) {
         <${Button} small disabled=${busy} onClick=${() => tick(index.filter(ofKind).map((one) => one.id), false)}>Untick all${kind ? ' of this kind' : ''}<//>
       </div>
       <div class="enrich-bar fix-bar">
-        <span class="fix-chosen">${chosenLine(chosen.length - artists - years, artists, years)}</span>
+        <span class="fix-chosen">${chosenLine(chosen.length - artists - years - titles, artists, years, titles)}</span>
         <span class="spacer"></span>
         <${Button} kind="primary" icon="check" disabled=${busy || !chosen.length} onClick=${write}>Write to ${fmt.plural(songs, 'song')}<//>
       </div>

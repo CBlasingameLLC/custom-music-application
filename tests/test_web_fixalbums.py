@@ -77,7 +77,7 @@ def test_a_look_tells_what_it_found_and_runs_as_its_own_kind_of_job(library) -> 
     assert (job.kind, job.title, job.status) == ("albums-scan", "Looking for albums in pieces", "done")
     assert job.result == {
         "songs": 15, "albums_before": 12, "albums_after": 5, "one_song_before": 9, "one_song_after": 1, "unwritable": 0, "fixes": 4, "edited_songs": 11, "named_songs": 1,
-        "left": 0, "years_to_ask": 0, "found_to_ask": 0, "kinds": {"artists": 0, "join": 2, "compilation": 1, "years": 0, "names": 1}, "history": {"plays": 1, "with_album": 1},
+        "left": 0, "years_to_ask": 0, "found_to_ask": 0, "kinds": {"artists": 0, "join": 2, "compilation": 1, "years": 0, "numbered": 0, "names": 1}, "history": {"plays": 1, "with_album": 1},
     }
 
 
@@ -476,7 +476,7 @@ def test_a_song_that_the_artists_fix_and_an_album_fix_both_write_to_is_one_song_
 
     found = look(web)
 
-    assert found["kinds"] == {"artists": 1, "join": 1, "compilation": 0, "years": 0, "names": 0} and found["edited_songs"] == 1
+    assert found["kinds"] == {"artists": 1, "join": 1, "compilation": 0, "years": 0, "numbered": 0, "names": 0} and found["edited_songs"] == 1
     items = web.client.get(f"{URL}/index/{found['job_id']}").json()["items"]
     with web.ctx.db() as conn:
         would = conn.execute("SELECT id FROM tracks WHERE title = 'Would?'").fetchone()["id"]
@@ -510,7 +510,7 @@ def test_the_album_alone_can_be_chosen_and_then_the_artist_is_left_as_it_was(ove
 
     assert done["edited"] == 1
     assert {key: album_tags(files["Would?"])[key] for key in ("artist", "album")} == {"artist": "Alice In Chains\U0001f918", "album": "Dirt"}
-    assert look(web)["kinds"] == {"artists": 1, "join": 0, "compilation": 0, "years": 0, "names": 0}
+    assert look(web)["kinds"] == {"artists": 1, "join": 0, "compilation": 0, "years": 0, "numbered": 0, "names": 0}
 
 
 @pytest.fixture
@@ -533,10 +533,172 @@ def conflict(tmp_path: Path):
 def test_the_fixes_are_applied_in_the_order_they_were_looked_for_so_that_the_last_word_is_the_albums_whatever_order_they_are_asked_for_in(conflict, order: list[int]) -> None:
     web, files = conflict
     found = look(web)
-    assert found["kinds"] == {"artists": 1, "join": 0, "compilation": 1, "years": 0, "names": 0}
+    assert found["kinds"] == {"artists": 1, "join": 0, "compilation": 1, "years": 0, "numbered": 0, "names": 0}
 
     done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": found["job_id"], "ids": order}))
 
     assert done["edited"] == 3  # (the song that both write to is written once)
     assert {key: album_tags(files["Adele song"])[key] for key in ("artist", "albumartist")} == {"artist": "Adele", "albumartist": "Various Artists"}
 
+
+
+# ============================================================================================================================== titles that start with their own track number
+
+
+@pytest.fixture
+def numbered(tmp_path: Path):
+    """Static Hearts, whose three titles start with their own track number; Odd Titles, of which one does and three start with a number that is the title's own; and Clean, which says nothing of one."""
+    music = tmp_path / "music"
+    files: dict[str, Path] = {}
+    for number, title in enumerate(["01 - Intro", "02 - Static", "03 - Hearts"], start=1):
+        files[title] = make_track(music / "Static Hearts", f"{number:02d}.mp3", title=title, artist="Mara Quinn", albumartist="Mara Quinn", album="Static Hearts", tracknumber=number)
+    for track, title in ((4, "04 - Fourth"), (99, "99 Problems"), (7, "7 Rings"), (1, "1234 - Year")):
+        files[title] = make_track(music / "Odd Titles", f"{track:02d}.mp3", title=title, artist="Mara Quinn", albumartist="Mara Quinn", album="Odd Titles", tracknumber=track)
+    for number, title in enumerate(["Intro", "Outro"], start=1):
+        files[title] = make_track(music / "Clean", f"{number:02d}.mp3", title=title, artist="Mara Quinn", albumartist="Mara Quinn", album="Clean", tracknumber=number)
+    web = build_web(tmp_path, music)
+    scan(web)
+    return web, files
+
+
+def test_the_titles_that_start_with_their_own_number_are_listed_by_album_each_with_the_title_before_and_after(numbered) -> None:
+    web, _ = numbered
+
+    found = look(web)
+
+    assert found["kinds"] == {"artists": 0, "join": 0, "compilation": 0, "years": 0, "numbered": 2, "names": 0}
+    assert (found["songs"], found["fixes"], found["edited_songs"], found["named_songs"], found["unwritable"], found["left"]) == (9, 2, 4, 0, 0, 0)
+    assert (found["albums_before"], found["albums_after"]) == (3, 3)  # (a title makes no album whole)
+    page = web.client.get(f"{URL}/fixes/{found['job_id']}").json()
+    assert [(item["kind"], item["album"], item["artist"], item["songs"], item["changed"], item["title_set"]) for item in page["items"]] == [
+        ("numbered", "Static Hearts", "Mara Quinn", 3, 3, 3), ("numbered", "Odd Titles", "Mara Quinn", 4, 1, 1),
+    ]
+    assert [(row["title_from"], row["title_to"], row["track_from"]) for row in page["items"][0]["rows"]] == [("01 - Intro", "Intro", 1), ("02 - Static", "Static", 2), ("03 - Hearts", "Hearts", 3)]
+    assert [(row["title_from"], row["title_to"], row["track_from"]) for row in page["items"][1]["rows"]] == [("04 - Fourth", "Fourth", 4)]
+
+
+def test_the_list_can_be_narrowed_to_the_titles_and_the_index_says_which_songs_each_album_writes_to(numbered) -> None:
+    web, _ = numbered
+    job_id = look(web)["job_id"]
+
+    only = web.client.get(f"{URL}/fixes/{job_id}", params={"kind": "numbered"}).json()
+    none = web.client.get(f"{URL}/fixes/{job_id}", params={"kind": "join"}).json()
+    index = web.client.get(f"{URL}/index/{job_id}").json()
+
+    assert (only["total"], none) == (2, {"total": 0, "items": []})
+    with web.ctx.db() as conn:
+        ids = {row["title"]: row["id"] for row in conn.execute("SELECT id, title FROM tracks")}
+    assert index["items"] == [
+        {"id": 0, "kind": "numbered", "suggested": False, "changed": 3, "song_ids": [ids["01 - Intro"], ids["02 - Static"], ids["03 - Hearts"]]},
+        {"id": 1, "kind": "numbered", "suggested": False, "changed": 1, "song_ids": [ids["04 - Fourth"]]},
+    ]
+
+
+def test_the_titles_that_are_chosen_are_written_without_their_number_and_nothing_else_is_written(numbered) -> None:
+    web, files = numbered
+    job_id = look(web)["job_id"]
+    before = {title: album_tags(path) for title, path in files.items()}
+
+    response = web.client.post(f"{URL}/apply", json={"job_id": job_id, "ids": [0]})
+    job = web.ctx.jobs.wait(response.json()["job"]["id"], timeout=60)
+
+    assert (job.kind, job.title, job.status) == ("tags", "Writing titles to 3 songs", "done")
+    assert (job.result["edited"], job.result["unchanged"], job.result["errors"], job.result["albums"], job.result["stale"]) == (3, 0, [], 1, 0)
+    for title, clean in (("01 - Intro", "Intro"), ("02 - Static", "Static"), ("03 - Hearts", "Hearts")):
+        assert album_tags(files[title]) == {**before[title], "title": clean}, title  # (the title, and no other tag)
+    assert album_tags(files["04 - Fourth"]) == before["04 - Fourth"]  # (the other album was not chosen)
+    with web.ctx.db() as conn:
+        assert {row["title"] for row in conn.execute("SELECT title FROM tracks WHERE album = 'Static Hearts'")} == {"Intro", "Static", "Hearts"}
+
+
+def test_a_number_that_is_part_of_the_title_is_never_written(numbered) -> None:
+    web, files = numbered
+    before = {title: album_tags(path) for title, path in files.items()}
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": look(web)["job_id"], "everything": True}))
+
+    assert (done["edited"], done["albums"]) == (4, 2)
+    for title in ("99 Problems", "7 Rings", "1234 - Year", "Intro", "Outro"):
+        assert album_tags(files[title]) == before[title], title
+    assert album_tags(files["04 - Fourth"])["title"] == "Fourth"
+
+
+def test_what_is_written_is_one_batch_of_titles_that_the_tag_undo_puts_back(numbered) -> None:
+    web, files = numbered
+    job_id = look(web)["job_id"]
+    before = {title: album_tags(path) for title, path in files.items()}
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True, "kind": "numbered"}))
+
+    assert (done["edited"], done["albums"]) == (4, 2)
+    batches = web.client.get(f"{URL}/info").json()["batches"]
+    assert [(batch["batch_id"], batch["tracks"], batch["fields"]) for batch in batches] == [(done["batch_id"], 4, ["title"])]
+    assert look(web)["fixes"] == 0  # (no title starts with its number any more)
+    undone = finished(web, web.client.post("/api/tags/undo", json={"batch_id": done["batch_id"]}))
+    assert undone["undo"] is True and undone["edited"] == 4
+    assert {title: album_tags(path) for title, path in files.items()} == before
+    assert look(web)["kinds"]["numbered"] == 2  # (and they are offered again)
+    with web.ctx.db() as conn:
+        assert {row["title"] for row in conn.execute("SELECT title FROM tracks WHERE album = 'Static Hearts'")} == {"01 - Intro", "02 - Static", "03 - Hearts"}
+
+
+def test_a_song_that_an_album_fix_and_a_title_both_write_to_is_written_once_with_both_and_one_undo_puts_both_back(tmp_path: Path) -> None:
+    music = tmp_path / "music"
+    files = {title: make_track(music / "Hits", f"{number:02d}.mp3", title=title, artist=artist, album="Hits", tracknumber=number)
+             for number, (title, artist) in enumerate([("01 - Intro", "A"), ("Two", "A"), ("Three", "A"), ("04 - Four", "A, C")], start=1)}
+    web = build_web(tmp_path, music)
+    scan(web)
+    found = look(web)
+    assert (found["kinds"]["join"], found["kinds"]["numbered"], found["edited_songs"]) == (1, 1, 2)  # (two songs: the fourth is written to by both)
+    before = {title: album_tags(path) for title, path in files.items()}
+
+    response = web.client.post(f"{URL}/apply", json={"job_id": found["job_id"], "everything": True})
+    done = finished(web, response)
+
+    assert response.json()["job"]["title"] == "Writing album tags and titles to 2 songs"
+    assert (done["edited"], done["albums"]) == (2, 2)
+    assert {key: album_tags(files["04 - Four"])[key] for key in ("albumartist", "title")} == {"albumartist": "A", "title": "Four"}
+    assert album_tags(files["01 - Intro"])["title"] == "Intro" and "albumartist" not in album_tags(files["01 - Intro"])
+    assert [(batch["tracks"], batch["fields"]) for batch in web.client.get(f"{URL}/info").json()["batches"]] == [(2, ["albumartist", "title"])]
+    finished(web, web.client.post("/api/tags/undo", json={"batch_id": done["batch_id"]}))
+    assert {title: album_tags(path) for title, path in files.items()} == before
+
+
+def test_the_album_fixes_alone_are_still_told_as_album_tags(library) -> None:
+    web, _ = library
+
+    response = web.client.post(f"{URL}/apply", json={"job_id": look(web)["job_id"], "everything": True, "kind": "compilation"})
+
+    assert response.json()["job"]["title"] == "Writing album tags to 3 songs"
+    web.ctx.jobs.wait(response.json()["job"]["id"], timeout=60)
+
+
+def test_a_title_that_is_not_what_was_shown_any_more_is_skipped_and_told(numbered) -> None:
+    web, files = numbered
+    job_id = look(web)["job_id"]
+    with web.ctx.db() as conn:  # (another title of the album is changed after the look)
+        conn.execute("UPDATE tracks SET title = '02 - Static (Live)' WHERE title = '02 - Static'")
+        conn.commit()
+
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": job_id, "everything": True}))
+
+    assert (done["albums"], done["stale"], done["edited"]) == (1, 1, 1)
+    assert album_tags(files["01 - Intro"])["title"] == "01 - Intro" and album_tags(files["04 - Fourth"])["title"] == "Fourth"
+
+
+def test_a_song_that_cannot_be_written_is_told_and_the_titles_of_the_others_are_written(tmp_path: Path) -> None:
+    music = tmp_path / "music"
+    files = {title: make_track(music / "Static Hearts", f"{number:02d}.mp3", title=title, artist="Mara Quinn", albumartist="Mara Quinn", album="Static Hearts", tracknumber=number)
+             for number, title in enumerate(["01 - Intro", "02 - Static", "03 - Hearts"], start=1)}
+    files["03 - Hearts"] = files["03 - Hearts"].rename(music / "Static Hearts" / "03.wma")  # (a format whose tags this app does not write)
+    web = build_web(tmp_path, music)
+    scan(web)
+
+    found = look(web)
+
+    assert (found["unwritable"], found["edited_songs"], found["kinds"]["numbered"]) == (1, 2, 1)
+    (item,) = web.client.get(f"{URL}/fixes/{found['job_id']}").json()["items"]
+    assert (item["songs"], item["changed"]) == (3, 2) and [row["title_from"] for row in item["rows"]] == ["01 - Intro", "02 - Static"]
+    done = finished(web, web.client.post(f"{URL}/apply", json={"job_id": found["job_id"], "everything": True}))
+    assert (done["edited"], done["errors"]) == (2, [])
+    assert album_tags(files["01 - Intro"])["title"] == "Intro" and album_tags(files["03 - Hearts"])["title"] == "03 - Hearts"
