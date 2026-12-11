@@ -81,7 +81,7 @@ def test_the_songs_decide_where_they_can_and_the_look_says_which_album_musicbrai
 
     found = look(web)
 
-    assert found["kinds"] == {"artists": 0, "join": 0, "compilation": 0, "years": 1, "names": 0} and found["years_to_ask"] == 1 and found["edited_songs"] == 1
+    assert found["kinds"] == {"artists": 0, "join": 0, "compilation": 0, "years": 1, "numbered": 0, "names": 0} and found["years_to_ask"] == 1 and found["edited_songs"] == 1
     cards = web.client.get(f"{URL}/fixes/{found['job_id']}", params={"kind": "years"}).json()["items"]
     assert [(one["album"], one["artist"], one["year"], one["year_set"], one["source"], one["songs"]) for one in cards] == [("Facelift", "Alice In Chains", 1990, 1, "songs", 3)]
     left = web.client.get(f"{URL}/left/{found['job_id']}").json()

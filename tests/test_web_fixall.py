@@ -16,7 +16,7 @@ from musictoolkit.web.routers import fixall as route
 from musictoolkit.web.routers import fixalbums
 from tests.conftest import build_web, make_track, scan
 from tests.test_web_fillnames import build_library as names_library
-from tests.test_web_fixalbums import finished, overlap  # noqa: F401  (a fixture: two fixes that write to one song)
+from tests.test_web_fixalbums import finished, numbered, overlap  # noqa: F401  (fixtures: two fixes that write to one song; titles that start with their own track number)
 from tests.test_web_years import Brain
 
 URL = "/api/tools/fixall"
@@ -992,6 +992,27 @@ def test_an_album_that_only_the_listening_history_suggests_is_not_written_by_the
     (step,) = done(web, ["albums"])["steps"]
 
     assert tags_of(files["Life Sentence"]) == before and step["songs"] == 10 and step["detail"]["kinds"] == {"artists": 0, "join": 2, "compilation": 1, "years": 0}
+
+
+def test_the_titles_that_start_with_their_own_number_are_left_to_fix_albums_where_a_person_looks_at_them_first(numbered) -> None:
+    web, files = numbered
+    seen = finished(web, web.client.post("/api/tools/albums/scan"))
+    assert (seen["kinds"]["numbered"], seen["edited_songs"]) == (2, 4)  # (what Fix albums would write: four titles, each of which a person looks at first)
+    before = {name: tags_of(path) for name, path in files.items()}
+
+    (step,) = done(web, ["albums"])["steps"]
+
+    assert (step["status"], step["songs"], step["batches"], step["detail"]["edited"]) == ("done", 0, [], 0)
+    assert step["detail"]["kinds"] == {"artists": 0, "join": 0, "compilation": 0, "years": 0}
+    assert {name: tags_of(path) for name, path in files.items()} == before
+
+
+def test_the_look_does_not_count_the_titles_that_start_with_their_own_number(numbered) -> None:
+    web, _ = numbered
+
+    row = rows(look(web))["albums"]
+
+    assert (row["count"], row["songs"], row["work"], row["kinds"]) == (0, 0, False, {"artists": 0, "join": 0, "compilation": 0, "years": 0})
 
 
 def test_when_the_albums_are_whole_a_second_run_has_nothing_to_write(albums_library) -> None:

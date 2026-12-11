@@ -23,6 +23,12 @@ The order is what lets each step help the next:
 Not here: *Organize files*, *Find duplicates*, *Convert songs* and *Files that cannot be played* move, copy or delete files, which a person should look at first, and *Add music* brings music
 in; each keeps its own screen. A step that asks MusicBrainz needs the contact address that it asks every app to send, one question takes a second or more, and a failure of the network stops
 that step and not the others.
+
+Not here either, though it is a fix of *Fix albums*: the titles that start with their own track number (the kind `numbered`: "01 - Intro" at track 1 becomes "Intro"). The fixes of the steps above
+are what a library cannot want otherwise (one artist spelt two ways, an album in pieces, a year of 1970) or fill what is blank; this one rewrites a title that is there, which is taste (some
+players sort by title, and a number at the front is how some people keep an album in order there). A person looks at each song, with its title as it is and as it would be, and ticks the albums
+(they start unticked), and that is *Fix albums*. A step has only counts to show, and the steps are written without a look at each song. `ALBUM_KINDS` is therefore not "every kind but the
+history's": the albums step would otherwise write the titles, and its words would say that every album is whole.
 """
 
 from __future__ import annotations
@@ -48,7 +54,8 @@ TITLES = {
 }
 STATUSES = ("done", "partial", "failed", "stopped")  # partial: it did its work but something went wrong on the way; stopped: the person stopped the job in it
 NAME_KINDS = tuple(kind for kind in namefill.KINDS if kind != "guesses")  # what the names of the files say for sure
-ALBUM_KINDS = tuple(kind for kind in albumfix.KINDS if kind != "names")  # all but the albums that the listening history suggests
+LOOKED_AT_FIRST = ("names", "numbered")  # the kinds of Fix albums that only a person who has looked at them writes: what the listening history suggests (a guess), and the titles that start with their number (taste)
+ALBUM_KINDS = tuple(kind for kind in albumfix.KINDS if kind not in LOOKED_AT_FIRST)  # all the others: what a library cannot want otherwise
 REAL_ALBUM_KINDS = ("names", "join", "compilation")  # the fixes that can give a song its album (the artists and the years are the business of other steps)
 GOOD_MATCH = 0.9  # a match of MusicBrainz is written without asking at this confidence (the 90 percent that Fix missing tags calls good)
 QUESTION_SECONDS = 1.2  # MusicBrainz answers one question a second; with the answer, a little more
