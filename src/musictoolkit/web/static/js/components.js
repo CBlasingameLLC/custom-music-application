@@ -87,6 +87,28 @@ export function Button({ icon, children, kind = '', onClick, title, disabled, ty
   </button>`;
 }
 
+/** A switch that saves itself (`onChange` gets the new value and saves it). */
+export function Switch({ checked, onChange, children }) {
+  // The box shows what the person turned it to until the save has been answered, and what is kept after that. Without it, any draw of the page that still has the older value (the
+  // answer to a read of the settings asked for before the click, the refresh of something else on the page) puts the box back as it was, and a save that failed leaves it turned.
+  const [shown, setShown] = useState(checked);
+  const [, answered] = useState(0);
+  const saving = useRef(0);
+  useEffect(() => { if (!saving.current) setShown(checked); });
+  async function turned(event) {
+    const value = event.target.checked;
+    setShown(value);
+    saving.current += 1;
+    try {
+      await onChange(value);
+    } finally {
+      saving.current -= 1;
+      answered((count) => count + 1); // (draws it again, and what is kept is shown: the same when the save worked, the old one when it did not)
+    }
+  }
+  return html`<label class="switch"><input type="checkbox" checked=${shown} onChange=${turned} /><span>${children}</span></label>`;
+}
+
 /** The running background job of one of these kinds: what it is doing, how far along, and a Cancel button. */
 export function JobBanner({ kinds, cancelable = true }) {
   const { items } = useStore(jobs);

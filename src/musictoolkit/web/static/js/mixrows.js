@@ -81,6 +81,22 @@ export function doneLine(result) {
   return result.stopped ? `${line} ${result.stopped}` : line;
 }
 
+/** What the page says of asking by itself (`info.auto`): whether it does, and what the last time it was asked came to. `when` puts a moment (an ISO time) into words. */
+export function autoLine(info, when = (iso) => iso) {
+  const auto = info?.auto;
+  if (!auto || !info.contact_set) return '';
+  if (auto.setting === 'off') return 'It does not ask by itself: MusicBrainz is asked only when you press the button.';
+  if (!auto.on) return 'After the first time you ask, it also asks by itself, in the background, whenever new music comes in.';
+  const always = 'It also asks by itself, in the background, whenever new music comes in.';
+  const last = auto.last;
+  if (!last?.finished) return always;
+  const by = last.how === 'auto' ? 'by itself' : 'by you';
+  const ended = { stopped: 'it was stopped', 'no answer': 'MusicBrainz did not answer', failed: 'it failed' }[last.outcome];
+  if (!ended) return `${always} It was last asked ${by} on ${when(last.finished)}${last.result ? `: ${doneLine({ ...last.result, stopped: '' })}` : '.'}`;
+  const again = auto.next_after ? ` It asks again after ${when(auto.next_after)}.` : '';
+  return `${always} It was last asked ${by} on ${when(last.finished)}, and ${ended}.${again}`;
+}
+
 /** What the list of tasks says of asking that is over. */
 export function taskLine(result) {
   const r = result || {};

@@ -59,6 +59,7 @@ function Look({ info, busy }) {
     const mine = latest.current;
     try {
       const { items: index } = await api(`/tools/names/index/${jobId}`);
+      if (latest.current !== mine) return; // (a newer look began meanwhile: the server keeps only that one, and would refuse the rest of this one)
       const page = await api(`/tools/names/fixes/${jobId}`, { params: { offset: 0, limit: PAGE } });
       if (latest.current !== mine) return;
       setTicked(new Set(index.filter((one) => startsTicked(one.kind)).map((one) => one.id)));

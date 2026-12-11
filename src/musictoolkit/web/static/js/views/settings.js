@@ -1,11 +1,11 @@
 // Settings: music folders, accounts, folder layouts, appearance, data.
-import { api, fmt, Fragment, html, useAsync, useEffect, useRef, useState, useStore } from '../lib.js';
+import { api, fmt, Fragment, html, useAsync, useEffect, useState, useStore } from '../lib.js';
 import { connectionRow } from '../connection.js';
 import { computerRows, driveRows, tailscaleRows } from '../hostrows.js';
 import { Icon } from '../icons.js';
-import { Button, PageHeader, Spinner } from '../components.js';
+import { Button, PageHeader, Spinner, Switch } from '../components.js';
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
-import { bumpLibrary, desktop, go, library, loadAbout, loadSettings, notifyError, openModal, saveSettings, setAccent, setDensity, setStreamKbps, setTheme, toast, trackJob, ui, updates } from '../state.js';
+import { bumpLibrary, desktop, go, href, library, loadAbout, loadSettings, notifyError, openModal, saveSettings, setAccent, setDensity, setStreamKbps, setTheme, toast, trackJob, ui, updates } from '../state.js';
 import { STREAM_QUALITIES } from '../items.js';
 import { ACCENTS, accentHex, readableOn } from '../appearance.js';
 import { checkForNewEpisodes } from '../podcasts.js';
@@ -25,27 +25,6 @@ function Card({ icon, title, children, hint }) {
     ${hint && html`<p class="subtle">${hint}</p>`}
     ${children}
   </section>`;
-}
-
-function Switch({ checked, onChange, children }) {
-  // The box shows what the person turned it to until the save has been answered, and what is kept after that. Without it, any draw of the page that still has the older value (the
-  // answer to a read of the settings asked for before the click, the refresh of something else on the page) puts the box back as it was, and a save that failed leaves it turned.
-  const [shown, setShown] = useState(checked);
-  const [, answered] = useState(0);
-  const saving = useRef(0);
-  useEffect(() => { if (!saving.current) setShown(checked); });
-  async function turned(event) {
-    const value = event.target.checked;
-    setShown(value);
-    saving.current += 1;
-    try {
-      await onChange(value);
-    } finally {
-      saving.current -= 1;
-      answered((count) => count + 1); // (draws it again, and what is kept is shown: the same when the save worked, the old one when it did not)
-    }
-  }
-  return html`<label class="switch"><input type="checkbox" checked=${shown} onChange=${turned} /><span>${children}</span></label>`;
 }
 
 async function save(patch, message = 'Saved') {
@@ -91,12 +70,24 @@ function LibraryCard({ settings, about }) {
   <//>`;
 }
 
+// When Better mixes asks MusicBrainz by itself. As it came, only once the person has asked it themselves: an online lookup is never started before they started one.
+const MIX_FACT_CHOICES = [
+  ['after_asking', 'After the first time I ask, on Better mixes'],
+  ['on', 'Always'],
+  ['off', 'Never: only when I ask'],
+];
+
 function OnlineCard({ settings }) {
   return html`<${Card} icon="globe" title="Online lookups" hint="Off until you turn them on. Each one sends only what it needs to find an answer, and the answers are kept inside the app: nothing is ever written into your music folders.">
     <${Switch} checked=${settings.app.lyrics_lrclib} onChange=${(v) => save({ app: { lyrics_lrclib: v } })}>Look up lyrics on lrclib.net when a song has none<//>
     <p class="note"><${Icon} name="info" size=${14} /><span>Sends the artist, title, album and length of the song that is showing its lyrics. Lyrics in the file or in a <code>.lrc</code> file beside it always come first. You can also look up one song at a time from its lyrics page, with this switched off.</span></p>
     <${Switch} checked=${settings.app.release_radar} onChange=${(v) => save({ app: { release_radar: v } })}>Look for new releases by artists I play, about once a day<//>
     <p class="note"><${Icon} name="info" size=${14} /><span>With a ListenBrainz username (Accounts above) it asks ListenBrainz, which knows your listens. Otherwise it asks MusicBrainz about the artists you play most, one request each, and needs a contact there. The results appear on Discover, New releases, where you can also check by hand with this switched off. Nothing is downloaded.</span></p>
+    <label class="field narrow"><span>Ask MusicBrainz by itself about new artists and songs, for the mixes</span>
+      <select value=${settings.app.better_mixes_auto} onChange=${(e) => save({ app: { better_mixes_auto: e.target.value } })}>
+        ${MIX_FACT_CHOICES.map(([value, label]) => html`<option value=${value} key=${value}>${label}</option>`)}
+      </select></label>
+    <p class="note"><${Icon} name="info" size=${14} /><span>When music comes in that no mix of a kind of music or of a decade can place, it asks MusicBrainz the kind of music of its artist and the year each song first came out, in the background, one question a second. It sends the name of the artist, or the artist and the title of the song, and needs a contact there. What it found is on the <a href=${href('/tools/mixes')}>Better mixes</a> page.</span></p>
   <//>`;
 }
 
