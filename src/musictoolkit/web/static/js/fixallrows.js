@@ -9,7 +9,7 @@ const HELP = {
   names: 'Fills in a title, a track number, an artist or an album that a song has none of, from the names of its file and folders. Only what the names say for sure: the guesses stay in Fill in from file names, where you see them.',
   tags: 'Looks up the songs that have no title, artist or album on MusicBrainz and writes the matches that are 90% sure. The less sure ones wait in Fix missing tags.',
   songalbums: 'Asks MusicBrainz which album a song whose album is empty, or only the name of the song, was first released on, and writes that album with the number of the song on it, its disc and the year the album came out. It is what a database says and not what your files say, so this step starts unticked: Fix albums shows the same songs one by one if you want to look at them first. Either way it is one batch that you can undo.',
-  albums: 'Makes each album one album: an artist written two ways, an album in pieces, a compilation, and the year that the songs of an album themselves give. Albums that your listening history could name stay in Fix albums.',
+  albums: 'Makes each album one album: an artist written two ways, an album in pieces, a compilation, and the year that the songs of an album themselves give. Albums that your listening history could name, and titles that start with their own track number (“01 - Intro” at track 1), stay in Fix albums, where you tick them.',
   years: 'Asks MusicBrainz the year of the albums whose songs say 1970 (or another year that cannot be right) and nothing else says which, and writes it.',
   tracklists: 'Asks MusicBrainz what each album holds, for Complete albums. Nothing is written to your songs.',
 };
