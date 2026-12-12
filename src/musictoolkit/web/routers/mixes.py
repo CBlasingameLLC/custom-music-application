@@ -34,7 +34,7 @@ def list_mixes(tz: int = 0, size: int = mixes.DEFAULT_SIZE, ctx: AppContext = De
         if kept is not None and kept[0] == state and time.monotonic() - kept[1] < CACHE_SECONDS:
             return kept[2]
         shelf, more = mixes.available_all(conn, offset_minutes=offset, size=size)
-        answer = {"items": shelf, "more": more}
+        answer = {"items": shelf, "more": more, "this_is": mixes.this_is_shelf(conn)}
     ctx.mixes_cache[key] = (state, time.monotonic(), answer)
     return answer
 

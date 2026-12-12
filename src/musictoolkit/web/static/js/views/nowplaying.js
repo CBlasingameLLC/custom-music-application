@@ -71,7 +71,7 @@ export function QueueList() {
         <${Cover} item=${track} name=${shown.name} size=40 />
         <span class="qplay-overlay">${isCurrent && playing ? html`<span class="eq-bars"><i></i><i></i><i></i></span>` : html`<${Icon} name="play" size=${15} />`}</span>
       </button>
-      <div class="qtext"><span class="t1">${shown.title}</span><span class="t2">${shown.subtitle}</span>${track.dj?.why && orderIndex >= pos && html`<span class="t3">${track.dj.why}</span>`}${track.jam?.by && orderIndex >= pos && html`<span class="t3 t-jam">Added by ${track.jam.by}</span>`}</div>
+      <div class="qtext"><span class="t1">${shown.title}</span><span class="t2">${shown.subtitle}</span>${track.dj?.why && orderIndex >= pos && html`<span class="t3">${track.dj.why}</span>`}${track.jam?.by && orderIndex >= pos && html`<span class="t3 t-jam">Added by ${track.jam.by}</span>`}${track.smart?.why && orderIndex >= pos && html`<span class="t3 t-smart">${track.smart.why}</span>`}</div>
       <span class="qtime">${shown.live ? 'LIVE' : track.duration ? fmt.time(track.duration) : ''}</span>
       <button class="icon-btn" aria-label="Remove from queue" onClick=${() => removeFromQueue(orderIndex)}><${Icon} name="x" size=${15} /></button>
     </div>`;
@@ -352,6 +352,23 @@ function CompactControls({ track }) {
 }
 
 /** The words about what is playing: the same on the page of a computer and on the player's page of a phone. */
+/** A song that Smart Shuffle mixed into a playlist: why it is there, and a button that adds it to the playlist. */
+function SmartLine({ track }) {
+  const [added, setAdded] = useState(null); // (the song that was added: another song starts with the button again)
+  if (!isTrack(track) || !track.smart?.why) return null;
+  async function add() {
+    try {
+      await api(`/playlists/${track.smart.playlist}/tracks`, { method: 'POST', body: { ids: [track.id] } });
+      setAdded(track.id);
+      toast(`Added “${track.title}” to ${track.smart.name}`, 'success');
+    } catch (error) {
+      notifyError(error);
+    }
+  }
+  return html`<p class="np-why np-smart"><${Icon} name="sparkles" size=${14} /><span>${track.smart.why}</span>
+    ${added === track.id ? html`<span class="subtle">Added</span>` : html`<${Button} small icon="plus" onClick=${add}>Add to playlist<//>`}</p>`;
+}
+
 function NowPlayingMeta({ track, shown, liveTitle, phone }) {
   return html`<div class="np-meta">
     <div class="np-title-row"><h1>${shown.title}</h1>${phone && html`<${Heart} item=${track} />`}</div>
@@ -363,6 +380,7 @@ function NowPlayingMeta({ track, shown, liveTitle, phone }) {
           ? html`<p class="np-said">${track.text}</p>`
           : html`<p><a href=${href(`/podcast/${track.podcast_id}`)}>${track.podcast_title}</a>${track.published_at ? ` · ${fmt.date(track.published_at)}` : ''}</p>`}
     <${WhyLine} track=${track} />
+    <${SmartLine} track=${track} />
     <${JamBy} track=${track} />
   </div>`;
 }

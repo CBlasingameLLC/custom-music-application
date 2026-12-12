@@ -1568,6 +1568,8 @@ body.dropping::after {
 .server-update .update-progress { margin: 10px 0 0; }
 .server-update pre.line { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible; }  /* (wrapped, not scrolled sideways: a phone shows all of it, and a box that scrolls has to be reachable by the keyboard) */
 .qtext .t3.t-jam { color: var(--accent); }
+.qtext .t3.t-smart { color: var(--accent); }
+.np-smart .btn { margin-left: 4px; }
 [data-layout="phone"] .jam-qr { width: 200px; height: 200px; }
 [data-layout="phone"] .jam-code { font-size: 28px; }
 [data-layout="phone"] .jam-list li { flex-wrap: wrap; }

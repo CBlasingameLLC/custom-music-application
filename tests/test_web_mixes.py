@@ -8,7 +8,7 @@ from tests.conftest import ids_by_title
 def test_home_offers_only_the_mixes_the_library_can_fill(web) -> None:
     answer = web.client.get("/api/mixes").json()
 
-    assert set(answer) == {"items", "more"}, "today's shelf, and the mixes that are not on it today"
+    assert set(answer) == {"items", "more", "this_is"}, "today's shelf, the mixes that are not on it today, and the This Is of the artists played most"
     for items in answer.values():
         assert items == [] or all({"id", "title", "subtitle", "count", "cover_track_id"} <= set(i) for i in items)
         assert all(i["count"] >= 8 for i in items), "nine songs cannot fill most mixes, which want eight or more of a kind"
