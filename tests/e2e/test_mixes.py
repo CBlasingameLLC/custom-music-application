@@ -148,3 +148,33 @@ def test_the_player_bar_has_no_radio_button_when_nothing_is_playing(page, live):
     add_library(page, live)
 
     expect(player_bar(page).get_by_role("button", name="Start radio from this song")).to_have_count(0)
+
+
+# ------------------------------------------------------------------------------------------- the daylist
+
+
+def test_the_daylist_is_first_on_home_named_after_the_time_of_day_and_says_how_it_is_made(page, live):
+    from datetime import datetime, timedelta, timezone
+
+    add_library(page, live)
+    midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    with live.ctx.db() as conn:
+        songs = [row["id"] for row in conn.execute("SELECT id FROM tracks")]
+        for day in (1, 2):
+            for hour in (2, 8, 14, 19):  # (a play in every part of the day: whatever the time is while the test runs, there is a daylist for it)
+                for song in songs:
+                    conn.execute(
+                        "INSERT INTO play_history (track_id, source, played_at_epoch, ms_played) VALUES (?, 'future_scrobble', ?, 180000)",
+                        (song, int((midnight - timedelta(days=day) + timedelta(hours=hour)).timestamp())),
+                    )
+        conn.commit()
+    page.evaluate("location.hash = '#/'")
+
+    shelf = page.locator(".shelf", has=page.get_by_role("heading", name="Made for you"))
+    first = shelf.locator(".mix-card .card-title").first
+    expect(first).to_have_text(re.compile(r"^Daylist: (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday) (morning|afternoon|evening|night)$"))
+    title = first.inner_text()
+    open_mix(page, title)
+
+    expect(page.get_by_text(re.compile(r"^The songs you have played in the (morning|afternoon|evening|night) \(on your clock\) in the last 120 days"))).to_be_visible()
+    expect(page.locator(".trow:not(.skeleton)")).to_have_count(len(songs))
