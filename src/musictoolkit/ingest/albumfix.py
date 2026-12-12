@@ -73,9 +73,10 @@ class Song:
     album: str
     track: int
     disc: int
-    writable: bool = True
+    writable: bool = True  # False too for a song a person placed in its album by hand (`placed`): no fix writes it
     year: int = 0  # 0 for a song that has none
     length: float = 0.0  # seconds; 0 when the library does not know
+    placed: bool = False  # a person moved it to its album by hand (ingest/byhand.py): the fixes leave it where it is
 
     @property
     def raw_credit(self) -> str:
@@ -177,6 +178,7 @@ class Report:
     one_song_before: int = 0
     one_song_after: int = 0
     unwritable: int = 0  # songs that would be written to but whose format cannot be
+    by_hand: int = 0  # songs that would be written to but that a person placed in their album by hand
     fixes: list[Fix] = field(default_factory=list)
     left: list[Left] = field(default_factory=list)
     unwritable_ids: set[int] = field(default_factory=set, repr=False, compare=False)  # (which: a song that two fixes would write to is counted once)
@@ -187,7 +189,10 @@ class Report:
     def note_unwritable(self, song: Song) -> None:
         if song.id not in self.unwritable_ids:
             self.unwritable_ids.add(song.id)
-            self.unwritable += 1
+            if song.placed:
+                self.by_hand += 1
+            else:
+                self.unwritable += 1
 
     @property
     def edited_songs(self) -> int:
@@ -200,7 +205,7 @@ class Report:
     def summary(self) -> dict[str, Any]:
         return {
             "songs": self.songs, "albums_before": self.albums_before, "albums_after": self.albums_after, "one_song_before": self.one_song_before,
-            "one_song_after": self.one_song_after, "unwritable": self.unwritable, "fixes": len(self.fixes), "edited_songs": self.edited_songs,
+            "one_song_after": self.one_song_after, "unwritable": self.unwritable, "by_hand": self.by_hand, "fixes": len(self.fixes), "edited_songs": self.edited_songs,
             "named_songs": self.named_songs, "left": len(self.left), "years_to_ask": len(self.ask_years), "found_to_ask": len(self.ask_found), "kinds": {kind: sum(1 for fix in self.fixes if fix.kind == kind) for kind in KINDS},
         }
 
@@ -572,8 +577,10 @@ def load(conn: sqlite3.Connection) -> list[Song]:
     rows = conn.execute(
         "SELECT id, file_path, title, artist, album_artist, album, track_number, disc_number, year, duration_seconds FROM tracks WHERE is_missing = 0 ORDER BY id"
     ).fetchall()
+    placed = {row["track_id"] for row in conn.execute("SELECT track_id FROM placed_songs")}
     return [
         Song(row["id"], row["file_path"], row["title"] or "", row["artist"] or "", row["album_artist"] or "", row["album"] or "", row["track_number"] or 0,
-             row["disc_number"] or 0, tagwrite.can_write(row["file_path"]), row["year"] or 0, float(row["duration_seconds"] or 0))
+             row["disc_number"] or 0, tagwrite.can_write(row["file_path"]) and row["id"] not in placed, row["year"] or 0, float(row["duration_seconds"] or 0),
+             placed=row["id"] in placed)
         for row in rows
     ]

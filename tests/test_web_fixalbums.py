@@ -76,7 +76,7 @@ def test_a_look_tells_what_it_found_and_runs_as_its_own_kind_of_job(library) -> 
 
     assert (job.kind, job.title, job.status) == ("albums-scan", "Looking for albums in pieces", "done")
     assert job.result == {
-        "songs": 15, "albums_before": 12, "albums_after": 5, "one_song_before": 9, "one_song_after": 1, "unwritable": 0, "fixes": 4, "edited_songs": 11, "named_songs": 1,
+        "songs": 15, "albums_before": 12, "albums_after": 5, "one_song_before": 9, "one_song_after": 1, "unwritable": 0, "by_hand": 0, "fixes": 4, "edited_songs": 11, "named_songs": 1,
         "left": 0, "years_to_ask": 0, "found_to_ask": 0, "kinds": {"artists": 0, "join": 2, "compilation": 1, "years": 0, "names": 1}, "history": {"plays": 1, "with_album": 1},
     }
 

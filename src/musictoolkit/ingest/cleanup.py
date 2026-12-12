@@ -31,6 +31,7 @@ def forget_tracks(conn: sqlite3.Connection, track_ids: list[int]) -> int:
         conn.execute(f"DELETE FROM playlist_tracks WHERE track_id IN ({marks})", chunk)
         conn.execute(f"DELETE FROM sync_manifest WHERE track_id IN ({marks})", chunk)
         conn.execute(f"DELETE FROM tag_proposals WHERE track_id IN ({marks})", chunk)
+        conn.execute(f"DELETE FROM placed_songs WHERE track_id IN ({marks})", chunk)
         removed += conn.execute(f"DELETE FROM tracks WHERE id IN ({marks})", chunk).rowcount
     conn.commit()
     return removed

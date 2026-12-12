@@ -121,8 +121,11 @@ export async function undoTagEdit(batchId) {
 
 onJobFinished((job) => {
   if (job.kind !== 'tags' || job.status !== 'done') return;
-  const { edited = 0, unchanged = 0, errors = [], batch_id: batchId, undo } = job.result || {};
-  if (undo) {
+  const { edited = 0, unchanged = 0, errors = [], batch_id: batchId, undo, moved, album, placed = 0 } = job.result || {};
+  if (moved) {
+    const action = edited ? { label: 'Undo', onClick: () => undoTagEdit(batchId) } : undefined;
+    toast(`Moved ${fmt.plural(placed, 'song')} to ${album}. The fixes of albums leave ${placed === 1 ? 'it' : 'them'} there.`, 'success', 12000, action);
+  } else if (undo) {
     toast(`Undone: ${fmt.plural(edited, 'song')} restored`, 'success');
   } else if (edited) {
     toast(`Updated tags on ${fmt.plural(edited, 'song')}`, 'success', 12000, { label: 'Undo', onClick: () => undoTagEdit(batchId) });
