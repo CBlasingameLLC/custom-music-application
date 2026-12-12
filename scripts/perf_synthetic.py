@@ -113,6 +113,7 @@ def main() -> None:
         *((f"Radio from song {n + 1}", f"/api/radio/track/{track}") for n, track in enumerate(some[:3])),
         ("Artist page: the busiest", f"/api/artist?name={busiest}"), ("This Is: the busiest artist", f"/api/mixes/{mixes.this_is_id(most_played[0]['artist'])}"),
         ("Fans also like: the busiest", f"/api/artist/similar?name={busiest}"), ("Recommended for a playlist of 20", f"/api/playlists/{playlist}/recommended"),
+        ("Smart Shuffle of a playlist of 20", f"/api/playlists/{playlist}/smart-shuffle?seed=5"),
         ("New releases", "/api/releases"),
         ("Subsonic: artists", f"/rest/getArtists?{sub}"), ("Subsonic: an artist", f"/rest/getArtist?{sub}&id={first_artist}"), ("Subsonic: an album", f"/rest/getAlbum?{sub}&id={first_album}"),
         *((f"Subsonic: albums, {kind}", f"/rest/getAlbumList2?{sub}&type={kind}&size=100") for kind in ("alphabeticalByName", "newest", "frequent", "recent", "random", "starred")),

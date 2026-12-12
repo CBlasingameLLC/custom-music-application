@@ -43,6 +43,8 @@ FROM = f"FROM tracks t {HISTORY_JOIN}"
 THIS_IS = "this-is-"  # the ids of "This Is <artist>": this and the artist's name, as a mix id is spelled (see `this_is_id`)
 THIS_IS_MIN = 5  # different songs that an artist needs for a "This Is" of its own
 THIS_IS_SIZE = 50  # songs in it at the most
+THIS_IS_SHELF = 8  # cards of "This Is" on Home: the artists you play most
+THIS_IS_LOOK = 40  # artists looked at for them, most played first (one with too few different songs is passed over)
 
 
 @dataclass
@@ -404,6 +406,29 @@ def this_is(conn: sqlite3.Connection, artist: str, size: int = THIS_IS_SIZE, see
         "id": this_is_id(artist), "title": f"This Is {artist}", "subtitle": f"The songs of {artist} you care for most", "why": how + " A song that is on more than one album, or in more than one version (a remaster, an edit), is in it once.",
         "ordered": True, "tracks": tracks_by_ids(conn, [row["id"] for row in picked]),
     }
+
+
+def this_is_shelf(conn: sqlite3.Connection, limit: int = THIS_IS_SHELF) -> list[dict[str, Any]]:
+    """The cards of "This Is" for the artists you care for most: the ones whose songs you have played most, then the ones with the most songs starred, each with five different songs or more.
+    An artist you have neither played nor starred has none (the shelf is of your listening, and the artist's page has the button anyway)."""
+    leaders = conn.execute(
+        f"SELECT {ARTIST_SQL} AS name, SUM(COALESCE(h.plays, 0)) AS artist_plays, SUM(t.favorite) AS artist_starred {FROM} "  # (not named `plays`: that is a column of the join)
+        f"WHERE t.is_missing = 0 AND t.no_audio = 0 GROUP BY name HAVING (artist_plays > 0 OR artist_starred > 0) AND name != 'Unknown Artist' "
+        f"ORDER BY artist_plays DESC, artist_starred DESC, name LIMIT ?",
+        (THIS_IS_LOOK,),
+    ).fetchall()
+    cards: list[dict[str, Any]] = []
+    for row in leaders:
+        best = _essentials(conn, row["name"], 0)
+        if len(best) < THIS_IS_MIN:
+            continue
+        cards.append({
+            "id": this_is_id(row["name"]), "title": f"This Is {row['name']}", "subtitle": f"The songs of {row['name']} you care for most", "artist": row["name"],
+            "count": min(len(best), THIS_IS_SIZE), "cover_track_id": best[0]["id"],
+        })
+        if len(cards) >= limit:
+            break
+    return cards
 
 
 # ------------------------------------------------------------------------------------------- song radio

@@ -98,6 +98,8 @@ export function HomeView() {
       ${data.recent.map((t) => html`<${TrackCard} key=${t.id} track=${t} onPlay=${playTrackFrom(data.recent, 'Recently played')} />`)}<//>`}
     ${mixes?.items.length > 0 && html`<${Shelf} title="Made for you" subtitle="new every day" to="/mixes">
       ${mixes.items.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}<//>`}
+    ${mixes?.this_is?.length > 0 && html`<${Shelf} title="This Is" subtitle="the artists you play most" to="/mixes">
+      ${mixes.this_is.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}<//>`}
     ${data.recently_added.length > 0 && html`<${Shelf} title="Recently added" to="/albums?sort=added">
       ${data.recently_added.map((a) => html`<${AlbumCard} key=${a.key} album=${a} onPlay=${(al) => playAlbum(al.key)} />`)}<//>`}
     ${data.favorites.length > 0 && html`<${Shelf} title="Your favorites" to="/favorites">
