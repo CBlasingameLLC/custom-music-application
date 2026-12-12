@@ -1572,3 +1572,11 @@ body.dropping::after {
 [data-layout="phone"] .jam-code { font-size: 28px; }
 [data-layout="phone"] .jam-list li { flex-wrap: wrap; }
 [data-layout="phone"] .jam-list .row-actions { flex: 1 1 100%; }
+
+/* Remove from library (js/byhand.js): one choice per line, its words under it */
+.choice-list { display: grid; gap: 8px; margin: 12px 0; }
+.choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); }
+.choice input { margin-top: 3px; accent-color: var(--accent); }
+.choice span { display: grid; gap: 2px; }
+.choice small { font-size: 12px; line-height: 1.4; }

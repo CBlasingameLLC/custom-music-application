@@ -342,6 +342,9 @@ export function MenuHost() {
   }
 
   if (!state.open) return null;
+  // One item is in the tab order (the first that can be chosen), as a menu's roving focus has it: a menu taller than a phone's sheet scrolls, and a part that scrolls must be
+  // reachable from the keyboard. Tab still leaves the menu (above).
+  const first = state.items.findIndex((item) => !item.divider && !item.disabled);
   return html`<div class="menu" ref=${ref} style=${{ left: pos.left + 'px', top: pos.top + 'px' }} role="menu" aria-label="Actions"
     onKeyDown=${onKeyDown} onClick=${(e) => e.stopPropagation()} onContextMenu=${(e) => e.preventDefault()}>
     ${state.items.map((item, i) =>
@@ -351,7 +354,7 @@ export function MenuHost() {
             key=${i}
             class="menu-item ${item.danger ? 'danger' : ''}"
             role="menuitem"
-            tabIndex="-1"
+            tabIndex=${i === first ? 0 : -1}
             disabled=${item.disabled}
             onClick=${() => { closeMenu({ restore: true }); item.action?.(); }}
           >
