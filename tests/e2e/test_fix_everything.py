@@ -695,3 +695,51 @@ def test_every_step_can_be_ticked_and_run_in_one_go_and_the_songs_are_named_befo
     assert tags_of(files["Gold Digger"])["album"] == "Late Registration" and tags_of(files["Jesus Walks"])["album"] == "The College Dropout"
     assert tags_of(files["Obscure Song"])["album"] == "Obscure Song"
     expect(page.locator(".toast", has_text="Done: 6 steps.")).to_be_visible()
+
+
+# ============================================================================================================================== the albums cut into pieces: a suggestion
+
+
+def test_a_look_suggests_the_albums_cut_into_pieces_and_each_artist_opens_in_mark_and_fix(page, live) -> None:
+    from tests.e2e.test_marks import pieces
+
+    pieces(live)
+    add_library(page, live)
+    open_page(page)
+    look(page)
+
+    card = page.locator(".pieces-card")
+    expect(card.locator(".fix-title")).to_have_text("Albums cut into pieces")
+    expect(card).to_contain_text("1 artist has albums cut into a piece for every part of a work: as one album for each work, that is 15 albums fewer.")
+    expect(card.locator("input[type=checkbox]")).to_have_count(0)  # (a suggestion, not a step: there is nothing to tick)
+    expect(card.locator(".pieces-list li > span")).to_have_text(["Composer A: 17 albums now, 2 albums as works"])
+    expect(steps(page)).to_have_count(len(PEOPLE))  # (the steps are as they were)
+
+    card.get_by_role("link", name="Look at Composer A in Mark and fix by hand").click()
+
+    expect(page.get_by_role("heading", name="Mark and fix by hand", level=1)).to_be_visible()
+    assert "artist=Composer%20A" in page.url
+
+
+def test_a_library_with_nothing_cut_into_pieces_has_no_such_card(page, live) -> None:
+    add_library(page, live)
+    open_page(page)
+    look(page)
+
+    expect(steps(page)).to_have_count(len(PEOPLE))
+    expect(page.locator(".pieces-card")).to_have_count(0)
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_card_of_the_albums_cut_into_pieces_has_nothing_axe_finds_wrong(page, live, theme) -> None:
+    from tests.e2e.test_marks import pieces
+
+    pieces(live)
+    add_library(page, live)
+    page.evaluate(f"import('/static/js/state.js').then((s) => s.setTheme('{theme}'))")
+    open_page(page)
+    look(page)
+    expect(page.locator(".pieces-card")).to_be_visible()
+    settled(page)
+
+    assert violations(page) == []

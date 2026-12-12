@@ -101,6 +101,22 @@ export function confirmText(steps, chosen) {
 }
 
 /** The tools that this one does not run, and why (each moves, copies or deletes files, so a person looks at what it will do first). */
+// ------------------------------------------------------------ the albums cut into pieces: a suggestion, never written here
+
+/** What the look found of the albums cut into a piece for every part of a work; empty when there are none. */
+export function piecesLine(pieces) {
+  if (!pieces || !pieces.artists) return '';
+  const they = pieces.artists === 1 ? 'has' : 'have';
+  return `${plural(pieces.artists, 'artist')} ${they} albums cut into a piece for every part of a work: as one album for each work, that is ${plural(pieces.saved, 'album')} fewer. `
+    + 'Fix everything does not write this, because a title with a colon is often only a title: look at each artist in Mark and fix by hand, where you see every album before it is written.';
+}
+
+/** One artist of it: how many albums it has, and how many it would have. */
+export const piecesArtistLine = (item) => `${item.artist}: ${plural(item.albums_now, 'album')} now, ${plural(item.albums_after, 'album')} as works`;
+
+/** The artists it found and does not name. */
+export const piecesMoreLine = (pieces) => (pieces && pieces.artists > pieces.top.length ? `and ${plural(pieces.artists - pieces.top.length, 'artist')} more` : '');
+
 export const NOT_HERE = [
   { path: '/tools/organize', title: 'Organize files' },
   { path: '/tools/duplicates', title: 'Find duplicates' },

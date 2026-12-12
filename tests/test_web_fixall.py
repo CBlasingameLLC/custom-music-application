@@ -164,7 +164,7 @@ def test_a_look_is_held_so_that_leaving_the_page_and_coming_back_does_not_lose_i
     found = look(web)
     info = web.client.get(f"{URL}/info").json()
 
-    assert info["plan"] == {"job_id": found["job_id"], "songs": 19, "steps": found["steps"]}
+    assert info["plan"] == {"job_id": found["job_id"], "songs": 19, "steps": found["steps"], "pieces": found["pieces"]}
 
 
 def test_the_songs_that_a_look_says_it_looked_at_are_all_the_songs_of_the_library_even_a_file_that_is_only_tags(tmp_path: Path) -> None:
@@ -1350,3 +1350,28 @@ def test_an_album_that_two_spellings_name_is_asked_about_once_by_the_years_step(
     (years,) = done(web, ["years"])["steps"]
 
     assert years["detail"]["asked"] == 1 and len(brain.asked) == 1
+
+
+# ============================================================================================================================== the albums cut into pieces: a suggestion
+
+
+def test_a_look_suggests_the_albums_cut_into_pieces_and_no_step_writes_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    music = tmp_path / "music"
+    for opus, count in ((10, 12), (25, 5)):
+        for n in range(1, count + 1):
+            title = f"Etudes, Op. {opus}: No. {n} in C Major"
+            make_track(music / "Composer A", f"{opus}-{n:02d}.mp3", title=title, artist="Composer A", albumartist="Composer A", album=title)
+    web = build_web(tmp_path, music)
+    scan(web)
+
+    found = look(web)
+
+    assert found["pieces"] == {"artists": 1, "saved": 15, "top": [{"artist": "Composer A", "albums_now": 17, "albums_after": 2}]}
+    assert "pieces" not in fixall.STEPS
+    assert web.client.post(f"{URL}/start", json={"job_id": found["job_id"], "steps": ["pieces"]}).status_code == 422
+
+
+def test_a_library_with_nothing_cut_into_pieces_suggests_nothing(library) -> None:
+    web, _ = library
+
+    assert look(web)["pieces"] == {"artists": 0, "saved": 0, "top": []}

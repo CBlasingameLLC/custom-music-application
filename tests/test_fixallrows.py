@@ -45,6 +45,19 @@ KINDS = {"artists": 0, "join": 0, "compilation": 0, "years": 0}
 ALL_FIVE = [step("names", minutes=0), step("tags", minutes=6), step("albums"), step("years", minutes=1), step("tracklists", minutes=5)]
 
 CASES = {
+    "piecesLine": [
+        [{"artists": 1, "saved": 15, "top": []}],
+        [{"artists": 3, "saved": 1234, "top": []}],
+        [{"artists": 0, "saved": 0, "top": []}],
+        [None],
+    ],
+    "piecesArtistLine": [[{"artist": "Composer A", "albums_now": 17, "albums_after": 2}], [{"artist": "Solo", "albums_now": 1, "albums_after": 1}]],
+    "piecesMoreLine": [
+        [{"artists": 7, "saved": 30, "top": [{}] * 5}],
+        [{"artists": 6, "saved": 30, "top": [{}] * 5}],
+        [{"artists": 2, "saved": 30, "top": [{}] * 2}],
+        [None],
+    ],
     "stepHelp": [["names"], ["tags"], ["albums"], ["years"], ["tracklists"], ["other"], ["songalbums"]],
     "startsTicked": [
         [step("names")], [step("names", work=False)], [step("tags", available=False, why="x")], [step("tags", available=False, work=False)], [{"key": "names"}], [step("years", available=True, work=True, network=True)],
@@ -405,3 +418,20 @@ def test_when_a_run_is_over_it_says_how_many_steps_were_done_and_whether_somethi
         "Stopped. 1 step done before that; what was written stays written.",
         "Done: 0 steps.",
     ]
+
+
+def test_the_albums_cut_into_pieces_are_said_as_a_suggestion_that_is_looked_at_by_hand(said: dict) -> None:
+    one, many, none, missing = said["piecesLine"]
+
+    assert one.startswith("1 artist has albums cut into a piece for every part of a work: as one album for each work, that is 15 albums fewer. ")
+    assert many.startswith("3 artists have albums cut into a piece for every part of a work: as one album for each work, that is 1,234 albums fewer. ")
+    assert "Fix everything does not write this" in one and "Mark and fix by hand" in one
+    assert none == "" and missing == ""
+
+
+def test_each_artist_says_its_albums_now_and_as_works(said: dict) -> None:
+    assert said["piecesArtistLine"] == ["Composer A: 17 albums now, 2 albums as works", "Solo: 1 album now, 1 album as works"]
+
+
+def test_the_artists_that_are_not_named_are_counted(said: dict) -> None:
+    assert said["piecesMoreLine"] == ["and 2 artists more", "and 1 artist more", "", ""]

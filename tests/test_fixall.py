@@ -351,3 +351,25 @@ def test_a_last_run_with_steps_missing_or_without_batches_is_read_as_far_as_it_g
     conn.execute("UPDATE kv SET value = ? WHERE key = 'fixall.last'", (json.dumps({"steps": [{"key": "names"}]}),))
     conn.commit()
     assert fixall.recall(conn) == {"steps": [{"key": "names", "batches": []}]}
+
+
+# ------------------------------------------------------------------------------------------- the albums cut into pieces: a suggestion
+
+
+class _Cut:
+    def __init__(self, artist: str, now: int, after: int) -> None:
+        self.artist, self.albums_now, self.albums_after, self.saved = artist, now, after, now - after
+
+
+def test_the_albums_cut_into_pieces_are_counted_and_the_first_five_artists_named() -> None:
+    cut = [_Cut(f"Composer {n}", 20 - n, 2) for n in range(7)]
+
+    found = fixall.pieces(cut)
+
+    assert found["artists"] == 7 and found["saved"] == sum(18 - n for n in range(7))
+    assert found["top"] == [{"artist": f"Composer {n}", "albums_now": 20 - n, "albums_after": 2} for n in range(fixall.PIECES_SHOWN)]
+    assert fixall.PIECES_SHOWN == 5
+
+
+def test_no_albums_cut_into_pieces_is_nothing_to_suggest() -> None:
+    assert fixall.pieces([]) == {"artists": 0, "saved": 0, "top": []}
