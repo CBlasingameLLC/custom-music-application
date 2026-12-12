@@ -433,15 +433,121 @@ def test_nothing_playing_says_so(page, live):
     assert not problems, "\n".join(problems)
 
 
-def test_the_player_bar_opens_it_as_a_window(playing, live):
-    """In a browser the button is a pop-up window of a small size; pressing it again puts the window away."""
-    with playing.context.expect_page() as opened:
-        playing.get_by_role("button", name="Mini player", exact=True).click()
-    popup = opened.value
+# A browser with no picture-in-picture windows of pages (Firefox, Safari, and Chrome on an address that is not secure): what pipAvailable() finds there.
+NO_PIP = "Object.defineProperty(window, 'documentPictureInPicture', { value: undefined, configurable: true });"
+
+
+def open_from_the_bar(main):
+    """Press the player bar's button and give back the window it opens, at the size the app asks for. (Playwright gives a page that a page opens a size of its own until it is told one, and
+    until then the edges of a picture-in-picture window are not where its hit-testing finds them; a real window is the size it was opened at.)"""
+    with main.context.expect_page() as opened:
+        main.get_by_role("button", name="Mini player", exact=True).click()
+    window = opened.value
+    window.set_viewport_size({"width": 360, "height": 132})
+    return window
+
+
+def test_without_picture_in_picture_the_player_bar_opens_it_as_a_pop_up_window(playing, live):
+    """A browser that cannot open a picture-in-picture window of a page: the button opens a pop-up window of a small size, the mini player's own page."""
+    playing.evaluate(NO_PIP)
+    popup = open_from_the_bar(playing)
     popup.wait_for_load_state()
     assert popup.url == live.base + MINI
     expect(popup.locator(".mw")).to_have_attribute("data-state", "playing")
+    expect(popup.locator(".mw-top button")).to_have_count(2)  # (the way back to the app, and close: a pop-up has nothing of the kind but its address bar)
     popup.close()
+
+
+def test_a_browser_that_can_opens_it_in_a_picture_in_picture_window_and_the_button_puts_it_away(playing):
+    """Chrome and Edge: a window that stays on top, with no address bar: only the browser's own thin strip, which has the way back to the app and close, so the player has no buttons of its own for
+    those and its bar has the whole width."""
+    playing.evaluate("""(() => {
+      const real = documentPictureInPicture.requestWindow.bind(documentPictureInPicture);
+      documentPictureInPicture.requestWindow = (options) => { window.__asked = options; return real(options); };
+    })()""")
+    window = open_from_the_bar(playing)
+    assert window.url == "about:blank"
+    assert playing.evaluate("window.__asked") == {"width": 360, "height": 132}, "the size the window opens at"
+    expect(window.locator(".mw")).to_have_attribute("data-state", "playing")
+    expect(window.locator(".mw")).to_have_class(re.compile(r"\bpip\b"))
+    shown = state(playing)["title"]
+    expect(window.locator(".mw-title")).to_have_text(shown)
+    expect(window.locator(".mw-top")).to_have_count(0)
+    assert window.evaluate("getComputedStyle(document.querySelector('.mw')).position") == "fixed", "the style sheets of the mini player are in the window"
+    assert window.evaluate("document.body.classList.contains('mini-page')"), "the page of the window is a mini player's page"
+    wait_until(window, f"document.title.startsWith('\u25b6') && document.title.includes({shown!r})", 5)  # (what plays, in the window's title)
+    with window.expect_event("close"):
+        playing.get_by_role("button", name="Mini player", exact=True).click()
+    playing.wait_for_timeout(500)
+    assert playing.context.pages == [playing], "the button put it away and opened no other"
+
+
+def test_the_picture_in_picture_window_drives_the_player(playing):
+    window = open_from_the_bar(playing)
+    window.get_by_role("button", name="Pause", exact=True).click()
+    wait_until(playing, f"{PLAYER}.then((m) => !m.player.get().playing)", 5)
+    expect(window.get_by_role("button", name="Play", exact=True)).to_be_visible()
+    window.get_by_role("button", name="Play", exact=True).click()
+    wait_until(playing, f"{PLAYER}.then((m) => m.player.get().playing)", 5)
+    before = state(playing)["title"]
+    window.get_by_role("button", name="Next", exact=True).click()
+    wait_until(playing, f"{PLAYER}.then((m) => m.current(m.player.get()).title !== {before!r})", 5)
+    expect(window.locator(".mw-title")).to_have_text(state(playing)["title"])
+    # The space bar, pressed in that window, is heard there (not in the page that plays).
+    window.locator(".mw-title").click()  # (focus is in the window, on nothing that takes the key itself)
+    window.keyboard.press("Space")
+    wait_until(playing, f"{PLAYER}.then((m) => !m.player.get().playing)", 5)
+
+
+def test_the_picture_in_picture_window_takes_the_shape_of_its_size_and_its_bar_has_the_whole_width(playing):
+    window = open_from_the_bar(playing)
+    for width, height, layout, volume in SHAPES:
+        resized(window, width, height, layout, volume)
+    resized(window, 360, 132, "bar", False)
+    assert window.evaluate("parseFloat(getComputedStyle(document.querySelector('.mw-line')).paddingRight)") == 0
+
+
+def test_the_picture_of_the_song_is_asked_for_at_an_address_of_the_app(playing, live):
+    """The window's own page is about:blank: an address in it is read against the address of the page that opened it, so a picture is the app's own."""
+    window = open_from_the_bar(playing)
+    window.wait_for_selector(".mw-art")
+    src = window.evaluate("document.querySelector('.mw-art img') && document.querySelector('.mw-art img').src")
+    if src is not None:  # (a song with no picture shows the sign of a song)
+        assert src.startswith(live.base + "/api/"), src  # (read against the address of the page that opened the window)
+
+
+def test_the_picture_in_picture_window_follows_the_look_of_the_app(playing):
+    window = open_from_the_bar(playing)
+    start = window.evaluate("document.documentElement.dataset.theme")
+    other = "light" if start == "dark" else "dark"
+    playing.evaluate(f"import('/static/js/state.js').then((s) => s.setTheme({other!r}))")
+    wait_until(window, f"document.documentElement.dataset.theme === {other!r}", 5)
+    playing.evaluate("import('/static/js/state.js').then((s) => s.setAccent('#e5484d'))")
+    accent = "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()"
+    wait_until(playing, f"{accent} !== ''", 5)
+    wait_until(window, f"{accent} === {playing.evaluate(accent)!r}", 5)
+
+
+def test_a_picture_in_picture_window_closed_from_its_own_strip_can_be_opened_again(playing):
+    """The browser's close (or the way back to the tab) closes the window without the page's button: the next press opens a new one, and does not try to put the old one away."""
+    first = open_from_the_bar(playing)
+    expect(first.locator(".mw")).to_have_attribute("data-state", "playing")
+    first.close()
+    again = open_from_the_bar(playing)
+    expect(again.locator(".mw")).to_have_attribute("data-state", "playing")
+    expect(again.locator(".mw-title")).to_have_text(state(playing)["title"])
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_picture_in_picture_window_passes_the_accessibility_checks(playing, theme):
+    playing.evaluate(f"import('/static/js/state.js').then((s) => s.setTheme({theme!r}))")
+    window = open_from_the_bar(playing)
+    wait_until(window, f"document.documentElement.dataset.theme === {theme!r}", 5)
+    for width, height, layout, volume in ((240, 72, "micro", False), (360, 132, "bar", False), (360, 520, "card", True)):
+        resized(window, width, height, layout, volume)
+        window.wait_for_timeout(150)
+        found = violations(window)
+        assert not found, f"{theme}, {width}x{height}:\n" + "\n".join(found)
 
 
 def test_it_follows_the_theme_chosen_in_the_app(playing, mini):

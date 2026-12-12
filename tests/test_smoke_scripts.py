@@ -166,7 +166,7 @@ class Window:
 def test_the_smoke_test_names_the_song_where_the_two_pages_are_drawn_with_it(smoke_desktop) -> None:
     """A page that is renamed in the app would leave the smoke test looking at nothing, and it would say so after a 10-minute build."""
     static = SCRIPTS.parent / "src" / "musictoolkit" / "web" / "static" / "js"
-    shell, mini = (static / "views" / "shell.js").read_text(), (static / "mini.js").read_text()
+    shell, mini = (static / "views" / "shell.js").read_text(), (static / "miniview.js").read_text()  # (what mini.html draws is in miniview.js)
     assert smoke_desktop.MAIN_TITLE == ".pb-text .t1" and 'class="pb-text"' in shell and 'class="t1"' in shell
     assert smoke_desktop.MINI_TITLE == ".mw-title" and 'class="mw-title"' in mini
 

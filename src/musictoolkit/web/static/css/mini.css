@@ -52,6 +52,7 @@ html, body.mini-page { height: 100%; margin: 0; background: var(--bg-elev); }
 .mw.bar .mw-body { gap: 4px; container-type: inline-size; }
 .mw.bar .mw-line { padding-right: 52px; } /* (clear of the buttons of the window itself: two, and three where the window can be kept on top) */
 .mw.bar:has(.mw-top > :nth-child(3)) .mw-line { padding-right: 78px; }
+.mw.bar.pip .mw-line { padding-right: 0; } /* (a picture-in-picture window has the way back and close in the browser's own strip above it: none of its own) */
 .mw.bar .mw-controls { justify-content: flex-start; margin-left: -6px; }
 .mw.bar .mw-play { width: 36px; height: 36px; }
 .mw.bar[data-volume="true"] .mw-body { grid-template-columns: minmax(0, 1fr) minmax(96px, 150px); column-gap: 10px; }
