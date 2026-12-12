@@ -118,3 +118,53 @@ def test_the_shelf_is_new_each_day_and_does_not_outlive_five_minutes(web, shelve
     day[0] += 1
     web.client.get("/api/mixes")
     assert len(shelves) == 3
+
+
+def test_the_shelf_is_worked_out_again_when_the_part_of_the_day_changes(web, shelves, monkeypatch) -> None:
+    from musictoolkit.web import mixes
+
+    moment = [(5, "evening")]
+    monkeypatch.setattr(mixes, "daylist_moment", lambda now, offset: moment[0])
+    web.client.get("/api/mixes")
+    web.client.get("/api/mixes")
+    assert len(shelves) == 1
+
+    moment[0] = (5, "night")
+    web.client.get("/api/mixes")
+
+    assert len(shelves) == 2
+
+
+def test_the_daylist_is_first_on_the_shelf_with_what_was_played_at_this_time_of_day(web, monkeypatch) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from musictoolkit.web import mixes
+
+    monkeypatch.setattr(mixes, "daylist_moment", lambda now, offset: (3, "morning"))  # (whatever the clock says while the test runs: a Wednesday morning)
+    ids = ids_by_title(web.client)
+    today = datetime.now(timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+    with web.ctx.db() as conn:
+        for day, track in enumerate(list(ids.values())[:8], start=1):  # (at eight in the morning, on eight earlier days)
+            conn.execute("INSERT INTO play_history (track_id, source, played_at_epoch, ms_played) VALUES (?, 'future_scrobble', ?, 180000)", (track, int((today - timedelta(days=day)).timestamp())))
+        conn.commit()
+
+    shelf = web.client.get("/api/mixes").json()["items"]
+
+    assert shelf[0]["id"] == "daylist" and shelf[0]["title"] == "Daylist: Wednesday morning" and shelf[0]["count"] == 8
+    opened = web.client.get("/api/mixes/daylist").json()
+    assert opened["ordered"] is True and len(opened["tracks"]) == 8
+
+
+def test_the_part_of_the_day_of_the_shelf_is_the_viewers(web, shelves, monkeypatch) -> None:
+    from musictoolkit.web import mixes
+
+    parts = {0: "evening", 120: "evening"}
+    monkeypatch.setattr(mixes, "daylist_moment", lambda now, offset: (5, parts.get(offset, "evening")))
+    web.client.get("/api/mixes", params={"tz": 120})
+    web.client.get("/api/mixes", params={"tz": 120})
+    assert len(shelves) == 1
+
+    parts[120] = "night"  # (two hours east it is night already; in UTC it is still evening)
+    web.client.get("/api/mixes", params={"tz": 120})
+
+    assert len(shelves) == 2

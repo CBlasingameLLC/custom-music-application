@@ -28,7 +28,7 @@ def list_mixes(tz: int = 0, size: int = mixes.DEFAULT_SIZE, ctx: AppContext = De
     with ctx.db() as conn:
         # What the shelf holds depends on the history, the library, the favorites, what the mixes know of the songs (their genres and years, what MusicBrainz said) and the day: while none of
         # those changed the last answer stands, so coming back to Home does not ask the whole library again.
-        state = (tuple(conn.execute(SIGNATURE).fetchone()), tuple(conn.execute(mixfacts.SIGNATURE).fetchone()), mixes.daily_seed(datetime.now(timezone.utc)))
+        state = (tuple(conn.execute(SIGNATURE).fetchone()), tuple(conn.execute(mixfacts.SIGNATURE).fetchone()), mixes.daily_seed(datetime.now(timezone.utc)), mixes.daylist_moment(datetime.now(timezone.utc), offset))  # (the daylist changes with the part of the day)
         key = (offset, size)
         kept = ctx.mixes_cache.get(key)
         if kept is not None and kept[0] == state and time.monotonic() - kept[1] < CACHE_SECONDS:

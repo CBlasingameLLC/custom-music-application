@@ -43,6 +43,12 @@ FROM = f"FROM tracks t {HISTORY_JOIN}"
 THIS_IS = "this-is-"  # the ids of "This Is <artist>": this and the artist's name, as a mix id is spelled (see `this_is_id`)
 THIS_IS_MIN = 5  # different songs that an artist needs for a "This Is" of its own
 THIS_IS_SIZE = 50  # songs in it at the most
+DAYLIST_DAYS = 120  # the listening that the daylist looks at
+DAYLIST_SAME_DAY = 2  # a play on the same day of the week counts this much more than a play on another day
+PARTS_OF_DAY = (  # the part of the day of an hour of the viewer's clock: the first whose start the hour is at or after, from the latest (night runs past midnight)
+    (21, "night"), (17, "evening"), (12, "afternoon"), (5, "morning"), (0, "night"),
+)
+DAY_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")  # (as SQLite's %w counts them: Sunday is 0)
 THIS_IS_SHELF = 8  # cards of "This Is" on Home: the artists you play most
 THIS_IS_LOOK = 40  # artists looked at for them, most played first (one with too few different songs is passed over)
 
@@ -90,6 +96,49 @@ def _earlier_years_around_today(conn: sqlite3.Connection, now: datetime, offset_
     return windows
 
 
+def part_of_day(hour: int) -> str:
+    return next(name for start, name in PARTS_OF_DAY if hour >= start)
+
+
+def _hours_of(part: str) -> list[tuple[int, int]]:
+    """The hours (from, to, both in) of a part of the day; night is two ranges, before and after midnight."""
+    starts = sorted({start for start, _ in PARTS_OF_DAY})
+    ranges = []
+    for index, start in enumerate(starts):
+        end = (starts[index + 1] if index + 1 < len(starts) else 24) - 1
+        if part_of_day(start) == part:
+            ranges.append((start, end))
+    return ranges
+
+
+def daylist_moment(now: datetime, offset_minutes: int) -> tuple[int, str]:
+    """The day of the week (0 for Sunday, as SQLite counts) and the part of the day that it is on the viewer's clock."""
+    local = now.astimezone(timezone(timedelta(minutes=offset_minutes)))
+    return (local.weekday() + 1) % 7, part_of_day(local.hour)
+
+
+def _daylist(now: datetime, offset_minutes: int) -> Mix:
+    """The daylist: what you play at this time of day (the part of the day on your clock, over the last DAYLIST_DAYS days), the plays on the same day of the week counting more; most played first."""
+    weekday, part = daylist_moment(now, offset_minutes)
+    shift = offset_minutes * 60
+    hour = "CAST(strftime('%H', played_at_epoch + ?, 'unixepoch') AS INTEGER)"
+    ranges = _hours_of(part)
+    when = " OR ".join([f"{hour} BETWEEN ? AND ?"] * len(ranges))
+    day = DAY_NAMES[weekday]
+    return Mix(
+        "daylist", f"Daylist: {day} {part}", f"What you play in the {part}, on {day}s most",
+        "1 = 1",
+        order=f"(r.n + {int(DAYLIST_SAME_DAY)} * r.d) DESC, h.last_played DESC, t.id",
+        join=(
+            f"JOIN (SELECT track_id, COUNT(*) AS n, SUM(CASE WHEN CAST(strftime('%w', played_at_epoch + ?, 'unixepoch') AS INTEGER) = ? THEN 1 ELSE 0 END) AS d FROM play_history "
+            f"WHERE track_id IS NOT NULL AND played_at_epoch >= ? AND ({when}) GROUP BY track_id) r ON r.track_id = t.id"
+        ),
+        join_params=[shift, weekday, _since(now, DAYLIST_DAYS), *[value for low, high in ranges for value in (shift, low, high)]],
+        why=f"The songs you have played in the {part} (on your clock) in the last {DAYLIST_DAYS} days, the most played first; a play on a {day} counts {DAYLIST_SAME_DAY + 1} times. "
+        "It changes with the part of the day: morning from 5, afternoon from 12, evening from 17 and night from 21.",
+    )
+
+
 def _specs(conn: sqlite3.Connection, now: datetime, offset_minutes: int) -> list[Mix]:
     recent = _since(now, RECENT_DAYS)
     windows = _earlier_years_around_today(conn, now, offset_minutes)
@@ -102,6 +151,7 @@ def _specs(conn: sqlite3.Connection, now: datetime, offset_minutes: int) -> list
     else:
         on_this_day = Mix("on-this-day", "On this day", "What you were playing around this date in earlier years", "0 = 1")
     specs = [
+        _daylist(now, offset_minutes),
         Mix(
             "on-repeat", "On repeat", f"What you have kept coming back to in the last {RECENT_DAYS} days",
             "1 = 1",
