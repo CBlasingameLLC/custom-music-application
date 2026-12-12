@@ -73,7 +73,7 @@ def test_it_shows_what_plays_and_moves_with_it(playing, mini):
     expect(mini.locator(".mw-title")).to_have_text(shown)
     expect(mini.locator(".mw-sub")).not_to_be_empty()
     expect(mini.locator("main")).to_have_attribute("aria-label", "Mini player")
-    assert mini.title().startswith("▶") and shown in mini.title()  # (the title of the window says what plays, for the taskbar)
+    expect(mini).to_have_title(re.compile("^▶.*" + re.escape(shown)))  # (the title of the window says what plays, for the taskbar; set once the view is drawn, so waited for)
     # The song goes on: so does the clock of the small window (it is told a few times a second, and counts in between).
     first = mini.locator(".mw-seek .time").first.inner_text()
     mini.wait_for_timeout(1600)
