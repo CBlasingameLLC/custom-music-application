@@ -70,6 +70,19 @@ def _row(key: str, contact: bool, *, work: int, questions: int = 0, **more: Any)
     }
 
 
+PIECES_SHOWN = 5  # artists named by the suggestion of the albums cut into pieces (the ones that would lose most albums)
+
+
+def pieces(proposals: list[Any]) -> dict[str, Any]:
+    """The albums cut into a piece for every part of a work (`workalbums.candidates`), as Fix everything suggests them: it never writes them itself (a title with a colon is often only a title),
+    so it says how many artists and albums it would be and names the first few, each to be looked at in Mark and fix by hand."""
+    return {
+        "artists": len(proposals),
+        "saved": sum(proposal.saved for proposal in proposals),
+        "top": [{"artist": proposal.artist, "albums_now": proposal.albums_now, "albums_after": proposal.albums_after} for proposal in proposals[:PIECES_SHOWN]],
+    }
+
+
 def plan(
     *, names: namefill.Report, albums: albumfix.Report, to_look_up: int, waiting: int, due: int, contact: bool, lost_asks: int = 0, lost_named: int = 0
 ) -> list[dict[str, Any]]:

@@ -161,9 +161,11 @@ class Speaker:
                 self._jobs[clip] = {**job, "state": "failed", "error": str(error), "at": self._clock()}
             logger.warning("The DJ's voice could not make a clip: %s", error)
             return
-        with self._lock:
-            self._jobs.pop(clip, None)
-        self.prune()
+        try:
+            self.prune()  # (before the job is done: a clip that is no longer being made has its folder already kept to its size)
+        finally:
+            with self._lock:
+                self._jobs.pop(clip, None)
 
     # ------------------------------------------------------------------------------------------- making one
 

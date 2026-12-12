@@ -875,6 +875,10 @@ input.mono { font-size: 13.5px; }
 .fix-more { margin: 0; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .fix-ticks { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 4px; }
 .fixall-line { margin: 0; padding: 12px 14px 4px; font-size: 14px; line-height: 1.5; }
+.pieces-card { border: 1px dashed var(--border); border-radius: var(--radius-sm); margin: 0 0 14px; }
+.pieces-list { list-style: none; margin: 0; padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 6px; }
+.pieces-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.pieces-card > p.subtle { margin: 0; padding: 0 14px 12px; }
 .fixall-help { margin: 0; padding: 0 14px 12px; font-size: 13px; line-height: 1.45; }
 .fix-card input[type=checkbox]:disabled { cursor: not-allowed; }
 .fixall-run { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }

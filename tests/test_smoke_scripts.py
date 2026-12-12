@@ -108,17 +108,37 @@ def test_a_wait_with_a_page_waits_by_that_pages_own_calls_so_that_the_windows_it
 
 
 class Songs:
-    """A page that lists songs (the titles it is given), and notes what a script does to it."""
+    """A page that lists songs (the titles it is given), and notes what a script does to it. A double click starts the song it lands on, unless it is one of the first `swallowed`
+    clicks (a list drawn again under the pointer); the page's own clock moves on with each wait, so a wait for a row that never comes takes no time."""
 
-    def __init__(self, titles: list[str]) -> None:
+    def __init__(self, titles: list[str], swallowed: int = 0) -> None:
         self.titles = titles
         self.done: list[tuple] = []
+        self.playing = ""
+        self.swallowed = swallowed
+        self.clock = 1000.0
 
-    def evaluate(self, script: str) -> None:
+    def time(self) -> float:
+        return self.clock
+
+    def wait_for_timeout(self, ms: int) -> None:
+        self.clock += ms / 1000
+
+    def evaluate(self, script: str) -> str | None:
+        if "player.js" in script:
+            return self.playing
         self.done.append(("evaluate", script))
+        return None
 
     def wait_for_selector(self, selector: str, timeout: int) -> None:
         self.done.append(("wait for", selector, timeout))
+
+    def double_click(self, title: str) -> None:
+        self.done.append(("double click", ".t1", title))
+        if self.swallowed:
+            self.swallowed -= 1
+        else:
+            self.playing = title
 
     def locator(self, selector: str, has_text: str | None = None):
         assert selector == ".trow"
@@ -126,7 +146,7 @@ class Songs:
         page = self
 
         class Rows:
-            first = SimpleNamespace(locator=lambda inner: SimpleNamespace(dblclick=lambda: page.done.append(("double click", inner, shown[0]))))
+            first = SimpleNamespace(locator=lambda inner: SimpleNamespace(dblclick=lambda: page.double_click(shown[0])))
 
             @staticmethod
             def count() -> int:
@@ -135,20 +155,47 @@ class Songs:
         return Rows
 
 
-def test_the_long_tone_is_started_from_the_list_of_songs_by_a_double_click_on_its_title(smoke_desktop) -> None:
-    page = Songs(["Fixture Title", "Smoke One", "Smoke Tone"])
+@pytest.fixture
+def clocked(smoke_desktop, monkeypatch):
+    """A page of songs whose clock is the one the script's waits read."""
+
+    def make(titles: list[str], swallowed: int = 0) -> Songs:
+        page = Songs(titles, swallowed)
+        monkeypatch.setattr(smoke_desktop.time, "time", page.time)
+        return page
+
+    return make
+
+
+def test_the_long_tone_is_started_from_the_list_of_songs_by_a_double_click_on_its_title(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke One", "Smoke Tone"])
     smoke_desktop.play_the_tone(page)
     assert page.done == [
         ("evaluate", "location.hash = '#/songs'"),
         ("wait for", ".trow:not(.skeleton)", 20000),
         ("double click", ".t1", "Smoke Tone"),
     ]
+    assert page.playing == "Smoke Tone"
 
 
-def test_the_first_song_is_started_when_the_list_has_no_long_tone(smoke_desktop) -> None:
-    page = Songs(["Fixture Title", "Smoke One"])
+def test_a_double_click_that_the_list_swallowed_is_made_again_until_the_tone_plays(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke Tone"], swallowed=2)
+    smoke_desktop.play_the_tone(page)
+    assert [step for step in page.done if step[0] == "double click"] == [("double click", ".t1", "Smoke Tone")] * 3
+    assert page.playing == "Smoke Tone"
+
+
+def test_three_double_clicks_at_the_most(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke Tone"], swallowed=5)
+    smoke_desktop.play_the_tone(page)
+    assert len([step for step in page.done if step[0] == "double click"]) == 3
+
+
+def test_the_first_song_is_started_when_the_list_has_no_long_tone(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke One"])
     smoke_desktop.play_the_tone(page)
     assert page.done[-1] == ("double click", ".t1", "Fixture Title")
+    assert page.clock - 1000 >= 20, "the tone's row was waited for first"
 
 
 class Window:

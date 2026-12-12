@@ -104,7 +104,16 @@ def play_the_tone(page) -> None:
     page.evaluate("location.hash = '#/songs'")
     page.wait_for_selector(".trow:not(.skeleton)", timeout=20000)
     row = page.locator(".trow", has_text="Smoke Tone")
-    (row if row.count() else page.locator(".trow")).first.locator(".t1").dblclick()
+    # The list can still be filling, or be drawn again (a song that was just handed to the app joins the library and the pages read it again): a row looked at too early was not the tone's,
+    # and the first row was played instead (on the upgrade check of PR #72: the song that was already playing, so the mini player was never shown another). Wait for the tone's own row, and
+    # look that the player has the tone; a double click that a fresh drawing of the list swallowed is made again, at most twice more.
+    if wait_for(lambda: row.count() > 0, 20, pump=page) is None:
+        page.locator(".trow").first.locator(".t1").dblclick()  # (a library without the tone: whatever plays)
+        return
+    for _ in range(3):
+        row.first.locator(".t1").dblclick()
+        if wait_for(lambda: page.evaluate("import('/static/js/player.js').then((m) => (m.player.get().items[m.player.get().order[m.player.get().pos]] || {}).title || '')") == "Smoke Tone", 5, pump=page):
+            return
 
 
 MAIN_TITLE = ".pb-text .t1"  # where the main window's player bar names the song
