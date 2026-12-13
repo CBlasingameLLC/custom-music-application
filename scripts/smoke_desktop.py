@@ -46,15 +46,77 @@ SEEDED_WINDOW = {"x": 60, "y": 40, "width": 900, "height": 600, "maximized": Fal
 UPDATE_BRIDGE = ["check", "install", "onStatus", "setAuto", "status"]
 MINI_BRIDGE = ["setPinned", "showApp", "state", "toggle"]
 failures: list[str] = []
+MAX_SNAPSHOTS = 10  # failures whose windows are kept as pictures (the first ones: what fails later often follows from them)
+PLAYER_STATE = (  # what the player has, read from a window of the app ('' for a window that has no player, such as the mini player)
+    "import('/static/js/player.js').then((m) => { const s = m.player.get(); const item = s.items[s.order[s.pos]] || {};"
+    " return { source: s.source, playing: s.playing, title: item.title || '', items: s.items.length, pos: s.pos, shuffle: s.shuffle }; })"
+    ".catch(() => '')"
+)
+
+
+class Diagnostics:
+    """What is kept of a failed run for the person who reads it later (CI uploads the folder): for each failed check, a picture of every window of the app and a note of what
+    each showed (its address, its title, what its player had); at the end, the app's own logs. Nothing is kept without a folder to keep it in, or when nothing failed."""
+
+    def __init__(self, folder: Path | None) -> None:
+        self.folder = folder
+        self.pages = lambda: []  # (the windows of the app, once the script is attached to it)
+        self.step = ""
+        self.kept = 0
+
+    def snapshot(self, message: str) -> None:
+        if self.folder is None or self.kept >= MAX_SNAPSHOTS:
+            return
+        self.kept += 1
+        self.folder.mkdir(parents=True, exist_ok=True)
+        stem = f"{self.kept:02d}-{slug(message)}"
+        windows = []
+        try:
+            pages = list(self.pages())
+        except Exception as error:  # (the browser is gone: what failed is said, without pictures)
+            pages, windows = [], [{"error": f"the windows could not be listed: {error!r}"[:300]}]
+        for number, page in enumerate(pages, start=1):
+            seen: dict = {}
+            try:
+                seen["url"] = page.url
+                seen["title"] = page.title()
+                seen["player"] = page.evaluate(PLAYER_STATE)
+                picture = self.folder / f"{stem}-window{number}.png"
+                page.screenshot(path=str(picture), timeout=5000)
+                seen["picture"] = picture.name
+            except Exception as error:  # (one window that does not answer does not lose the others)
+                seen["error"] = repr(error)[:300]
+            windows.append(seen)
+        note = {"failed": message, "step": self.step, "windows": windows}
+        (self.folder / f"{stem}.json").write_text(json.dumps(note, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def keep_logs(self, logs: list[Path]) -> None:
+        if self.folder is None:
+            return
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for log in logs:
+            if log.exists():
+                shutil.copy(log, self.folder / log.name)
+
+
+def slug(text: str, most: int = 50) -> str:
+    """A short name for a file from a message: letters and digits, the rest a dash."""
+    kept = "".join(c.lower() if c.isalnum() else "-" for c in text)
+    return "-".join(part for part in kept.split("-") if part)[:most].strip("-") or "check"
+
+
+diagnostics = Diagnostics(None)
 
 
 def check(ok: bool, message: str) -> None:
     print(("  ok    " if ok else "  FAIL  ") + message, flush=True)
     if not ok:
         failures.append(message)
+        diagnostics.snapshot(message)
 
 
 def step(name: str) -> None:
+    diagnostics.step = name
     print(f"\n== {name}", flush=True)
 
 
@@ -388,6 +450,7 @@ def drive(args, command: list[str]) -> None:
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{debug_port}")
             context = browser.contexts[0]
+            diagnostics.pages = lambda: context.pages
             page = next(pg for pg in context.pages if pg.url.startswith("http://127.0.0.1:"))
             problems: list[str] = []
             # A song without cover art answers its image request with 404; the UI shows a placeholder.
@@ -626,6 +689,7 @@ def drive(args, command: list[str]) -> None:
             closed = False
             with sync_playwright() as p:
                 browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{debug_port}")
+                diagnostics.pages = lambda: browser.contexts[0].pages
                 page = next(pg for pg in browser.contexts[0].pages if pg.url.startswith("http://127.0.0.1:"))
                 page.wait_for_selector(".sidebar", timeout=30000)
                 size = page.evaluate("[window.outerWidth, window.outerHeight]")
@@ -671,6 +735,7 @@ def drive(args, command: list[str]) -> None:
         stranger.shutdown()
         time.sleep(0.5)
         if failures:
+            diagnostics.keep_logs([log_path, profile / ".musictoolkit" / "logs" / "desktop.log", profile / ".musictoolkit" / "logs" / "backend.log"])
             print("\n--- app output ---")
             print(log_path.read_text(errors="replace")[-3000:])
             for name in ("desktop.log", "backend.log"):
@@ -692,8 +757,10 @@ def main() -> None:
     parser.add_argument("--expect-mtp-helper", action="store_true", help="the app is an installed build: the helper for phones and players must be there and start")
     parser.add_argument("--expect-disc-helper", action="store_true", help="the app is an installed build: the helper for CDs and DVDs must be there and start")
     parser.add_argument("--skip-external", action="store_true", help="skip the checks that make the app open a link in the system browser")
+    parser.add_argument("--diagnostics", type=Path, help="a folder to keep, for each failed check, a picture of every window and what it showed, and the app's logs (CI uploads it)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- followed by the command that starts the app")
     args = parser.parse_args()
+    diagnostics.folder = args.diagnostics
     command = args.command[1:] if args.command and args.command[0] == "--" else args.command
     if not command:
         parser.error("give the command that starts the app after --")

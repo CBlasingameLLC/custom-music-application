@@ -262,3 +262,110 @@ def test_the_song_they_agree_on_may_be_any_song_but_the_one_before(smoke_desktop
     monkeypatch.setattr(smoke_desktop, "time", Clock())
     assert smoke_desktop.wait_for_both_to_show_another_song(Window(["Another"]), Window(["Another"]), "Fixture Title", 1) == "Another"
     assert smoke_desktop.wait_for_both_to_show_another_song(Window(["Another"]), Window(["Another"]), "", 1) == "Another"  # (nothing was showing before)
+
+
+# ------------------------------------------------------------------------------------------- what a failed run keeps
+
+
+class AppWindow:
+    """A window of the app as the diagnostics see it: an address, a title, what its player has, and a picture of it (or a failure at any of those)."""
+
+    def __init__(self, url: str, player, broken: bool = False) -> None:
+        self.url, self.player, self.broken = url, player, broken
+
+    def title(self) -> str:
+        return f"title of {self.url}"
+
+    def evaluate(self, script: str):
+        assert "player.js" in script
+        if self.broken:
+            raise RuntimeError("the window is gone")
+        return self.player
+
+    def screenshot(self, path: str, timeout: int) -> None:
+        assert timeout == 5000
+        Path(path).write_bytes(b"PNG")
+
+
+def test_a_failed_check_keeps_a_picture_of_every_window_and_what_each_showed(smoke_desktop, tmp_path) -> None:
+    import json
+
+    kept = smoke_desktop.Diagnostics(tmp_path / "diag")
+    kept.pages = lambda: [AppWindow("http://app/#/songs", {"title": "Smoke Tone", "playing": True}), AppWindow("http://app/static/mini.html", "")]
+    kept.step = "the mini player"
+
+    kept.snapshot("it shows what the main window plays: 'A' and 'B'")
+
+    note = json.loads((tmp_path / "diag" / "01-it-shows-what-the-main-window-plays-a-and-b.json").read_text(encoding="utf-8"))
+    assert note["failed"] == "it shows what the main window plays: 'A' and 'B'" and note["step"] == "the mini player"
+    assert [window["url"] for window in note["windows"]] == ["http://app/#/songs", "http://app/static/mini.html"]
+    assert note["windows"][0]["player"] == {"title": "Smoke Tone", "playing": True} and note["windows"][0]["title"] == "title of http://app/#/songs"
+    assert note["windows"][1]["picture"] == "01-it-shows-what-the-main-window-plays-a-and-b-window2.png"
+    assert (tmp_path / "diag" / note["windows"][1]["picture"]).read_bytes() == b"PNG"
+
+
+def test_a_window_that_does_not_answer_does_not_lose_the_others(smoke_desktop, tmp_path) -> None:
+    import json
+
+    kept = smoke_desktop.Diagnostics(tmp_path)
+    kept.pages = lambda: [AppWindow("http://app/a", None, broken=True), AppWindow("http://app/b", {"title": "B"})]
+
+    kept.snapshot("x")
+
+    windows = json.loads((tmp_path / "01-x.json").read_text(encoding="utf-8"))["windows"]
+    assert "the window is gone" in windows[0]["error"] and "picture" not in windows[0]
+    assert windows[1]["picture"] == "01-x-window2.png"
+
+
+def test_a_browser_that_is_gone_is_said_and_the_failure_kept(smoke_desktop, tmp_path) -> None:
+    import json
+
+    kept = smoke_desktop.Diagnostics(tmp_path)
+
+    def gone():
+        raise RuntimeError("closed")
+
+    kept.pages = gone
+    kept.snapshot("the backend is gone")
+
+    windows = json.loads((tmp_path / "01-the-backend-is-gone.json").read_text(encoding="utf-8"))["windows"]
+    assert windows == [{"error": "the windows could not be listed: RuntimeError('closed')"}]
+
+
+def test_only_the_first_ten_failures_are_kept_and_none_without_a_folder(smoke_desktop, tmp_path) -> None:
+    kept = smoke_desktop.Diagnostics(tmp_path)
+    for number in range(12):
+        kept.snapshot(f"failure {number}")
+    assert len(list(tmp_path.glob("*.json"))) == smoke_desktop.MAX_SNAPSHOTS == 10
+
+    nowhere = smoke_desktop.Diagnostics(None)
+    nowhere.snapshot("x")
+    nowhere.keep_logs([tmp_path / "01-failure-0.json"])  # (nothing is written anywhere: there is no folder)
+
+
+def test_the_logs_that_exist_are_kept(smoke_desktop, tmp_path) -> None:
+    (tmp_path / "desktop.log").write_text("started", encoding="utf-8")
+    kept = smoke_desktop.Diagnostics(tmp_path / "diag")
+
+    kept.keep_logs([tmp_path / "desktop.log", tmp_path / "backend.log"])
+
+    assert [path.name for path in (tmp_path / "diag").iterdir()] == ["desktop.log"]
+    assert (tmp_path / "diag" / "desktop.log").read_text(encoding="utf-8") == "started"
+
+
+def test_a_failed_check_is_kept_and_a_step_names_it(smoke_desktop, tmp_path, monkeypatch) -> None:
+    import json
+
+    monkeypatch.setattr(smoke_desktop, "diagnostics", smoke_desktop.Diagnostics(tmp_path))
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+    smoke_desktop.step("launch")
+    smoke_desktop.check(True, "this one passed")
+    smoke_desktop.check(False, "this one did not")
+
+    assert [path.name for path in tmp_path.glob("*.json")] == ["01-this-one-did-not.json"]
+    assert json.loads((tmp_path / "01-this-one-did-not.json").read_text(encoding="utf-8"))["step"] == "launch"
+
+
+@pytest.mark.parametrize(("text", "expected"), [("It shows: 'A' & 'B'", "it-shows-a-b"), ("!!!", "check"), ("x" * 80, "x" * 50)])
+def test_a_message_is_made_a_short_name_for_a_file(smoke_desktop, text: str, expected: str) -> None:
+    assert smoke_desktop.slug(text) == expected

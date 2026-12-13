@@ -95,6 +95,16 @@ What is built, what comes next, and what is known and not known about it. Writte
 
 **Not built:** a notice that an update is out anywhere but Settings (it looks when the page is opened and at most once an hour); a way to go back to an older version from the app (the database would have to go back with it, and what that loses is not for a button to decide); changing the service's own unit or `config.toml` (a release that needs it says so in the guide).
 
+## When a check fails in CI (after 0.48.0, no version of its own)
+
+Three builds of this round failed on a check whose console said only *what* failed (a mini player that showed the wrong song, a folder one clip over its size, a test that counted a process that was gone). What was on the screen had to be worked out from the code. Now a failure keeps what it saw, and the build uploads it as an artifact for a week, only when a job fails:
+
+- **The installed desktop app** (`scripts/smoke_desktop.py --diagnostics DIR`, in the `build` and `upgrade` jobs): for each failed check (the first ten), a picture of every window of the app and a note of each (its address, its title, what its player had: the song, playing or not, the source, the place in the queue), with the step it was in; at the end, the app's output and its `desktop.log` and `backend.log`. Artifacts `smoke-diagnostics-build` and `smoke-diagnostics-upgrade`.
+- **The update** (`scripts/smoke_update.py --diagnostics DIR`, in the `update` job): the updater's log, the app's output and every request the app made of the feed. Artifact `smoke-diagnostics-update`.
+- **The browser tests** (`MTK_E2E_DIAGNOSTICS=DIR`, in the `e2e` job): for each failed test (the first twenty-five), a picture of the whole page, its HTML and its address, for every page of every browser the test had open. Artifact `e2e-diagnostics`.
+
+Tests: `tests/test_smoke_scripts.py` (the notes, the pictures, a window that does not answer, a browser that is gone, the limit, the logs, the names of the files) and `tests/e2e/test_diagnostics.py` (with stand-in browsers); a test that failed on purpose was seen to keep its page.
+
 ## Next: requests in words (if wanted)
 
 **Not decided:** which model (check its licence before choosing), whether the voice should be a person-like one, and whether voice requests (a local speech-to-text such as whisper.cpp, which has not been measured on this Pi) are wanted at all; the phone's own dictation key already fills a text box. What is known about the speed of models on the Pi is a paper that measured Ollama with q4_K_M models on an 8 GB Pi 5 and reports **5 to 15 tokens per second for models up to 1.5 billion parameters, 2 to 5 for 3 billion, and over 20 below 360 million**, with about 10 W at the peak; decoding is limited by memory bandwidth (Arm measures 13.8 GB/s on the Pi 5), which is why the size of the model is what counts. For a clip of 40 tokens that is roughly 3 to 8 seconds at 1.5 billion and 8 to 20 at 3 billion: those are the figures of others, to be replaced by what *Try it now* says on this Pi.
