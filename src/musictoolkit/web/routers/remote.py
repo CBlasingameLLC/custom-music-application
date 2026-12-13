@@ -75,14 +75,32 @@ def _check(speaker_id: str) -> None:
 @router.put("/speakers/{speaker_id}")
 def report(speaker_id: str, body: Report, ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
     _check(speaker_id)
-    return ctx.remote.report(speaker_id, body.name.strip(), body.kind, body.controllable, body.state.model_dump())
+    here = ctx.remote.report(speaker_id, body.name.strip(), body.kind, body.controllable, body.state.model_dump())
+    there = ctx.upstream.report(speaker_id, body.model_dump()) if ctx.upstream.on else None
+    if there is None:
+        return here
+    # (the other server's commands come after this one's; a speaker that does not take orders is not given them either)
+    return {"commands": here["commands"] + (there["commands"] if body.controllable else []), "every": min(here["every"], there["every"])}
 
 
 @router.delete("/speakers/{speaker_id}")
 def leave(speaker_id: str, ctx: AppContext = Depends(get_ctx)) -> dict[str, bool]:
     _check(speaker_id)
     ctx.remote.leave(speaker_id)
+    if ctx.upstream.on:
+        ctx.upstream.leave(speaker_id)
     return {"ok": True}
+
+
+@router.get("/upstream")
+def upstream_status(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    """Whether this app also reports to another server, and how that went last."""
+    return {"server": ctx.config.remote.server, "on": ctx.upstream.on, **ctx.upstream.status}
+
+
+@router.post("/upstream/test")
+def upstream_test(ctx: AppContext = Depends(get_ctx)) -> dict[str, Any]:
+    return ctx.upstream.check()
 
 
 @router.get("/speakers")

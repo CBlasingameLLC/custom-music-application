@@ -1656,3 +1656,7 @@ body.dropping::after {
   .remote-cover { width: 120px; height: 120px; }
   .remote-title { font-size: 24px; }
 }
+.join-server { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.join-server > summary { cursor: pointer; font-weight: 600; }
+.join-server[open] > summary { margin-bottom: 8px; }
+.note.ok { color: var(--good); }

@@ -441,7 +441,7 @@ function StreamingCard() {
 
 // ------------------------------------------------------------ the remote
 
-function RemoteCard() {
+function RemoteCard({ settings }) {
   const me = useStore(speaker);
   const [name, setName] = useState(me.name);
   const keep = () => {
@@ -454,7 +454,67 @@ function RemoteCard() {
       <input type="text" maxlength="60" value=${name} onInput=${(e) => setName(e.target.value)} onBlur=${keep} onKeyDown=${(e) => e.key === 'Enter' && keep()} /></label>
     <${Switch} checked=${me.controllable} onChange=${(on) => { setControllable(on); toast(on ? 'Other devices can control this one' : 'Other devices can see what plays here but not control it', 'success', 2800); }}>Let other devices control the music here<//>
     <p class="subtle">${me.on ? 'Other devices can see this screen now.' : 'This screen has not reached the server yet.'} <a href=${href('/remote')}>Open Remote</a></p>
+    <${JoinServer} settings=${settings} />
   <//>`;
+}
+
+/** Also be a speaker on another server. For the Windows app, whose own server is on this computer only: joined to the Pi, a phone that uses the Pi can control it. */
+function JoinServer({ settings }) {
+  const remote = settings?.remote || { server: '', has_token: false };
+  const [server, setServer] = useState(remote.server);
+  const [token, setToken] = useState('');
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const { data: status, reload } = useAsync(() => api('/remote/upstream'), [remote.server, remote.has_token]);
+  const changed = server.trim() !== remote.server || token !== '';
+
+  async function saveAndTest() {
+    setBusy(true);
+    try {
+      const patch = { server: server.trim() };
+      if (token) patch.token = token;
+      const saved = await saveSettings({ remote: patch });
+      setServer(saved.remote.server);
+      setToken('');
+      setResult(saved.remote.server ? await api('/remote/upstream/test', { method: 'POST' }) : null);
+      reload();
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function leave() {
+    setBusy(true);
+    try {
+      await saveSettings({ remote: { server: '', token: '' } });
+      setServer('');
+      setToken('');
+      setResult(null);
+      toast('This app no longer shows up on the other server', 'success', 2800);
+      reload();
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const STATES = { ok: 'Connected: a phone that uses that server can control this app.', waiting: 'Not tried yet.', off: '' };
+  const said = result || (status && status.on && { ok: status.state === 'ok', message: status.message || STATES[status.state] || '' });
+
+  return html`<details class="join-server" open=${Boolean(remote.server)}>
+    <summary>Also be a speaker on another server</summary>
+    <p class="subtle">For the Windows app: its own server is on this computer only, so a phone cannot reach it. Give the address of the server your phone uses (your Pi) and that server's token (the one its sign-in link carries), and this app shows up there too.</p>
+    <label class="field"><span>Server address</span>
+      <input type="url" inputmode="url" placeholder="https://pi.example.ts.net" value=${server} autocomplete="off" onInput=${(e) => setServer(e.target.value)} /></label>
+    <label class="field"><span>Its token ${remote.has_token ? html`<em class="ok">saved</em>` : ''}</span>
+      <input type="password" value=${token} placeholder=${remote.has_token ? 'Enter a new token to replace it' : 'Paste the token'} autocomplete="off" onInput=${(e) => setToken(e.target.value)} /></label>
+    <div class="row-actions">
+      <${Button} kind="primary" icon="check" disabled=${busy || !(changed || remote.server)} onClick=${saveAndTest}>${changed ? 'Save and test' : 'Test again'}<//>
+      ${remote.server && html`<${Button} icon="x" disabled=${busy} onClick=${leave}>Stop<//>`}
+    </div>
+    ${said && said.message && html`<p class=${`note ${said.ok ? 'ok' : 'warn'}`} role="status"><${Icon} name=${said.ok ? 'check' : 'alert'} size=${14} /><span>${said.message}</span></p>`}
+  </details>`;
 }
 
 // ------------------------------------------------------------ how this device signs in
@@ -715,7 +775,7 @@ export function SettingsView() {
       ${desktop?.setCloseAction && html`<${WindowCard} settings=${settings} />`}
       ${!desktop && html`<${InstallCard} />`}
       ${!desktop && html`<${StreamingCard} />`}
-      <${RemoteCard} />
+      <${RemoteCard} settings=${settings} />
       ${!desktop && html`<${SignInCard} />`}
       <${AppearanceCard} />
       <${DiagnosticsCard} />
