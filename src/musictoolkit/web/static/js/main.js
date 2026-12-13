@@ -19,6 +19,7 @@ import { NowPlayingView } from './views/nowplaying.js';
 import { SettingsView } from './views/settings.js';
 import { DiscoverView, HistoryView } from './views/discover.js';
 import { StatsView } from './views/stats.js';
+import { ReviewView } from './views/review.js';
 import { MixesView, MixView } from './views/mixes.js';
 import { DeviceView, DevicesView } from './views/devices.js';
 import { DiscsView } from './views/discs.js';
@@ -67,6 +68,7 @@ function View() {
     case 'mixes': return html`<${MixesView} />`;
     case 'mix': return html`<${MixView} key=${second} id=${second} />`;
     case 'stats': return html`<${StatsView} key=${query.range || ''} />`;
+    case 'review': return html`<${ReviewView} key=${second} year=${second} />`;
     case 'history': return second === 'import' ? html`<${ImportView} />` : html`<${HistoryView} />`;
     case 'tools':
       if (second === 'enrich') return html`<${EnrichView} />`;

@@ -205,3 +205,15 @@ def test_a_period_longer_than_a_year_does_not_list_every_day(conn) -> None:
 
     assert stats.overview(conn, "all")["by_day"] == []
     assert len(stats.overview(conn, "year:2025")["by_day"]) == 1
+
+
+@pytest.mark.parametrize("spec", ["year:0000", "year:9999", "month:0000-05", "month:9999-12"])
+def test_years_the_calendar_cannot_hold_are_refused_not_a_crash(spec) -> None:
+    with pytest.raises(stats.BadRange):
+        stats.resolve_range(spec, 0)
+
+
+def test_the_last_year_the_calendar_holds_is_a_period() -> None:
+    start, end, title = stats.resolve_range("month:9998-12", 0)
+    assert title == "December 9998" and end > start
+    assert stats.resolve_range("year:0001", 0)[2] == "1"

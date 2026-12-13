@@ -107,7 +107,7 @@ def main() -> None:
         ("Albums", "/api/albums?limit=100"), ("Artists", "/api/artists?limit=100"),
         ("Stats: years", "/api/stats/years?tz=0"), ("Stats: all time", "/api/stats/overview?range=all&tz=0"),
         ("Stats: last 12 months", "/api/stats/overview?range=days:365&tz=0"), (f"Stats: {year}", f"/api/stats/overview?range=year:{year}&tz=0"),
-        ("Stats: last 30 days", "/api/stats/overview?range=days:30&tz=0"),
+        ("Stats: last 30 days", "/api/stats/overview?range=days:30&tz=0"), (f"Stats: {year} in review", f"/api/stats/review?year={year}&tz=0"),
         ("Mixes (all of Home's shelf)", "/api/mixes?tz=0"),
         *((f"Mix: {mix}", f"/api/mixes/{mix}?tz=0") for mix in mix_ids),
         *((f"Radio from song {n + 1}", f"/api/radio/track/{track}") for n, track in enumerate(some[:3])),

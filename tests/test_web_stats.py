@@ -147,3 +147,104 @@ def test_the_memory_kept_for_figures_is_bounded(listened, counted, monkeypatch) 
         listened.client.get("/api/stats/overview", params={"range": f"year:{year}"})
 
     assert len(listened.ctx.stats_cache) == 3
+
+
+# ------------------------------------------------------------------------------------------- year in review
+
+
+def test_a_year_in_review(listened) -> None:
+    result = listened.client.get("/api/stats/review", params={"year": 2025}).json()
+
+    assert result["year"] == 2025 and result["totals"]["plays"] == 4
+    assert result["top_artist"]["name"] == "Aurora Vale" and result["top_artist"]["share"] == 75
+    assert result["first_song"]["title"] == "Glacier"
+    assert result["playlist"] == {"name": "Your Top Songs 2025", "track_ids": []}, "none of these plays is a song in the library"
+
+
+def test_a_year_in_review_is_cut_in_the_viewers_time_zone(listened) -> None:
+    result = listened.client.get("/api/stats/review", params={"year": 2025, "tz": 120}).json()
+
+    assert result["totals"]["plays"] == 5 and result["first_song"]["title"] == "Drift"
+
+
+def test_a_year_without_plays_has_no_review(listened) -> None:
+    response = listened.client.get("/api/stats/review", params={"year": 2019})
+
+    assert response.status_code == 404 and "2019" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("year", ["", "abc", "1969", "9999", "20255"])
+def test_a_review_of_a_year_that_cannot_be_is_refused(listened, year) -> None:
+    assert listened.client.get("/api/stats/review", params={"year": year}).status_code == 422
+
+
+def test_years_the_calendar_cannot_hold_are_refused_by_the_overview_too(listened) -> None:
+    assert listened.client.get("/api/stats/overview", params={"range": "year:9999"}).status_code == 422
+
+
+@pytest.fixture
+def reviewed(monkeypatch):
+    """Count how often a review is really worked out."""
+    from musictoolkit.history import review
+
+    real = review.review
+    calls = []
+
+    def counting(conn, year, offset_minutes=0, now=None):
+        calls.append((year, offset_minutes))
+        return real(conn, year, offset_minutes, now)
+
+    monkeypatch.setattr(review, "review", counting)
+    return calls
+
+
+def test_a_review_is_worked_out_once_while_the_history_is_unchanged(listened, reviewed) -> None:
+    first = listened.client.get("/api/stats/review", params={"year": 2025}).json()
+    second = listened.client.get("/api/stats/review", params={"year": 2025}).json()
+    listened.client.get("/api/stats/review", params={"year": 2025, "tz": 120})
+    listened.client.get("/api/stats/review", params={"year": 2019})
+    listened.client.get("/api/stats/review", params={"year": 2019})
+
+    assert first == second and reviewed == [(2025, 0), (2025, 120), (2019, 0)], "a year with no plays is remembered too"
+
+
+def test_a_review_is_worked_out_again_after_a_new_play(listened, reviewed) -> None:
+    listened.client.get("/api/stats/review", params={"year": 2025})
+    with listened.ctx.db() as conn:
+        conn.execute("INSERT INTO play_history (source, played_at_epoch, ms_played, raw_artist_name, raw_track_name) VALUES ('future_scrobble', ?, 1000, 'New', 'Song')", (epoch(2025, 5, 5),))
+        conn.commit()
+
+    assert listened.client.get("/api/stats/review", params={"year": 2025}).json()["totals"]["plays"] == 5
+    assert len(reviewed) == 2
+
+
+def test_a_review_is_not_kept_for_ever_and_the_memory_is_bounded(listened, reviewed, monkeypatch) -> None:
+    from musictoolkit.web.routers import stats as router
+
+    clock = [1000.0]
+    monkeypatch.setattr(router.time, "monotonic", lambda: clock[0])
+    listened.client.get("/api/stats/review", params={"year": 2025})
+    clock[0] += router.CACHE_SECONDS - 1
+    listened.client.get("/api/stats/review", params={"year": 2025})
+    clock[0] += 2
+    listened.client.get("/api/stats/review", params={"year": 2025})
+    assert len(reviewed) == 2
+
+    monkeypatch.setattr(router, "CACHE_ENTRIES", 3)
+    for year in range(2010, 2016):
+        listened.client.get("/api/stats/review", params={"year": year})
+    assert len(listened.ctx.stats_cache) == 3
+
+
+def test_the_playlist_songs_are_asked_again_even_from_a_kept_review(listened) -> None:
+    with listened.ctx.db() as conn:
+        song = conn.execute("INSERT INTO tracks (file_path, title, artist, album, is_missing) VALUES ('/m/g.mp3', 'Glacier', 'Aurora Vale', 'A', 0)").lastrowid
+        conn.execute("UPDATE play_history SET track_id = ? WHERE raw_track_name = 'Glacier'", (song,))
+        conn.commit()
+    assert listened.client.get("/api/stats/review", params={"year": 2025}).json()["playlist"]["track_ids"] == [song]
+
+    with listened.ctx.db() as conn:
+        conn.execute("UPDATE tracks SET is_missing = 1 WHERE id = ?", (song,))
+        conn.commit()
+
+    assert listened.client.get("/api/stats/review", params={"year": 2025}).json()["playlist"]["track_ids"] == []

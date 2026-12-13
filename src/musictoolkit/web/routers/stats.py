@@ -1,4 +1,4 @@
-"""Listening statistics for the Stats screen and the Year in Music view."""
+"""Listening statistics for the Stats screen and the Year in review page."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from musictoolkit.history import review as year_review
 from musictoolkit.history import stats
 from musictoolkit.web.context import AppContext, get_ctx
 
@@ -43,3 +44,27 @@ def overview(
         ctx.stats_cache.pop(next(iter(ctx.stats_cache)))  # the oldest
     ctx.stats_cache[key] = (history, time.monotonic(), result)
     return result
+
+
+@router.get("/review")
+def review(
+    year: int = Query(..., ge=year_review.FIRST_YEAR, le=year_review.LAST_YEAR),
+    tz: int = Query(0, description="the viewer's offset from UTC in minutes, east positive"),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict:
+    key = ("review", year, stats.clamp_offset(tz))
+    with ctx.db() as conn:
+        row = conn.execute("SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS last FROM play_history").fetchone()
+        history = (row["n"], row["last"])
+        kept = ctx.stats_cache.get(key)
+        if kept is not None and kept[0] == history and time.monotonic() - kept[1] < CACHE_SECONDS:
+            result = kept[2]
+        else:
+            result = year_review.review(conn, year, tz)
+            if len(ctx.stats_cache) >= CACHE_ENTRIES:
+                ctx.stats_cache.pop(next(iter(ctx.stats_cache)))  # the oldest
+            ctx.stats_cache[key] = (history, time.monotonic(), result)
+        if result is None:
+            raise HTTPException(status_code=404, detail=f"no plays in {year}")
+        # Which songs are still in the library can change without a play being logged, so that is asked every time.
+        return {**result, "playlist": {**result["playlist"], "track_ids": year_review._in_library(conn, result["playlist"]["track_ids"])}}
