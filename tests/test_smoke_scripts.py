@@ -369,3 +369,52 @@ def test_a_failed_check_is_kept_and_a_step_names_it(smoke_desktop, tmp_path, mon
 @pytest.mark.parametrize(("text", "expected"), [("It shows: 'A' & 'B'", "it-shows-a-b"), ("!!!", "check"), ("x" * 80, "x" * 50)])
 def test_a_message_is_made_a_short_name_for_a_file(smoke_desktop, text: str, expected: str) -> None:
     assert smoke_desktop.slug(text) == expected
+
+
+class Blank(AppWindow):
+    """A window whose interface never appears."""
+
+    def wait_for_selector(self, selector: str, timeout: int) -> None:
+        assert selector == ".sidebar"
+        raise TimeoutError(f"Timeout {timeout}ms exceeded")
+
+
+def test_an_interface_that_never_appears_is_kept_with_what_the_page_said(smoke_desktop, tmp_path, monkeypatch, capsys) -> None:
+    import json
+
+    window = Blank("http://app/", "")
+    kept = smoke_desktop.Diagnostics(tmp_path)
+    kept.pages = lambda: [window]
+    monkeypatch.setattr(smoke_desktop, "diagnostics", kept)
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+
+    with pytest.raises(TimeoutError):
+        smoke_desktop.wait_for_interface(window, ["first", "a", "b", "c", "d", "TypeError: x is undefined"], timeout_ms=30000)
+
+    said = "a; b; c; d; TypeError: x is undefined"
+    message = f"the interface did not render within 30 s (the page said: {said})"
+    assert smoke_desktop.failures == [message]
+    assert f"FAIL  {message}" in capsys.readouterr().out
+    [note] = [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.glob("*.json")]
+    assert note["failed"] == message and note["windows"][0]["url"] == "http://app/"
+
+
+def test_a_quiet_page_that_never_appears_says_so(smoke_desktop, tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(smoke_desktop, "diagnostics", smoke_desktop.Diagnostics(None))
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+
+    with pytest.raises(TimeoutError):
+        smoke_desktop.wait_for_interface(Blank("http://app/", ""), [], timeout_ms=45000)
+
+    assert smoke_desktop.failures == ["the interface did not render within 45 s (the page said: nothing on its console)"]
+
+
+def test_an_interface_that_appears_is_waited_for_and_nothing_is_kept(smoke_desktop, tmp_path, monkeypatch) -> None:
+    class Drawn(AppWindow):
+        def wait_for_selector(self, selector: str, timeout: int) -> None:
+            assert (selector, timeout) == (".sidebar", 30000)
+
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+    smoke_desktop.wait_for_interface(Drawn("http://app/", ""), ["something earlier"])
+
+    assert smoke_desktop.failures == []

@@ -381,6 +381,20 @@ def start_stranger() -> tuple[http.server.ThreadingHTTPServer, list[str]]:
     return server, hits
 
 
+def wait_for_interface(page, problems: list[str], timeout_ms: int = 30000) -> None:
+    """Wait for the app's interface. A wait that times out is not a check, and the browser is let go of on the way out: so what the window
+    showed is kept, and what the page said on its console is printed, here, while the browser is still connected."""
+    try:
+        page.wait_for_selector(".sidebar", timeout=timeout_ms)
+    except Exception:
+        said = "; ".join(problems[-5:]) or "nothing on its console"
+        message = f"the interface did not render within {timeout_ms // 1000} s (the page said: {said})"
+        print(f"  FAIL  {message}", flush=True)
+        failures.append(message)
+        diagnostics.snapshot(message)
+        raise
+
+
 def drive(args, command: list[str]) -> None:
     from playwright.sync_api import sync_playwright
 
@@ -457,7 +471,7 @@ def drive(args, command: list[str]) -> None:
             page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "status of 404" not in m.text else None)
             page.on("pageerror", lambda e: problems.append(str(e)))
 
-            page.wait_for_selector(".sidebar", timeout=30000)
+            wait_for_interface(page, problems)
             check(True, "the interface rendered (the token was accepted and the session cookie set)")
             check(page.evaluate("document.title") == "Music Toolkit", "window title")
             size = page.evaluate("[window.outerWidth, window.outerHeight]")
