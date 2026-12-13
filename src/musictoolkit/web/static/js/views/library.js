@@ -13,6 +13,7 @@ import { openTagEditor } from '../tagtools.js';
 import { addToBurnList, enc, go, href, jobs, library, notifyError, route, toast, trackJob } from '../state.js';
 import { staticFetch, TrackTable } from '../tracks.js';
 import { askLabel, missingLine, noticeLine, songsLine, sourceLine } from '../tracklistrows.js';
+import { ReviewCard } from './review.js';
 
 // ------------------------------------------------------------ playing from a list
 
@@ -93,6 +94,7 @@ export function HomeView() {
       <${ShuffleTile} songs=${data.totals.tracks} />
       <${JamStrip} />
     </div>
+    <${ReviewCard} />
     <${ContinueShelf} items=${going?.items} />
     ${data.recent.length > 0 && html`<${Shelf} title="Jump back in" to="/recent">
       ${data.recent.map((t) => html`<${TrackCard} key=${t.id} track=${t} onPlay=${playTrackFrom(data.recent, 'Recently played')} />`)}<//>`}
