@@ -116,7 +116,12 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install ffmpeg (it converts songs to a lower bitrate for a phone on mobile data, and the tests of that run the real one)
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        # (the runner comes with other people's package sources, such as packages.microsoft.com, which has answered 403 and failed the whole step
+        # although Ubuntu's own lists, where ffmpeg is, came in. A refusal of one source is let pass; ffmpeg must still install, or the step fails)
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update failed for some package source; installing ffmpeg from the lists that came in"
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -1
 
       - name: Install dependencies
         run: python -m pip install -e ".[dev]"
