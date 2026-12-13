@@ -34,6 +34,7 @@ const NAV_LISTEN = [
   { to: '/radio', icon: 'radio', label: 'Radio' },
   { to: '/podcasts', icon: 'mic', label: 'Podcasts', match: startsWithAny('/podcasts', '/podcast') },
   { to: '/jam', icon: 'users', label: 'Jam', match: starts('/jam') }, // (only where this server can run one: see `listed`)
+  { to: '/remote', icon: 'speaker', label: 'Remote', match: starts('/remote') },
   { to: '/discover', icon: 'compass', label: 'Discover' },
   { to: '/stats', icon: 'chart', label: 'Stats' },
   { to: '/history', icon: 'calendar', label: 'Listening history', match: starts('/history') },

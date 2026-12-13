@@ -15,6 +15,7 @@ import { installAdvice, openedAsApp, signInAdvice } from '../install.js';
 import { savedKey, signOutHere } from '../remember.js';
 import { jam } from '../jam.js';
 import { JamSettings } from './jam.js';
+import { setControllable, setSpeakerName, speaker } from '../remote.js';
 import { voice } from '../voice.js';
 import { VoiceSettings } from './voice.js';
 import { ServerUpdate, useServerUpdate } from './serverupdate.js';
@@ -438,6 +439,24 @@ function StreamingCard() {
   <//>`;
 }
 
+// ------------------------------------------------------------ the remote
+
+function RemoteCard() {
+  const me = useStore(speaker);
+  const [name, setName] = useState(me.name);
+  const keep = () => {
+    if (name.trim() === me.name) return;
+    setSpeakerName(name);
+    toast('Saved', 'success', 2200);
+  };
+  return html`<${Card} icon="speaker" title="Remote" hint="Every screen with this app open, signed in to this server, can control the music on the others: open Remote on your phone and choose this one. Its name and whether it may be controlled are kept on this device.">
+    <label class="field narrow"><span>Name of this screen</span>
+      <input type="text" maxlength="60" value=${name} onInput=${(e) => setName(e.target.value)} onBlur=${keep} onKeyDown=${(e) => e.key === 'Enter' && keep()} /></label>
+    <${Switch} checked=${me.controllable} onChange=${(on) => { setControllable(on); toast(on ? 'Other devices can control this one' : 'Other devices can see what plays here but not control it', 'success', 2800); }}>Let other devices control the music here<//>
+    <p class="subtle">${me.on ? 'Other devices can see this screen now.' : 'This screen has not reached the server yet.'} <a href=${href('/remote')}>Open Remote</a></p>
+  <//>`;
+}
+
 // ------------------------------------------------------------ how this device signs in
 
 /** What the app does so that a device stays signed in, and the way out: the cookie lasts `days` days, and the key kept in this browser signs the device in again if the browser has lost the cookie. */
@@ -696,6 +715,7 @@ export function SettingsView() {
       ${desktop?.setCloseAction && html`<${WindowCard} settings=${settings} />`}
       ${!desktop && html`<${InstallCard} />`}
       ${!desktop && html`<${StreamingCard} />`}
+      <${RemoteCard} />
       ${!desktop && html`<${SignInCard} />`}
       <${AppearanceCard} />
       <${DiagnosticsCard} />

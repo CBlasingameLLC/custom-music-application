@@ -1623,3 +1623,36 @@ body.dropping::after {
 .choice input { margin-top: 3px; accent-color: var(--accent); }
 .choice span { display: grid; gap: 2px; }
 .choice small { font-size: 12px; line-height: 1.4; }
+
+/* Remote: the other screens on the left (a row on a phone), the one chosen and its buttons on the right. */
+.remote { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.remote-speakers { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.remote-speaker { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-elev); color: inherit; min-width: 0; }
+.remote-speaker:hover { text-decoration: none; border-color: var(--accent); }
+.remote-speaker.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent-fill) 16%, var(--bg-elev)); }
+.remote-speaker-text { display: flex; flex-direction: column; min-width: 0; }
+.remote-speaker-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-speaker-text .subtle { font-size: 12.5px; }
+.remote-panel { padding: 22px; border-radius: var(--radius); background: var(--bg-elev); border: 1px solid var(--border); min-width: 0; }
+.remote-now { display: flex; gap: 20px; align-items: center; min-width: 0; }
+.remote-cover { flex: none; width: 160px; height: 160px; }
+.remote-text { min-width: 0; }
+.remote-text .eyebrow { margin: 0 0 6px; text-transform: none; letter-spacing: 0.02em; font-size: 12.5px; }
+.remote-title { margin: 0 0 6px; font-size: 28px; line-height: 1.15; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.remote-seek { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin: 22px 0 6px; font-size: 12.5px; }
+.remote-seek input, .remote-volume input { width: 100%; accent-color: var(--accent-fill); }
+.remote-controls { display: flex; justify-content: center; align-items: center; gap: 18px; margin: 10px 0; }
+.remote-play { width: 60px; height: 60px; }
+.remote-volume { display: flex; align-items: center; gap: 10px; max-width: 320px; margin: 6px auto 0; color: var(--text-dim); }
+.remote-moves { margin-top: 20px; flex-wrap: wrap; }
+.remote-next { margin-top: 18px; }
+.remote-panel .hint-card { margin: 16px 0 0; }
+@media (max-width: 760px) {
+  .remote { grid-template-columns: minmax(0, 1fr); }
+  .remote-speakers { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .remote-speaker { flex: 0 0 auto; max-width: 240px; }
+  .remote-panel { padding: 16px; }
+  .remote-now { flex-direction: column; align-items: flex-start; }
+  .remote-cover { width: 120px; height: 120px; }
+  .remote-title { font-size: 24px; }
+}
