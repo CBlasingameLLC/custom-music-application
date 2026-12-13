@@ -28,7 +28,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from smoke_desktop import check, failures, free_port, kill_tree, step, wait_for  # noqa: E402
+from smoke_desktop import check, diagnostics, failures, free_port, kill_tree, step, wait_for  # noqa: E402
 
 
 class Feed(http.server.SimpleHTTPRequestHandler):
@@ -152,6 +152,9 @@ def run(args) -> None:
         print("\n".join(Feed.requests[-30:]) or "(nothing)")
         if failures:
             updater_log = profile / ".musictoolkit" / "logs" / "updater.log"
+            diagnostics.keep_logs([updater_log, log_path])
+            if diagnostics.folder is not None:
+                (diagnostics.folder / "feed-requests.txt").write_text("\n".join(Feed.requests) + "\n", encoding="utf-8")
             print("\n--- updater.log ---")
             print(updater_log.read_text(errors="replace")[-4000:] if updater_log.exists() else "(none)")
             print("--- app output ---")
@@ -167,7 +170,9 @@ def main() -> None:
     parser.add_argument("--expect-version", required=True, help="the version the update should arrive as")
     parser.add_argument("--download-timeout", type=float, default=300)
     parser.add_argument("--install-timeout", type=float, default=240)
+    parser.add_argument("--diagnostics", type=Path, help="a folder to keep the updater's log, the app's output and what was asked of the feed when a check fails (CI uploads it)")
     args = parser.parse_args()
+    diagnostics.folder = args.diagnostics
     if sys.platform != "win32":
         sys.exit("this test needs Windows")
     run(args)
