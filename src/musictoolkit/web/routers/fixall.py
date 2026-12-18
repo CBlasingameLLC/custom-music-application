@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from musictoolkit.ingest import albumfix, fixall, namefill, realalbum, tagedit, tagger, yearcache
+from musictoolkit.ingest import albumfix, fixall, namefill, realalbum, tagedit, tagger, workalbums, yearcache
 from musictoolkit.ingest import tracklistcache as cache
 from musictoolkit.ingest import years as yearsmod
 from musictoolkit.integrations import musicbrainz_client
@@ -82,6 +82,8 @@ def look(ctx: AppContext = Depends(get_ctx)) -> dict:
         albums = albumfix.analyze(albums_in, {}, asked)  # (without what the history or MusicBrainz name: those are guesses, and are written by their own step or left to Fix albums)
         named, to_ask = realalbum.propose(albums_in, {}, found, yearsmod.last_year())
         handle.check()
+        cut = fixall.pieces(workalbums.candidates(albums_in))  # (a suggestion only: looked at and written in Mark and fix by hand)
+        handle.check()
         handle.update(message="Counting what MusicBrainz could be asked…")
         with ctx.db() as conn:
             to_look_up = tagger.summary(conn)["to_look_up"]
@@ -90,7 +92,7 @@ def look(ctx: AppContext = Depends(get_ctx)) -> dict:
         steps = fixall.plan(
             names=names, albums=albums, to_look_up=to_look_up, waiting=waiting, due=due, contact=bool(ctx.config.musicbrainz.contact.strip()), lost_asks=len(to_ask), lost_named=len(named)
         )
-        summary = {"songs": len(albums_in), "steps": steps}
+        summary = {"songs": len(albums_in), "steps": steps, "pieces": cut}
         ctx.previews["fixall"] = {"job_id": handle.id, "summary": summary}
         return summary
 

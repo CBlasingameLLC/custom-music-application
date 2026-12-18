@@ -83,7 +83,18 @@ jobs:
       - name: Run browser tests
         env:
           MTK_REQUIRE_WEBKIT: '1'
+          MTK_E2E_DIAGNOSTICS: ${{ runner.temp }}/e2e-diagnostics
         run: python -m pytest tests/e2e -q
+
+      # What a failed check saw (a picture of every window, what each showed, the app's logs), kept for a week: the console says what failed, this shows it.
+      - name: Keep what the failed checks saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-diagnostics
+          path: ${{ runner.temp }}/e2e-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The backend where a server runs it: Linux on x86-64 and on arm64 (a Raspberry Pi 5 is arm64), with the Python of Debian 12
   # (Raspberry Pi OS "Bookworm") and of Debian 13 ("Trixie"). Everything that needs Windows skips itself.
@@ -105,7 +116,12 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install ffmpeg (it converts songs to a lower bitrate for a phone on mobile data, and the tests of that run the real one)
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        # (the runner comes with other people's package sources, such as packages.microsoft.com, which has answered 403 and failed the whole step
+        # although Ubuntu's own lists, where ffmpeg is, came in. A refusal of one source is let pass; ffmpeg must still install, or the step fails)
+        run: |
+          sudo apt-get update || echo "::warning::apt-get update failed for some package source; installing ffmpeg from the lists that came in"
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -1
 
       - name: Install dependencies
         run: python -m pip install -e ".[dev]"
@@ -243,7 +259,17 @@ jobs:
             throw "the installer did not produce $exe (installer exit code $($setup.ExitCode))"
           }
           python -m pip install playwright
-          python scripts\smoke_desktop.py --music tests\fixtures --skip-external --expect-tray --expect-updater --expect-mtp-helper --expect-disc-helper -- $exe
+          python scripts\smoke_desktop.py --music tests\fixtures --skip-external --expect-tray --expect-updater --expect-mtp-helper --expect-disc-helper --diagnostics (Join-Path $env:RUNNER_TEMP 'smoke-diagnostics') -- $exe
+
+      # What a failed check saw (a picture of every window, what each showed, the app's logs), kept for a week: the console says what failed, this shows it.
+      - name: Keep what the failed checks saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-diagnostics-build
+          path: ${{ runner.temp }}/smoke-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload installer and update files
         uses: actions/upload-artifact@v4
@@ -291,7 +317,17 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install playwright
-          python scripts\smoke_update.py --old (Get-ChildItem old\MusicToolkit-Setup-0.0.1.exe).FullName --feed-dir new --install-dir (Join-Path $env:RUNNER_TEMP 'mtk-update') --expect-version ${{ needs.version.outputs.version }}
+          python scripts\smoke_update.py --old (Get-ChildItem old\MusicToolkit-Setup-0.0.1.exe).FullName --feed-dir new --install-dir (Join-Path $env:RUNNER_TEMP 'mtk-update') --expect-version ${{ needs.version.outputs.version }} --diagnostics (Join-Path $env:RUNNER_TEMP 'update-diagnostics')
+
+      # What a failed check saw (a picture of every window, what each showed, the app's logs), kept for a week: the console says what failed, this shows it.
+      - name: Keep what the failed checks saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-diagnostics-update
+          path: ${{ runner.temp }}/update-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The previous release, installed and given some data, then upgraded in place by the installer the
   # build job just made. Checks the installer's upgrade path, that the old library database opens and
@@ -374,7 +410,17 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'mtk-upgrade'
           python -m pip install playwright
-          python scripts\smoke_desktop.py --music tests\fixtures --skip-external --expect-tray --expect-updater --expect-mtp-helper --expect-disc-helper -- (Join-Path $dir 'Music Toolkit.exe')
+          python scripts\smoke_desktop.py --music tests\fixtures --skip-external --expect-tray --expect-updater --expect-mtp-helper --expect-disc-helper --diagnostics (Join-Path $env:RUNNER_TEMP 'upgrade-diagnostics') -- (Join-Path $dir 'Music Toolkit.exe')
+
+      # What a failed check saw (a picture of every window, what each showed, the app's logs), kept for a week: the console says what failed, this shows it.
+      - name: Keep what the failed checks saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-diagnostics-upgrade
+          path: ${{ runner.temp }}/upgrade-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
 
   release:
     needs: [version, test, e2e, linux, build, upgrade, update]

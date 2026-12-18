@@ -118,7 +118,7 @@ def test_more_lists_the_pages_the_tabs_leave_out_and_going_to_one_puts_it_away(b
     expect(sheet).to_be_visible()
     names = [t.strip() for t in sheet.locator(".more-item").all_inner_texts()]
     assert names == [
-        "Artists", "Favorites", "Recently played", "Radio", "Podcasts", "Discover", "Stats", "Listening history",
+        "Artists", "Favorites", "Recently played", "Radio", "Podcasts", "Remote", "Discover", "Stats", "Listening history",
         "Library tools", "Discs", "Devices", "Settings",
     ]
     expect(sheet.get_by_role("link", name="Artists")).to_be_focused()  # (the keyboard is in it, not behind it)

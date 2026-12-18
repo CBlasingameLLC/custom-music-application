@@ -46,7 +46,7 @@ export function defaultPeriod(years, now = new Date()) {
   return latest >= now.getFullYear() ? LAST_YEAR : `year:${latest}`;
 }
 
-async function playTrack(trackId) {
+export async function playTrack(trackId) {
   try {
     const { items } = await api('/tracks/by-ids', { method: 'POST', body: { ids: [trackId] } });
     if (!items.length) return toast('That song is no longer in your library');
@@ -57,6 +57,12 @@ async function playTrack(trackId) {
 }
 
 const search = (term) => href(`/search/${enc(term)}`);
+
+/** The year a "in review" button leads to: the calendar year on screen, once it has plays. */
+export function reviewYear(range, data) {
+  const match = /^year:(\d{4})$/.exec(range || '');
+  return match && data && !data.empty && data.range === range ? Number(match[1]) : null;
+}
 
 // ------------------------------------------------------------ the page
 
@@ -95,7 +101,9 @@ export function StatsView() {
   }
 
   return html`
-    <${PageHeader} title="Stats" subtitle=${data && !data.empty ? data.title : 'What you listen to, and when'}>${picker}<//>
+    <${PageHeader} title="Stats" subtitle=${data && !data.empty ? data.title : 'What you listen to, and when'}>
+      ${reviewYear(range, data) && html`<a class="btn" href=${href(`/review/${reviewYear(range, data)}`)}><${Icon} name="sparkles" size=${16} /> ${reviewYear(range, data)} in review</a>`}
+      ${picker}<//>
     ${body}`;
 }
 

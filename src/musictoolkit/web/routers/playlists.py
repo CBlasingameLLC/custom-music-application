@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -214,6 +215,15 @@ def recommended(playlist_id: int, size: int = discovery.RECOMMEND_SIZE, seed: in
         _require_manual(_playlist_row(conn, playlist_id))
         tracks = discovery.recommend(conn, ordered_ids(conn, playlist_id), size=size, seed=mixes.daily_seed(datetime.now(timezone.utc)) if seed is None else seed)
     return {"playlist_id": playlist_id, "tracks": tracks}
+
+
+@router.get("/{playlist_id}/smart-shuffle")
+def smart_shuffle(playlist_id: int, seed: int | None = None, ctx: AppContext = Depends(get_ctx)) -> dict:
+    """The playlist in a shuffled order with songs that go with it mixed in (see `discovery.smart_shuffle`): a new order each time unless a `seed` is given."""
+    with ctx.db() as conn:
+        _require_manual(_playlist_row(conn, playlist_id))
+        tracks = discovery.smart_shuffle(conn, ordered_ids(conn, playlist_id), random.randrange(1 << 30) if seed is None else seed)
+    return {"playlist_id": playlist_id, "tracks": tracks, "added": sum(1 for track in tracks if track.get("smart"))}
 
 
 @router.get("/{playlist_id}/export.m3u8")

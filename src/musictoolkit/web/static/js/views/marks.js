@@ -226,6 +226,39 @@ function Marks({ info, refresh, start }) {
   </section>`;
 }
 
+/** The songs dealt with one at a time (from a song's menu: Remove from library, Move to another album): show a hidden song again, or let the fixes change a placed one again. */
+function ByHand({ rev }) {
+  const [version, setVersion] = useState(0);
+  const { data } = useAsync(() => api('/byhand'), [rev, version]);
+  if (!data || (!data.hidden.length && !data.placed.length)) return null;
+  async function act(path, done) {
+    try {
+      await path();
+      toast(done, 'success');
+      setVersion((v) => v + 1);
+    } catch (error) {
+      notifyError(error);
+    }
+  }
+  return html`<section class="byhand">
+    <h2 class="section-title">Songs by hand</h2>
+    ${data.hidden.length > 0 && html`<h3 class="section-title small">Hidden from the library</h3>
+      <ul class="mark-list" aria-label="Hidden songs">
+        ${data.hidden.map((song) => html`<li key=${song.path}>
+          <span class="mark-what"><strong>${song.label}</strong><span class="subtle">${song.there ? 'Its file is where it was.' : 'Its file is not there any more.'}</span></span>
+          <${Button} small icon="undo" ariaLabel=${`Show ${song.label} again`} onClick=${() => act(() => api('/byhand/show', { method: 'POST', body: { path: song.path } }), 'Shown again')}>Show again<//>
+        </li>`)}
+      </ul>`}
+    ${data.placed.length > 0 && html`<h3 class="section-title small">Placed in an album by hand</h3>
+      <ul class="mark-list" aria-label="Placed songs">
+        ${data.placed.map((song) => html`<li key=${song.track_id}>
+          <span class="mark-what"><strong>${song.label}</strong><span class="subtle">In ${song.album}${song.album_artist ? ` (${song.album_artist})` : ''}: the fixes of albums leave it there.</span></span>
+          <${Button} small icon="x" ariaLabel=${`Let the fixes change ${song.label} again`} onClick=${() => act(() => api(`/byhand/placed/${song.track_id}`, { method: 'DELETE' }), 'The fixes may change it again')}>Let the fixes change it<//>
+        </li>`)}
+      </ul>`}
+  </section>`;
+}
+
 export function MarksView({ artist = '', album = '' }) {
   const rev = useStore(library, (s) => s.rev);
   const { items: jobItems } = useStore(jobs);
@@ -246,6 +279,7 @@ export function MarksView({ artist = '', album = '' }) {
     <${JobBanner} kinds=${WATCHED} />
     <${Pieces} info=${info} busy=${busy} start=${artist} />
     <${Marks} info=${info} refresh=${refresh} start=${start} />
+    <${ByHand} rev=${rev} />
     ${info.batches.length > 0 && html`<h2 class="section-title">Recent changes</h2>
       <div class="batch-list">
         ${info.batches.map((batch) => html`<div class="batch-row" key=${batch.batch_id}>

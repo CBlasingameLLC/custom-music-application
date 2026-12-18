@@ -13,6 +13,7 @@ from musictoolkit.integrations import lastfm_client, listenbrainz_client, musicb
 from musictoolkit.integrations.listenbrainz_client import ListenBrainzError
 from musictoolkit.web.context import AppContext, get_ctx, same_path
 from musictoolkit.web.scrobbler import describe_failure
+from musictoolkit.web.upstream import server_address
 
 router = APIRouter(prefix="/api")
 
@@ -24,6 +25,7 @@ EDITABLE: dict[str, set[str]] = {
     "lastfm": {"enabled", "api_key", "api_secret"},
     "sync": {"device_scheme"},
     "app": {"rescan_on_launch", "lyrics_lrclib", "release_radar", "better_mixes_auto", "auto_update", "close_action", "podcast_refresh"},
+    "remote": {"server", "token"},
     "disc": {"rip_format", "rip_mp3_quality", "rip_accuracy", "rip_root", "rip_scheme", "rip_cover", "eject_after_rip", "eject_after_burn", "burn_verify", "burn_gapless"},
 }
 # Fields that take one of a few words.
@@ -56,6 +58,7 @@ def public_settings(cfg: Config) -> dict[str, Any]:
             "has_secret": bool(cfg.lastfm.api_secret),
         },
         "sync": {"device_scheme": cfg.sync.device_scheme},
+        "remote": {"server": cfg.remote.server, "has_token": bool(cfg.remote.token)},
         "app": {"rescan_on_launch": cfg.app.rescan_on_launch, "lyrics_lrclib": cfg.app.lyrics_lrclib, "release_radar": cfg.app.release_radar, "better_mixes_auto": cfg.app.better_mixes_auto, "auto_update": cfg.app.auto_update, "close_action": cfg.app.close_action, "podcast_refresh": cfg.app.podcast_refresh},
         "disc": {
             "rip_format": cfg.disc.rip_format, "rip_mp3_quality": cfg.disc.rip_mp3_quality, "rip_accuracy": cfg.disc.rip_accuracy,
@@ -81,6 +84,7 @@ def put_settings(body: dict[str, dict[str, Any]], ctx: AppContext = Depends(get_
         "sync": ctx.config.sync,
         "app": ctx.config.app,
         "disc": ctx.config.disc,
+        "remote": ctx.config.remote,
     }
     updates: list[tuple[Any, str, Any]] = []
     for section, values in body.items():
@@ -100,6 +104,11 @@ def put_settings(body: dict[str, dict[str, Any]], ctx: AppContext = Depends(get_
                     organizer.validate_scheme(value)
                 except ValueError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from None
+            if (section, key) == ("remote", "server"):
+                try:
+                    value = server_address(value)
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from None
             if (section, key) == ("disc", "rip_root") and value.strip() and not any(same_path(r, value) for r in ctx.config.library.roots):
                 raise HTTPException(status_code=422, detail="Ripped songs can only go into one of your library folders.")
             updates.append((target, key, value.strip() if isinstance(value, str) else value))
@@ -107,6 +116,8 @@ def put_settings(body: dict[str, dict[str, Any]], ctx: AppContext = Depends(get_
     for target, key, value in updates:  # validated first, so a bad field never half-applies the rest
         setattr(target, key, value)
     ctx.save_config()
+    if "remote" in body:
+        ctx.upstream.reset()  # (a new address or token is tried at the next report, not after the pause of an old failure)
     if "listenbrainz" in body and ctx.scrobbler:
         ctx.scrobbler.reset()  # a new token, or scrobbling switched on, should be tried right away
     return public_settings(ctx.config)

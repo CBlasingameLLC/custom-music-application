@@ -526,6 +526,22 @@ def test_the_folder_is_kept_to_its_size_as_clips_are_made(make, monkeypatch: pyt
 
 
 
+def test_a_clip_is_done_only_once_the_folder_is_kept_to_its_size(make) -> None:
+    voice = make()
+    during: list[set[str]] = []
+    keep = voice.prune
+
+    def watched() -> int:
+        during.append(set(voice._jobs))
+        return keep()
+
+    voice.prune = watched
+    clip = voice.prepare(Facts.of("Song", "Artist"), seed=1)["id"]
+    until(lambda: not voice._jobs and (voice.dir / f"{clip}.json").is_file(), 30)
+
+    assert during == [{clip}], "the folder is kept to its size before the clip stops being one that is being made (so that nobody who waits for it sees the folder over its size)"
+
+
 def write_clip(folder: Path, name: str, size: int, age: float) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     wav = folder / f"{name}.wav"

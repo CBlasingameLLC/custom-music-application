@@ -194,7 +194,7 @@ def test_a_station_typed_in_plays_live_with_the_title_it_carries(page, station):
     expect(bar(page).locator(".pb-text .t1")).to_have_text("Miles Davis - So What", timeout=15_000)  # the stream's own title, asked for by the player
     expect(bar(page).locator(".pb-text .t2")).to_have_text("Live FM")
     expect(page.get_by_label("Seek")).to_have_count(0)  # live: nothing to seek in
-    assert page.title() == "▶ Miles Davis - So What · Live FM"
+    expect(page).to_have_title("▶ Miles Davis - So What · Live FM")  # (set once the view is drawn, so waited for)
     assert state(page)["kind"] == "station" and state(page)["playing"] is True
     # What the operating system's media overlay (and the keyboard's media keys) shows is the same title and station.
     overlay = page.evaluate("({ title: navigator.mediaSession.metadata.title, artist: navigator.mediaSession.metadata.artist })")

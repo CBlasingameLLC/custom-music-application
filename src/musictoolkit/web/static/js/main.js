@@ -9,6 +9,7 @@ import { setStationFavorite } from './radio.js';
 import { installOpenFiles } from './openfiles.js';
 import './dj.js';
 import { loadJam } from './jam.js';
+import { startSpeaker } from './remote.js';
 import { loadVoice } from './voice.js';
 import { miniAvailable, startMiniHost, toggleMini } from './minihost.js';
 import { keepSignedIn } from './remember.js';
@@ -19,6 +20,8 @@ import { NowPlayingView } from './views/nowplaying.js';
 import { SettingsView } from './views/settings.js';
 import { DiscoverView, HistoryView } from './views/discover.js';
 import { StatsView } from './views/stats.js';
+import { ReviewView } from './views/review.js';
+import { RemoteView } from './views/remote.js';
 import { MixesView, MixView } from './views/mixes.js';
 import { DeviceView, DevicesView } from './views/devices.js';
 import { DiscsView } from './views/discs.js';
@@ -67,6 +70,8 @@ function View() {
     case 'mixes': return html`<${MixesView} />`;
     case 'mix': return html`<${MixView} key=${second} id=${second} />`;
     case 'stats': return html`<${StatsView} key=${query.range || ''} />`;
+    case 'remote': return html`<${RemoteView} key="remote" id=${second || ''} />`;
+    case 'review': return html`<${ReviewView} key=${second} year=${second} />`;
     case 'history': return second === 'import' ? html`<${ImportView} />` : html`<${HistoryView} />`;
     case 'tools':
       if (second === 'enrich') return html`<${EnrichView} />`;
@@ -243,6 +248,7 @@ loadSettings().catch(() => {});
 loadFacets().catch(() => {});
 loadPlaylists().catch(() => {});
 restoreQueue();
+startSpeaker(); // (this copy of the app is a speaker that the others can see and control: see remote.js)
 startMiniHost(); // (the mini player window, if one is opened, is told what plays here)
 if (!window.mtk) keepSignedIn(); // (the desktop window has no sign-in to keep: its token is new at every launch)
 

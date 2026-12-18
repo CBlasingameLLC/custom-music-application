@@ -209,7 +209,10 @@ def test_safari_opens_the_app_signed_in_from_a_link_on_another_site_and_a_link_t
         with page.expect_response(lambda response: response.url.endswith("/api/about")) as asked:
             page.click("#api")
         assert asked.value.status == 403
-        assert kept.log == [("GET", "/api/about", 403, "cross-site", False)], kept.log
+        # (the app's own page, leaving for the other site, says goodbye as a speaker of the remote: a same-origin request that can arrive after the log was cleared)
+        goodbyes = [e for e in kept.log if e[0] == "DELETE" and e[1].startswith("/api/remote/speakers/")]
+        assert all(e[2:4] == (200, "same-origin") for e in goodbyes), goodbyes
+        assert [e for e in kept.log if e not in goodbyes] == [("GET", "/api/about", 403, "cross-site", False)], kept.log
     finally:
         elsewhere.stop()
     context.close()

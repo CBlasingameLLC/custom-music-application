@@ -353,3 +353,28 @@ def test_a_song_that_has_nothing_to_write_is_not_told_to_be_unwritable() -> None
     report = analyze([song("Intro", 1, ext="wma"), song("99 Problems", 99, ext="wma"), song("01 - Intro", 0, ext="wma")])
 
     assert report.fixes == [] and report.unwritable == 0
+
+
+def test_a_song_that_a_person_placed_in_its_album_by_hand_is_not_written_to_and_is_told_as_placed_and_not_as_unwritable() -> None:
+    """A song moved to its album in *Mark and fix by hand* is where its person wants it: no fix writes to it (`Song.placed`, which makes it not `writable` too), and the titles are no exception."""
+    songs = [song("01 - One", 1), replace(song("02 - Two", 2), writable=False, placed=True), song("03 - Three", 3, ext="wma"), song("04 - Four", 4)]
+
+    report = analyze(songs)
+
+    (fix,) = titles(report)
+    assert [song_id for song_id, _ in fix.edits] == [songs[0].id, songs[3].id]
+    assert (fix.songs, fix.changed, fix.title_set, report.edited_songs) == (4, 2, 2, 2)
+    assert (report.by_hand, report.unwritable) == (1, 1)  # (the one that a person placed, and the one whose format cannot be written: told apart)
+    assert [row["title_from"] for row in fix.rows] == ["01 - One", "04 - Four"]
+
+
+def test_an_album_whose_numbered_songs_were_all_placed_by_hand_has_no_card_and_they_are_told_as_placed() -> None:
+    report = analyze([replace(song(f"{n:02d} - Song {n}", n), writable=False, placed=True) for n in (1, 2)])
+
+    assert report.fixes == [] and (report.by_hand, report.unwritable) == (2, 0)
+
+
+def test_a_placed_song_whose_title_has_nothing_to_write_is_not_told_to_be_placed_by_hand() -> None:
+    report = analyze([replace(song("Intro", 1), writable=False, placed=True), replace(song("99 Problems", 99), writable=False, placed=True)])
+
+    assert report.fixes == [] and (report.by_hand, report.unwritable) == (0, 0)

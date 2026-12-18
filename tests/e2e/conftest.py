@@ -29,6 +29,45 @@ from musictoolkit.updates import Release, Updates  # noqa: E402
 from tests.conftest import build_music_dir, build_web  # noqa: E402
 
 TOKEN = "e2e-token"
+DIAGNOSTICS = os.environ.get("MTK_E2E_DIAGNOSTICS")  # a folder: a failed test keeps there a picture, the HTML and the address of every page it had open (CI uploads it)
+MOST_KEPT = 25  # failed tests kept so (a change that breaks everything does not fill the disk with pictures of the same thing)
+_kept: list[str] = []
+
+
+def _name(nodeid: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_." else "-" for c in nodeid.split("::", 1)[-1])[:120]
+
+
+def keep_failure(folder: Path, nodeid: str, browsers: list) -> Path | None:
+    """Keep what the pages of a failed test showed: for each page of each context of each browser it used, a picture of the whole page, its HTML and its address."""
+    if len(_kept) >= MOST_KEPT:
+        return None
+    _kept.append(nodeid)
+    where = folder / _name(nodeid)
+    where.mkdir(parents=True, exist_ok=True)
+    notes = [nodeid]
+    for b, browser in enumerate(browsers, start=1):
+        for c, context in enumerate(browser.contexts, start=1):
+            for p, page in enumerate(context.pages, start=1):
+                stem = f"browser{b}-context{c}-page{p}"
+                try:
+                    notes.append(f"{stem}: {page.url}")
+                    page.screenshot(path=str(where / f"{stem}.png"), full_page=True, timeout=5000)
+                    (where / f"{stem}.html").write_text(page.content(), encoding="utf-8")
+                except Exception as error:  # (a page that is closing or hung: the others are kept)
+                    notes.append(f"{stem}: not kept ({error!r})"[:300])
+    (where / "pages.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
+    return where
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if DIAGNOSTICS and report.when == "call" and report.failed:
+        browsers = [value for value in item.funcargs.values() if hasattr(value, "contexts") and hasattr(value, "browser_type")]  # (the page is still open: its fixture closes after this)
+        if browsers:
+            keep_failure(Path(DIAGNOSTICS), item.nodeid, browsers)
 
 
 @pytest.fixture(scope="session")

@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from musictoolkit.ingest import tagedit, tagwrite
+from musictoolkit.ingest import byhand, tagedit, tagwrite
 from musictoolkit.web.context import AppContext, get_ctx
 from musictoolkit.web.jobs import JobHandle
 
@@ -101,6 +101,8 @@ def undo_tags(body: UndoBody, ctx: AppContext = Depends(get_ctx)) -> dict:
 
     def run(handle: JobHandle) -> dict[str, Any]:
         with ctx.db() as conn:
-            return {**tagedit.undo_batch(conn, body.batch_id, on_progress=_progress(handle)).to_dict(), "undo": True}
+            undone = tagedit.undo_batch(conn, body.batch_id, on_progress=_progress(handle)).to_dict()
+            byhand.unplace_batch(conn, body.batch_id)  # (songs moved to an album by hand are where they were again, and the fixes may change them)
+            return {**undone, "undo": True}
 
     return {"job": ctx.jobs.submit("tags", f"Undoing a tag edit ({_plural(found, 'song')})", run).to_dict()}

@@ -21,6 +21,7 @@ RECOMMEND_SEEDS = 6  # songs of the playlist that are asked what goes with them:
 RECOMMEND_SIZE = 20
 SIMILAR_SEEDS = 12  # songs of the artist whose sittings are looked at: the ones played most
 SIMILAR_SIZE = 12
+SMART_EVERY = 3  # Smart Shuffle: one recommended song after every this many songs of the playlist
 KIND_SHARE = 0.5  # the share of an artist's songs that are of one kind of music for the artist to be of that kind
 
 
@@ -49,6 +50,30 @@ def recommend(conn: sqlite3.Connection, track_ids: list[int], size: int = RECOMM
     scored = [(totals[candidate] + rng.random() * 0.5, candidate, artists[candidate]) for candidate in sorted(totals)]
     scored.sort(reverse=True)
     return tracks_by_ids(conn, [candidate for candidate, _ in mixes._apart(mixes.spread(scored, size, max(2, size // 3)))])
+
+
+def smart_shuffle(conn: sqlite3.Connection, track_ids: list[int], seed: int) -> list[dict[str, Any]]:
+    """A playlist shuffled with songs that go with it mixed in (Smart Shuffle): the playlist's songs that can be played, each once, in an order the seed makes, and after every `SMART_EVERY` of
+    them one of the songs `recommend` finds for the playlist, best first (any left over at the end). A recommended song carries `"smart": True`."""
+    wanted = list(dict.fromkeys(track_ids))
+    playable = {
+        row["id"] for row in conn.execute("SELECT id FROM tracks WHERE is_missing = 0 AND no_audio = 0 AND id IN (SELECT value FROM json_each(?))", (json.dumps(wanted),))
+    }
+    songs = [song for song in wanted if song in playable]
+    if not songs:
+        return []
+    random.Random(f"smart:{seed}").shuffle(songs)
+    extra = recommend(conn, songs, size=min(mixes.MAX_SIZE, -(-len(songs) // SMART_EVERY)), seed=seed)
+    order: list[dict[str, Any]] = []
+    picked = iter(extra)
+    for at, track in enumerate(tracks_by_ids(conn, songs), start=1):
+        order.append(track)
+        if at % SMART_EVERY == 0:
+            found = next(picked, None)
+            if found is not None:
+                order.append({**found, "smart": True})
+    order.extend({**track, "smart": True} for track in picked)
+    return order
 
 
 def _of_artist(conn: sqlite3.Connection, artist: str) -> list[sqlite3.Row]:

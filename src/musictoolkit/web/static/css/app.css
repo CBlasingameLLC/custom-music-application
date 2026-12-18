@@ -875,6 +875,10 @@ input.mono { font-size: 13.5px; }
 .fix-more { margin: 0; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .fix-ticks { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 4px; }
 .fixall-line { margin: 0; padding: 12px 14px 4px; font-size: 14px; line-height: 1.5; }
+.pieces-card { border: 1px dashed var(--border); border-radius: var(--radius-sm); margin: 0 0 14px; }
+.pieces-list { list-style: none; margin: 0; padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 6px; }
+.pieces-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.pieces-card > p.subtle { margin: 0; padding: 0 14px 12px; }
 .fixall-help { margin: 0; padding: 0 14px 12px; font-size: 13px; line-height: 1.45; }
 .fix-card input[type=checkbox]:disabled { cursor: not-allowed; }
 .fixall-run { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 10px; }
@@ -1076,6 +1080,43 @@ progress.capacity { width: min(100%, 420px); height: 10px; accent-color: var(--a
 .highlights li { display: flex; flex-direction: column; min-width: 0; }
 .highlights span { font-size: 12px; }
 .highlights strong { font-size: 15px; font-weight: 600; }
+
+/* Year in review: one tall card per fact, big type, the accent as a wash behind the opening one. */
+.review { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.review-nav { display: flex; justify-content: space-between; gap: 12px; }
+.review-slide { padding: 28px 28px 26px; border-radius: var(--radius); background: var(--bg-elev); border: 1px solid var(--border); min-width: 0; }
+.review-slide .eyebrow { margin: 0 0 6px; }
+.review-hero { background: linear-gradient(140deg, color-mix(in srgb, var(--accent-fill) 30%, var(--bg-elev)), var(--bg-elev) 70%); }
+.review-hero h1 { margin: 0 0 14px; font-size: 40px; letter-spacing: -0.03em; }
+.review-name { margin: 0 0 6px; font-size: 34px; line-height: 1.1; letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.review-name a { color: inherit; }
+.review-change { margin: 10px 0 0; font-weight: 600; }
+.review-change.up { color: var(--good); }
+.review-change.down { color: var(--text-dim); }
+.review-list { margin: 16px 0 0; padding-left: 1.6em; list-style: decimal; }
+.review-list li { margin: 0 0 8px; overflow-wrap: anywhere; }
+.review-list li::marker { color: var(--text-dim); font-weight: 600; }
+.review-list li > :first-child { font-weight: 600; }
+.review-list .subtle { font-size: 13px; margin-left: 10px; }
+.review-slide .hero-actions { margin-top: 18px; }
+.review-note { margin: 12px 0 0; font-size: 13px; }
+.review-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 18px 24px; margin: 10px 0 0; }
+.review-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.review-fact dt { order: 2; font-size: 12.5px; color: var(--text-dim); }
+.review-fact dd { order: 1; margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.review-fact dd.note { order: 3; font-size: 12px; font-weight: 500; letter-spacing: 0; }
+.review-more { text-align: center; margin: 4px 0 24px; }
+.review-card { display: flex; align-items: center; gap: 16px; margin: 0 0 22px; padding: 14px 18px; border-radius: var(--radius); color: inherit;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent-fill) 32%, var(--bg-elev)), var(--bg-elev) 75%); border: 1px solid var(--border); }
+.review-card:hover { text-decoration: none; border-color: var(--accent); }
+.review-card-year { font-size: 30px; font-weight: 800; letter-spacing: -0.04em; }
+.review-card-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.review-card-text .subtle { font-size: 13px; }
+@media (max-width: 600px) {
+  .review-slide { padding: 20px 18px; }
+  .review-name { font-size: 27px; }
+  .review-hero h1 { font-size: 32px; }
+}
 
 .viz-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 @media (max-width: 1080px) { .viz-layout { grid-template-columns: minmax(0, 1fr); } }
@@ -1568,7 +1609,54 @@ body.dropping::after {
 .server-update .update-progress { margin: 10px 0 0; }
 .server-update pre.line { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible; }  /* (wrapped, not scrolled sideways: a phone shows all of it, and a box that scrolls has to be reachable by the keyboard) */
 .qtext .t3.t-jam { color: var(--accent); }
+.qtext .t3.t-smart { color: var(--accent); }
+.np-smart .btn { margin-left: 4px; }
 [data-layout="phone"] .jam-qr { width: 200px; height: 200px; }
 [data-layout="phone"] .jam-code { font-size: 28px; }
 [data-layout="phone"] .jam-list li { flex-wrap: wrap; }
 [data-layout="phone"] .jam-list .row-actions { flex: 1 1 100%; }
+
+/* Remove from library (js/byhand.js): one choice per line, its words under it */
+.choice-list { display: grid; gap: 8px; margin: 12px 0; }
+.choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); }
+.choice input { margin-top: 3px; accent-color: var(--accent); }
+.choice span { display: grid; gap: 2px; }
+.choice small { font-size: 12px; line-height: 1.4; }
+
+/* Remote: the other screens on the left (a row on a phone), the one chosen and its buttons on the right. */
+.remote { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.remote-speakers { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.remote-speaker { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-elev); color: inherit; min-width: 0; }
+.remote-speaker:hover { text-decoration: none; border-color: var(--accent); }
+.remote-speaker.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent-fill) 16%, var(--bg-elev)); }
+.remote-speaker-text { display: flex; flex-direction: column; min-width: 0; }
+.remote-speaker-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-speaker-text .subtle { font-size: 12.5px; }
+.remote-panel { padding: 22px; border-radius: var(--radius); background: var(--bg-elev); border: 1px solid var(--border); min-width: 0; }
+.remote-now { display: flex; gap: 20px; align-items: center; min-width: 0; }
+.remote-cover { flex: none; width: 160px; height: 160px; }
+.remote-text { min-width: 0; }
+.remote-text .eyebrow { margin: 0 0 6px; text-transform: none; letter-spacing: 0.02em; font-size: 12.5px; }
+.remote-title { margin: 0 0 6px; font-size: 28px; line-height: 1.15; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.remote-seek { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin: 22px 0 6px; font-size: 12.5px; }
+.remote-seek input, .remote-volume input { width: 100%; accent-color: var(--accent-fill); }
+.remote-controls { display: flex; justify-content: center; align-items: center; gap: 18px; margin: 10px 0; }
+.remote-play { width: 60px; height: 60px; }
+.remote-volume { display: flex; align-items: center; gap: 10px; max-width: 320px; margin: 6px auto 0; color: var(--text-dim); }
+.remote-moves { margin-top: 20px; flex-wrap: wrap; }
+.remote-next { margin-top: 18px; }
+.remote-panel .hint-card { margin: 16px 0 0; }
+@media (max-width: 760px) {
+  .remote { grid-template-columns: minmax(0, 1fr); }
+  .remote-speakers { flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .remote-speaker { flex: 0 0 auto; max-width: 240px; }
+  .remote-panel { padding: 16px; }
+  .remote-now { flex-direction: column; align-items: flex-start; }
+  .remote-cover { width: 120px; height: 120px; }
+  .remote-title { font-size: 24px; }
+}
+.join-server { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.join-server > summary { cursor: pointer; font-weight: 600; }
+.join-server[open] > summary { margin-bottom: 8px; }
+.note.ok { color: var(--good); }

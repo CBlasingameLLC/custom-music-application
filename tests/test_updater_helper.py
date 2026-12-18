@@ -1283,9 +1283,9 @@ def test_a_program_that_runs_out_of_time_is_killed_with_what_it_started(tmp_path
 
     pidfile = tmp_path / "child.pid"
     script = (
-        "import subprocess, sys, time, pathlib\n"
+        "import subprocess, sys, time, pathlib, psutil\n"
         "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-        f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))\n"
+        f"pathlib.Path({str(pidfile)!r}).write_text(f'{{child.pid}} {{psutil.Process(child.pid).create_time()}}')\n"
         "print('started', flush=True)\n"
         "time.sleep(60)\n"
     )
@@ -1296,15 +1296,19 @@ def test_a_program_that_runs_out_of_time_is_killed_with_what_it_started(tmp_path
 
     assert done.code == 124 and "did not finish within 2 seconds" in done.output and "started" in done.output
     assert took < 20, took  # (what it started held its output open: if that were not killed too, this would wait for it to finish, a minute from now)
-    pid = int(pidfile.read_text(encoding="utf-8"))
+    pid_text, born_text = pidfile.read_text(encoding="utf-8").split()
+    pid, born = int(pid_text), float(born_text)
 
     def running() -> bool:  # (killed, and not yet taken away by whoever adopted it: a corpse does not run)
         try:
-            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+            found = psutil.Process(pid)
+            if abs(found.create_time() - born) > 0.01:
+                return False  # (its number was given to another program once it was gone: on a busy computer that can be soon)
+            return found.status() != psutil.STATUS_ZOMBIE
         except psutil.NoSuchProcess:
             return False
 
-    for _ in range(50):
+    for _ in range(100):
         if not running():
             break
         threading.Event().wait(0.1)

@@ -50,6 +50,9 @@ export function MixesView() {
             <${Button} icon="upload" onClick=${() => go('/history/import')}>Import Spotify history<//>
           <//>`
         : html`<div class="grid">${data.items.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}</div>
+            ${data.this_is?.length > 0 && html`<h2 class="section-title">This Is</h2>
+              <p class="subtle">The songs you care for most of each of the artists you play most, each song once: the ones you starred first, then the most played.</p>
+              <div class="grid">${data.this_is.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}</div>`}
             ${more.length > 0 && html`<h2 class="section-title">More mixes</h2>
               <p class="subtle">Each kind of music and each decade in your library has a mix, and a few of them are on the shelf each day. The rest are here, and each holds only songs that are known to be of it.</p>
               <div class="grid">${more.map((m) => html`<${MixCard} key=${m.id} mix=${m} onPlay=${() => playMix(m.id)} />`)}</div>`}

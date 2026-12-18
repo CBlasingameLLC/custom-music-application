@@ -12,6 +12,18 @@ import { addMatchingToBurnList, playMatching } from './library.js';
 const playPlaylist = (playlist, shuffle = false) =>
   playMatching({ playlist: playlist.id }, null, { shuffle, source: `Playlist: ${playlist.name}` });
 
+/** Smart Shuffle: the playlist in a new order with songs that go with it mixed in (one after every three), each marked in the queue and on Now Playing, where it can be added. */
+export async function smartShuffle(playlist) {
+  try {
+    const { tracks, added } = await api(`/playlists/${playlist.id}/smart-shuffle`);
+    const why = `Smart Shuffle: goes with ${playlist.name}`;
+    playQueue(tracks.map((track) => (track.smart ? { ...track, smart: { why, playlist: playlist.id, name: playlist.name } } : track)), 0, { shuffle: false, source: `Smart Shuffle: ${playlist.name}` });
+    if (!added) toast('Nothing to add to this playlist yet: it plays shuffled on its own.', 'info');
+  } catch (error) {
+    notifyError(error);
+  }
+}
+
 export function PlaylistsView() {
   const rev = useStore(library, (s) => s.rev);
   const playlists = useStore(library, (s) => s.playlists);
@@ -135,6 +147,7 @@ export function PlaylistView({ id }) {
         <div class="hero-actions">
           <${Button} kind="primary" icon="play" disabled=${!playlist.tracks} onClick=${() => playPlaylist(playlist)}>Play<//>
           <${Button} icon="shuffle" disabled=${!playlist.tracks} onClick=${() => playPlaylist(playlist, true)}>Shuffle<//>
+          ${manual && html`<${Button} icon="sparkles" disabled=${!playlist.tracks} title="Shuffle with songs that go with this playlist mixed in" onClick=${() => smartShuffle(playlist)}>Smart Shuffle<//>`}
           <${Button} icon="cd" disabled=${!playlist.tracks} onClick=${() => addMatchingToBurnList({ playlist: id, sort: sort.key, dir: sort.dir })}>Add to burn list<//>
           ${manual ? html`<${Button} icon="edit" onClick=${rename}>Rename<//>` : html`<${Button} icon="edit" onClick=${() => openSmartPlaylistEditor({ playlist })}>Edit rules<//>`}
           <a class="btn" href="/api/playlists/${id}/export.m3u8" download><${Icon} name="download" size=${17} /><span>Export .m3u8</span></a>

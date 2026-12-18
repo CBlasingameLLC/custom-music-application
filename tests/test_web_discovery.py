@@ -172,3 +172,66 @@ def test_an_empty_playlist_has_nothing_recommended_a_smart_one_fills_itself_and_
     refused = web.client.get(f"/api/playlists/{smart['id']}/recommended")
     assert refused.status_code == 409 and "fills itself" in refused.json()["detail"]
     assert web.client.get("/api/playlists/999999/recommended").status_code == 404
+
+
+# ------------------------------------------------------------------------------------------- Smart Shuffle
+
+
+def test_smart_shuffle_plays_the_playlist_with_a_song_that_goes_with_it_after_every_three(web) -> None:
+    mine = add_band(web, "Mine", 6)
+    others = add_band(web, "Others", 8)
+    made = playlist(web, "Road", mine)
+
+    answer = web.client.get(f"/api/playlists/{made['id']}/smart-shuffle", params={"seed": 4}).json()
+
+    assert answer["playlist_id"] == made["id"] and answer["added"] == 2
+    assert "".join("+" if t.get("smart") else "." for t in answer["tracks"]) == "...+...+"
+    assert sorted(t["id"] for t in answer["tracks"] if not t.get("smart")) == sorted(mine)
+    assert {t["id"] for t in answer["tracks"] if t.get("smart")} <= set(others)
+
+
+def test_smart_shuffle_is_another_order_each_time_unless_a_seed_is_given(web) -> None:
+    mine = add_band(web, "Mine", 12)
+    made = playlist(web, "Road", mine)
+    url = f"/api/playlists/{made['id']}/smart-shuffle"
+
+    seeded = [[t["id"] for t in web.client.get(url, params={"seed": 9}).json()["tracks"]] for _ in range(2)]
+    plain = {tuple(t["id"] for t in web.client.get(url).json()["tracks"]) for _ in range(4)}
+
+    assert seeded[0] == seeded[1]
+    assert len(plain) > 1
+
+
+def test_smart_shuffle_of_an_empty_playlist_is_nothing_of_a_smart_one_a_409_and_of_none_a_404(web) -> None:
+    empty = playlist(web, "Empty", [])
+    smart = playlist(web, "Rock", [], kind="smart", rules={"match": "all", "rules": [{"field": "genre", "op": "is", "value": "Rock"}]})
+
+    assert web.client.get(f"/api/playlists/{empty['id']}/smart-shuffle").json() == {"playlist_id": empty["id"], "tracks": [], "added": 0}
+    assert web.client.get(f"/api/playlists/{smart['id']}/smart-shuffle").status_code == 409
+    assert web.client.get("/api/playlists/999999/smart-shuffle").status_code == 404
+
+
+# ------------------------------------------------------------------------------------------- the shelf of "This Is"
+
+
+def test_the_mixes_come_with_the_this_is_of_the_artists_you_play_most(web) -> None:
+    many = add_band(web, "The Many", 6)
+    add_band(web, "The Unheard", 6)
+    play(web, many[2], 1)
+
+    shelf = web.client.get("/api/mixes").json()["this_is"]
+
+    assert [(card["title"], card["count"], card["cover_track_id"]) for card in shelf] == [("This Is The Many", 6, many[2])]
+    assert web.client.get(f"/api/mixes/{shelf[0]['id']}").json()["title"] == "This Is The Many"
+
+
+def test_the_this_is_shelf_changes_when_a_song_is_played(web) -> None:
+    many = add_band(web, "The Many", 6)
+    other = add_band(web, "The Other", 6)
+    play(web, many[0], 1)
+    assert [card["artist"] for card in web.client.get("/api/mixes").json()["this_is"]] == ["The Many"]
+
+    play(web, other[0], 1)
+    play(web, other[1], 1)
+
+    assert [card["artist"] for card in web.client.get("/api/mixes").json()["this_is"]] == ["The Other", "The Many"]

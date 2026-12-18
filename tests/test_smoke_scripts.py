@@ -108,17 +108,37 @@ def test_a_wait_with_a_page_waits_by_that_pages_own_calls_so_that_the_windows_it
 
 
 class Songs:
-    """A page that lists songs (the titles it is given), and notes what a script does to it."""
+    """A page that lists songs (the titles it is given), and notes what a script does to it. A double click starts the song it lands on, unless it is one of the first `swallowed`
+    clicks (a list drawn again under the pointer); the page's own clock moves on with each wait, so a wait for a row that never comes takes no time."""
 
-    def __init__(self, titles: list[str]) -> None:
+    def __init__(self, titles: list[str], swallowed: int = 0) -> None:
         self.titles = titles
         self.done: list[tuple] = []
+        self.playing = ""
+        self.swallowed = swallowed
+        self.clock = 1000.0
 
-    def evaluate(self, script: str) -> None:
+    def time(self) -> float:
+        return self.clock
+
+    def wait_for_timeout(self, ms: int) -> None:
+        self.clock += ms / 1000
+
+    def evaluate(self, script: str) -> str | None:
+        if "player.js" in script:
+            return self.playing
         self.done.append(("evaluate", script))
+        return None
 
     def wait_for_selector(self, selector: str, timeout: int) -> None:
         self.done.append(("wait for", selector, timeout))
+
+    def double_click(self, title: str) -> None:
+        self.done.append(("double click", ".t1", title))
+        if self.swallowed:
+            self.swallowed -= 1
+        else:
+            self.playing = title
 
     def locator(self, selector: str, has_text: str | None = None):
         assert selector == ".trow"
@@ -126,7 +146,7 @@ class Songs:
         page = self
 
         class Rows:
-            first = SimpleNamespace(locator=lambda inner: SimpleNamespace(dblclick=lambda: page.done.append(("double click", inner, shown[0]))))
+            first = SimpleNamespace(locator=lambda inner: SimpleNamespace(dblclick=lambda: page.double_click(shown[0])))
 
             @staticmethod
             def count() -> int:
@@ -135,20 +155,47 @@ class Songs:
         return Rows
 
 
-def test_the_long_tone_is_started_from_the_list_of_songs_by_a_double_click_on_its_title(smoke_desktop) -> None:
-    page = Songs(["Fixture Title", "Smoke One", "Smoke Tone"])
+@pytest.fixture
+def clocked(smoke_desktop, monkeypatch):
+    """A page of songs whose clock is the one the script's waits read."""
+
+    def make(titles: list[str], swallowed: int = 0) -> Songs:
+        page = Songs(titles, swallowed)
+        monkeypatch.setattr(smoke_desktop.time, "time", page.time)
+        return page
+
+    return make
+
+
+def test_the_long_tone_is_started_from_the_list_of_songs_by_a_double_click_on_its_title(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke One", "Smoke Tone"])
     smoke_desktop.play_the_tone(page)
     assert page.done == [
         ("evaluate", "location.hash = '#/songs'"),
         ("wait for", ".trow:not(.skeleton)", 20000),
         ("double click", ".t1", "Smoke Tone"),
     ]
+    assert page.playing == "Smoke Tone"
 
 
-def test_the_first_song_is_started_when_the_list_has_no_long_tone(smoke_desktop) -> None:
-    page = Songs(["Fixture Title", "Smoke One"])
+def test_a_double_click_that_the_list_swallowed_is_made_again_until_the_tone_plays(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke Tone"], swallowed=2)
+    smoke_desktop.play_the_tone(page)
+    assert [step for step in page.done if step[0] == "double click"] == [("double click", ".t1", "Smoke Tone")] * 3
+    assert page.playing == "Smoke Tone"
+
+
+def test_three_double_clicks_at_the_most(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke Tone"], swallowed=5)
+    smoke_desktop.play_the_tone(page)
+    assert len([step for step in page.done if step[0] == "double click"]) == 3
+
+
+def test_the_first_song_is_started_when_the_list_has_no_long_tone(smoke_desktop, clocked) -> None:
+    page = clocked(["Fixture Title", "Smoke One"])
     smoke_desktop.play_the_tone(page)
     assert page.done[-1] == ("double click", ".t1", "Fixture Title")
+    assert page.clock - 1000 >= 20, "the tone's row was waited for first"
 
 
 class Window:
@@ -166,7 +213,7 @@ class Window:
 def test_the_smoke_test_names_the_song_where_the_two_pages_are_drawn_with_it(smoke_desktop) -> None:
     """A page that is renamed in the app would leave the smoke test looking at nothing, and it would say so after a 10-minute build."""
     static = SCRIPTS.parent / "src" / "musictoolkit" / "web" / "static" / "js"
-    shell, mini = (static / "views" / "shell.js").read_text(), (static / "mini.js").read_text()
+    shell, mini = (static / "views" / "shell.js").read_text(), (static / "miniview.js").read_text()  # (what mini.html draws is in miniview.js)
     assert smoke_desktop.MAIN_TITLE == ".pb-text .t1" and 'class="pb-text"' in shell and 'class="t1"' in shell
     assert smoke_desktop.MINI_TITLE == ".mw-title" and 'class="mw-title"' in mini
 
@@ -215,3 +262,159 @@ def test_the_song_they_agree_on_may_be_any_song_but_the_one_before(smoke_desktop
     monkeypatch.setattr(smoke_desktop, "time", Clock())
     assert smoke_desktop.wait_for_both_to_show_another_song(Window(["Another"]), Window(["Another"]), "Fixture Title", 1) == "Another"
     assert smoke_desktop.wait_for_both_to_show_another_song(Window(["Another"]), Window(["Another"]), "", 1) == "Another"  # (nothing was showing before)
+
+
+# ------------------------------------------------------------------------------------------- what a failed run keeps
+
+
+class AppWindow:
+    """A window of the app as the diagnostics see it: an address, a title, what its player has, and a picture of it (or a failure at any of those)."""
+
+    def __init__(self, url: str, player, broken: bool = False) -> None:
+        self.url, self.player, self.broken = url, player, broken
+
+    def title(self) -> str:
+        return f"title of {self.url}"
+
+    def evaluate(self, script: str):
+        assert "player.js" in script
+        if self.broken:
+            raise RuntimeError("the window is gone")
+        return self.player
+
+    def screenshot(self, path: str, timeout: int) -> None:
+        assert timeout == 5000
+        Path(path).write_bytes(b"PNG")
+
+
+def test_a_failed_check_keeps_a_picture_of_every_window_and_what_each_showed(smoke_desktop, tmp_path) -> None:
+    import json
+
+    kept = smoke_desktop.Diagnostics(tmp_path / "diag")
+    kept.pages = lambda: [AppWindow("http://app/#/songs", {"title": "Smoke Tone", "playing": True}), AppWindow("http://app/static/mini.html", "")]
+    kept.step = "the mini player"
+
+    kept.snapshot("it shows what the main window plays: 'A' and 'B'")
+
+    note = json.loads((tmp_path / "diag" / "01-it-shows-what-the-main-window-plays-a-and-b.json").read_text(encoding="utf-8"))
+    assert note["failed"] == "it shows what the main window plays: 'A' and 'B'" and note["step"] == "the mini player"
+    assert [window["url"] for window in note["windows"]] == ["http://app/#/songs", "http://app/static/mini.html"]
+    assert note["windows"][0]["player"] == {"title": "Smoke Tone", "playing": True} and note["windows"][0]["title"] == "title of http://app/#/songs"
+    assert note["windows"][1]["picture"] == "01-it-shows-what-the-main-window-plays-a-and-b-window2.png"
+    assert (tmp_path / "diag" / note["windows"][1]["picture"]).read_bytes() == b"PNG"
+
+
+def test_a_window_that_does_not_answer_does_not_lose_the_others(smoke_desktop, tmp_path) -> None:
+    import json
+
+    kept = smoke_desktop.Diagnostics(tmp_path)
+    kept.pages = lambda: [AppWindow("http://app/a", None, broken=True), AppWindow("http://app/b", {"title": "B"})]
+
+    kept.snapshot("x")
+
+    windows = json.loads((tmp_path / "01-x.json").read_text(encoding="utf-8"))["windows"]
+    assert "the window is gone" in windows[0]["error"] and "picture" not in windows[0]
+    assert windows[1]["picture"] == "01-x-window2.png"
+
+
+def test_a_browser_that_is_gone_is_said_and_the_failure_kept(smoke_desktop, tmp_path) -> None:
+    import json
+
+    kept = smoke_desktop.Diagnostics(tmp_path)
+
+    def gone():
+        raise RuntimeError("closed")
+
+    kept.pages = gone
+    kept.snapshot("the backend is gone")
+
+    windows = json.loads((tmp_path / "01-the-backend-is-gone.json").read_text(encoding="utf-8"))["windows"]
+    assert windows == [{"error": "the windows could not be listed: RuntimeError('closed')"}]
+
+
+def test_only_the_first_ten_failures_are_kept_and_none_without_a_folder(smoke_desktop, tmp_path) -> None:
+    kept = smoke_desktop.Diagnostics(tmp_path)
+    for number in range(12):
+        kept.snapshot(f"failure {number}")
+    assert len(list(tmp_path.glob("*.json"))) == smoke_desktop.MAX_SNAPSHOTS == 10
+
+    nowhere = smoke_desktop.Diagnostics(None)
+    nowhere.snapshot("x")
+    nowhere.keep_logs([tmp_path / "01-failure-0.json"])  # (nothing is written anywhere: there is no folder)
+
+
+def test_the_logs_that_exist_are_kept(smoke_desktop, tmp_path) -> None:
+    (tmp_path / "desktop.log").write_text("started", encoding="utf-8")
+    kept = smoke_desktop.Diagnostics(tmp_path / "diag")
+
+    kept.keep_logs([tmp_path / "desktop.log", tmp_path / "backend.log"])
+
+    assert [path.name for path in (tmp_path / "diag").iterdir()] == ["desktop.log"]
+    assert (tmp_path / "diag" / "desktop.log").read_text(encoding="utf-8") == "started"
+
+
+def test_a_failed_check_is_kept_and_a_step_names_it(smoke_desktop, tmp_path, monkeypatch) -> None:
+    import json
+
+    monkeypatch.setattr(smoke_desktop, "diagnostics", smoke_desktop.Diagnostics(tmp_path))
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+    smoke_desktop.step("launch")
+    smoke_desktop.check(True, "this one passed")
+    smoke_desktop.check(False, "this one did not")
+
+    assert [path.name for path in tmp_path.glob("*.json")] == ["01-this-one-did-not.json"]
+    assert json.loads((tmp_path / "01-this-one-did-not.json").read_text(encoding="utf-8"))["step"] == "launch"
+
+
+@pytest.mark.parametrize(("text", "expected"), [("It shows: 'A' & 'B'", "it-shows-a-b"), ("!!!", "check"), ("x" * 80, "x" * 50)])
+def test_a_message_is_made_a_short_name_for_a_file(smoke_desktop, text: str, expected: str) -> None:
+    assert smoke_desktop.slug(text) == expected
+
+
+class Blank(AppWindow):
+    """A window whose interface never appears."""
+
+    def wait_for_selector(self, selector: str, timeout: int) -> None:
+        assert selector == ".sidebar"
+        raise TimeoutError(f"Timeout {timeout}ms exceeded")
+
+
+def test_an_interface_that_never_appears_is_kept_with_what_the_page_said(smoke_desktop, tmp_path, monkeypatch, capsys) -> None:
+    import json
+
+    window = Blank("http://app/", "")
+    kept = smoke_desktop.Diagnostics(tmp_path)
+    kept.pages = lambda: [window]
+    monkeypatch.setattr(smoke_desktop, "diagnostics", kept)
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+
+    with pytest.raises(TimeoutError):
+        smoke_desktop.wait_for_interface(window, ["first", "a", "b", "c", "d", "TypeError: x is undefined"], timeout_ms=30000)
+
+    said = "a; b; c; d; TypeError: x is undefined"
+    message = f"the interface did not render within 30 s (the page said: {said})"
+    assert smoke_desktop.failures == [message]
+    assert f"FAIL  {message}" in capsys.readouterr().out
+    [note] = [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.glob("*.json")]
+    assert note["failed"] == message and note["windows"][0]["url"] == "http://app/"
+
+
+def test_a_quiet_page_that_never_appears_says_so(smoke_desktop, tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(smoke_desktop, "diagnostics", smoke_desktop.Diagnostics(None))
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+
+    with pytest.raises(TimeoutError):
+        smoke_desktop.wait_for_interface(Blank("http://app/", ""), [], timeout_ms=45000)
+
+    assert smoke_desktop.failures == ["the interface did not render within 45 s (the page said: nothing on its console)"]
+
+
+def test_an_interface_that_appears_is_waited_for_and_nothing_is_kept(smoke_desktop, tmp_path, monkeypatch) -> None:
+    class Drawn(AppWindow):
+        def wait_for_selector(self, selector: str, timeout: int) -> None:
+            assert (selector, timeout) == (".sidebar", 30000)
+
+    monkeypatch.setattr(smoke_desktop, "failures", [])
+    smoke_desktop.wait_for_interface(Drawn("http://app/", ""), ["something earlier"])
+
+    assert smoke_desktop.failures == []

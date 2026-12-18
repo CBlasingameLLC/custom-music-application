@@ -127,6 +127,15 @@ class JamConfig:
 
 
 @dataclass
+class RemoteConfig:
+    """The remote: this copy of the app also joins another server (a Raspberry Pi) as a speaker, so that a phone using that server can control it.
+    Meant for the desktop app, whose own server is on this computer only. Empty: it joins nothing."""
+
+    server: str = ""  # the other server's address, e.g. https://pi.example.ts.net (no path)
+    token: str = ""  # that server's token (what its sign-in link carries); kept here like the other tokens, never shown back
+
+
+@dataclass
 class VoiceConfig:
     """The DJ's voice (see musictoolkit/voice): off until `speak_command` says how to make a sound from text. Settings, DJ says what is missing."""
 
@@ -153,6 +162,7 @@ class Config:
     server: ServerConfig = field(default_factory=ServerConfig)
     jam: JamConfig = field(default_factory=JamConfig)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
+    remote: RemoteConfig = field(default_factory=RemoteConfig)
 
 
 def resolve_config_path(explicit: str | Path | None) -> Path:
@@ -247,6 +257,7 @@ def load_config(path: Path | str | None = None) -> Config:
         server=_section(ServerConfig, raw.get("server", {})),
         jam=_section(JamConfig, raw.get("jam", {})),
         voice=_section(VoiceConfig, raw.get("voice", {})),
+        remote=_section(RemoteConfig, raw.get("remote", {})),
     )
 
 

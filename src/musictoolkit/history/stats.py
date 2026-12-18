@@ -18,6 +18,7 @@ MAX_OFFSET_MINUTES = 14 * 60
 RANGE_PATTERN = re.compile(r"^(all|year:\d{4}|month:\d{4}-(0[1-9]|1[0-2])|days:\d{1,5})$")
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 MAX_LIMIT = 50
+LAST_CALENDAR_YEAR = 9998  # the end of a period is the start of the next year, and the calendar stops at 9999
 
 
 class BadRange(ValueError):
@@ -40,6 +41,8 @@ def resolve_range(spec: str, offset_minutes: int, now: datetime | None = None) -
         return int(datetime(year, month, 1, tzinfo=zone).timestamp())
 
     kind, _, value = spec.partition(":")
+    if kind in ("year", "month") and not 1 <= int(value[:4]) <= LAST_CALENDAR_YEAR:
+        raise BadRange(f"the year must be between 1 and {LAST_CALENDAR_YEAR}")
     if kind == "all":
         return 0, int(now.timestamp()) + 86400, "All time"
     if kind == "year":

@@ -3,9 +3,11 @@ import { api, fmt, html, useAsync, useEffect, useState, useStore } from '../lib.
 import { Icon } from '../icons.js';
 import { Button, Empty, JobBanner, PageHeader, Spinner } from '../components.js';
 import { addMusicFolder, confirmDialog } from '../dialogs.js';
-import { href, jobs, library, notifyError, onJobFinished, toast, trackJob } from '../state.js';
+import { enc, href, jobs, library, notifyError, onJobFinished, toast, trackJob } from '../state.js';
 import { undoTagEdit } from '../tagtools.js';
-import { NOT_HERE, chosenLine, confirmText, finishedLine, lookLine, notHereLine, resultLine, runTitle, startsTicked, statusClass, statusLabel, stepHelp, stepLine, timeLine } from '../fixallrows.js';
+import {
+  NOT_HERE, chosenLine, confirmText, finishedLine, lookLine, notHereLine, piecesArtistLine, piecesLine, piecesMoreLine, resultLine, runTitle, startsTicked, statusClass, statusLabel, stepHelp, stepLine, timeLine,
+} from '../fixallrows.js';
 
 const WATCHED = ['fixall-plan', 'fixall'];
 const BUSY = [...WATCHED, 'tags', 'organize', 'organize-undo', 'dedupe', 'dedupe-restore', 'dedupe-purge', 'enrich', 'years', 'tracklists', 'song-albums'];
@@ -28,6 +30,24 @@ function Step({ step, ticked, onTick }) {
     </header>
     <p class="fixall-line">${stepLine(step)}</p>
     <p class="fixall-help subtle">${stepHelp(step.key)}</p>
+  </section>`;
+}
+
+/** The albums cut into pieces: what the look found, with the way to each artist in Mark and fix by hand. Nothing to tick: Fix everything never writes it. */
+function Pieces({ pieces }) {
+  if (!pieces?.artists) return null;
+  const more = piecesMoreLine(pieces);
+  return html`<section class="pieces-card" aria-labelledby="pieces-title">
+    <header class="fix-head">
+      <span class="fix-title"><strong id="pieces-title">Albums cut into pieces</strong></span>
+      <span class="chip ok">Looked at by hand</span>
+    </header>
+    <p class="fixall-line">${piecesLine(pieces)}</p>
+    <ul class="pieces-list">
+      ${pieces.top.map((item) => html`<li key=${item.artist}><span>${piecesArtistLine(item)}</span>
+        <a class="btn small" href=${href(`/tools/marks?artist=${enc(item.artist)}`)} aria-label=${`Look at ${item.artist} in Mark and fix by hand`}>Look</a></li>`)}
+    </ul>
+    ${more && html`<p class="subtle"><a href=${href('/tools/marks')}>${more} in Mark and fix by hand</a></p>`}
   </section>`;
 }
 
@@ -93,7 +113,8 @@ function Plan({ info, busy }) {
         <span class="spacer"></span>
         <${Button} kind="primary" icon="sparkles" disabled=${busy || !chosen.length} onClick=${start}>Fix everything<//>
       </div>
-      ${plan.steps.map((step) => html`<${Step} key=${step.key} step=${step} ticked=${ticked.has(step.key)} onTick=${(on) => tick(step.key, on)} />`)}`}`;
+      ${plan.steps.map((step) => html`<${Step} key=${step.key} step=${step} ticked=${ticked.has(step.key)} onTick=${(on) => tick(step.key, on)} />`)}
+      <${Pieces} pieces=${plan.pieces} />`}`;
 }
 
 export function FixAllView() {

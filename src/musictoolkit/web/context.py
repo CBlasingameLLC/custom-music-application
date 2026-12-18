@@ -11,6 +11,8 @@ from fastapi import HTTPException, Request
 
 from musictoolkit.config import Config, save_config
 from musictoolkit.web.jobs import JobManager
+from musictoolkit.web.remote import Speakers
+from musictoolkit.web.upstream import Upstream
 
 
 @dataclass
@@ -37,6 +39,11 @@ class AppContext:
     uploads: Any = None  # keeps the ZIP that a browser sends to be imported, until it has been used (set up by create_app)
     stats_cache: dict[Any, Any] = field(default_factory=dict)  # worked-out statistics, kept while the listening history is unchanged
     mixes_cache: dict[Any, Any] = field(default_factory=dict)  # the shelf of mixes, kept while the library and history are unchanged
+    remote: Speakers = field(default_factory=Speakers)  # the open copies of the app and what each was asked to do (the remote)
+    upstream: Upstream = field(init=False)  # the other server this one also reports to as a speaker, when Settings names one
+
+    def __post_init__(self) -> None:
+        self.upstream = Upstream(lambda: self.config.remote)
 
     @property
     def data_dir(self) -> Path:

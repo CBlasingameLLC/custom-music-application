@@ -7,6 +7,7 @@ import { addToQueue, player, playQueue, toggle, updateTrack } from './player.js'
 import { addToBurnList, desktop, enc, go, notifyError, openMenu, toast, ui } from './state.js';
 import { openAddToPlaylist, openTrackInfo } from './dialogs.js';
 import { openTagEditor } from './tagtools.js';
+import { openMoveToAlbum, openRemoveSongs } from './byhand.js';
 import { alsoLabel, alsoTitle, MISSING } from './tracklistrows.js';
 
 export const ROW_HEIGHT = 52;
@@ -73,6 +74,7 @@ export function trackMenu(tracks, { playNow, onPatched, onRemove, removeLabel = 
       action: () => setFavorite(tracks, !allFavorite).then(() => onPatched?.(tracks.map((t) => t.id), { favorite: !allFavorite })).catch(notifyError),
     },
     { label: `Edit tags…`, icon: 'edit', action: () => openTagEditor(tracks.map((t) => t.id)) },
+    { label: 'Move to another album…', icon: 'disc', action: () => openMoveToAlbum(tracks) },
   ];
   if (single) {
     items.push(
@@ -89,7 +91,9 @@ export function trackMenu(tracks, { playNow, onPatched, onRemove, removeLabel = 
       });
     }
   }
-  if (onRemove) items.push({ divider: true }, { label: removeLabel, icon: 'trash', danger: true, action: onRemove });
+  items.push({ divider: true });
+  if (onRemove) items.push({ label: removeLabel, icon: 'trash', danger: true, action: onRemove });
+  items.push({ label: `Remove from library${label}…`, icon: 'trash', danger: true, action: () => openRemoveSongs(tracks) });
   return items;
 }
 

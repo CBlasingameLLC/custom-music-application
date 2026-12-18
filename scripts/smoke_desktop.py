@@ -46,15 +46,77 @@ SEEDED_WINDOW = {"x": 60, "y": 40, "width": 900, "height": 600, "maximized": Fal
 UPDATE_BRIDGE = ["check", "install", "onStatus", "setAuto", "status"]
 MINI_BRIDGE = ["setPinned", "showApp", "state", "toggle"]
 failures: list[str] = []
+MAX_SNAPSHOTS = 10  # failures whose windows are kept as pictures (the first ones: what fails later often follows from them)
+PLAYER_STATE = (  # what the player has, read from a window of the app ('' for a window that has no player, such as the mini player)
+    "import('/static/js/player.js').then((m) => { const s = m.player.get(); const item = s.items[s.order[s.pos]] || {};"
+    " return { source: s.source, playing: s.playing, title: item.title || '', items: s.items.length, pos: s.pos, shuffle: s.shuffle }; })"
+    ".catch(() => '')"
+)
+
+
+class Diagnostics:
+    """What is kept of a failed run for the person who reads it later (CI uploads the folder): for each failed check, a picture of every window of the app and a note of what
+    each showed (its address, its title, what its player had); at the end, the app's own logs. Nothing is kept without a folder to keep it in, or when nothing failed."""
+
+    def __init__(self, folder: Path | None) -> None:
+        self.folder = folder
+        self.pages = lambda: []  # (the windows of the app, once the script is attached to it)
+        self.step = ""
+        self.kept = 0
+
+    def snapshot(self, message: str) -> None:
+        if self.folder is None or self.kept >= MAX_SNAPSHOTS:
+            return
+        self.kept += 1
+        self.folder.mkdir(parents=True, exist_ok=True)
+        stem = f"{self.kept:02d}-{slug(message)}"
+        windows = []
+        try:
+            pages = list(self.pages())
+        except Exception as error:  # (the browser is gone: what failed is said, without pictures)
+            pages, windows = [], [{"error": f"the windows could not be listed: {error!r}"[:300]}]
+        for number, page in enumerate(pages, start=1):
+            seen: dict = {}
+            try:
+                seen["url"] = page.url
+                seen["title"] = page.title()
+                seen["player"] = page.evaluate(PLAYER_STATE)
+                picture = self.folder / f"{stem}-window{number}.png"
+                page.screenshot(path=str(picture), timeout=5000)
+                seen["picture"] = picture.name
+            except Exception as error:  # (one window that does not answer does not lose the others)
+                seen["error"] = repr(error)[:300]
+            windows.append(seen)
+        note = {"failed": message, "step": self.step, "windows": windows}
+        (self.folder / f"{stem}.json").write_text(json.dumps(note, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    def keep_logs(self, logs: list[Path]) -> None:
+        if self.folder is None:
+            return
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for log in logs:
+            if log.exists():
+                shutil.copy(log, self.folder / log.name)
+
+
+def slug(text: str, most: int = 50) -> str:
+    """A short name for a file from a message: letters and digits, the rest a dash."""
+    kept = "".join(c.lower() if c.isalnum() else "-" for c in text)
+    return "-".join(part for part in kept.split("-") if part)[:most].strip("-") or "check"
+
+
+diagnostics = Diagnostics(None)
 
 
 def check(ok: bool, message: str) -> None:
     print(("  ok    " if ok else "  FAIL  ") + message, flush=True)
     if not ok:
         failures.append(message)
+        diagnostics.snapshot(message)
 
 
 def step(name: str) -> None:
+    diagnostics.step = name
     print(f"\n== {name}", flush=True)
 
 
@@ -104,7 +166,16 @@ def play_the_tone(page) -> None:
     page.evaluate("location.hash = '#/songs'")
     page.wait_for_selector(".trow:not(.skeleton)", timeout=20000)
     row = page.locator(".trow", has_text="Smoke Tone")
-    (row if row.count() else page.locator(".trow")).first.locator(".t1").dblclick()
+    # The list can still be filling, or be drawn again (a song that was just handed to the app joins the library and the pages read it again): a row looked at too early was not the tone's,
+    # and the first row was played instead (on the upgrade check of PR #72: the song that was already playing, so the mini player was never shown another). Wait for the tone's own row, and
+    # look that the player has the tone; a double click that a fresh drawing of the list swallowed is made again, at most twice more.
+    if wait_for(lambda: row.count() > 0, 20, pump=page) is None:
+        page.locator(".trow").first.locator(".t1").dblclick()  # (a library without the tone: whatever plays)
+        return
+    for _ in range(3):
+        row.first.locator(".t1").dblclick()
+        if wait_for(lambda: page.evaluate("import('/static/js/player.js').then((m) => (m.player.get().items[m.player.get().order[m.player.get().pos]] || {}).title || '')") == "Smoke Tone", 5, pump=page):
+            return
 
 
 MAIN_TITLE = ".pb-text .t1"  # where the main window's player bar names the song
@@ -310,6 +381,20 @@ def start_stranger() -> tuple[http.server.ThreadingHTTPServer, list[str]]:
     return server, hits
 
 
+def wait_for_interface(page, problems: list[str], timeout_ms: int = 30000) -> None:
+    """Wait for the app's interface. A wait that times out is not a check, and the browser is let go of on the way out: so what the window
+    showed is kept, and what the page said on its console is printed, here, while the browser is still connected."""
+    try:
+        page.wait_for_selector(".sidebar", timeout=timeout_ms)
+    except Exception:
+        said = "; ".join(problems[-5:]) or "nothing on its console"
+        message = f"the interface did not render within {timeout_ms // 1000} s (the page said: {said})"
+        print(f"  FAIL  {message}", flush=True)
+        failures.append(message)
+        diagnostics.snapshot(message)
+        raise
+
+
 def drive(args, command: list[str]) -> None:
     from playwright.sync_api import sync_playwright
 
@@ -379,13 +464,14 @@ def drive(args, command: list[str]) -> None:
         with sync_playwright() as p:
             browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{debug_port}")
             context = browser.contexts[0]
+            diagnostics.pages = lambda: context.pages
             page = next(pg for pg in context.pages if pg.url.startswith("http://127.0.0.1:"))
             problems: list[str] = []
             # A song without cover art answers its image request with 404; the UI shows a placeholder.
             page.on("console", lambda m: problems.append(m.text) if m.type == "error" and "status of 404" not in m.text else None)
             page.on("pageerror", lambda e: problems.append(str(e)))
 
-            page.wait_for_selector(".sidebar", timeout=30000)
+            wait_for_interface(page, problems)
             check(True, "the interface rendered (the token was accepted and the session cookie set)")
             check(page.evaluate("document.title") == "Music Toolkit", "window title")
             size = page.evaluate("[window.outerWidth, window.outerHeight]")
@@ -617,6 +703,7 @@ def drive(args, command: list[str]) -> None:
             closed = False
             with sync_playwright() as p:
                 browser = p.chromium.connect_over_cdp(f"http://127.0.0.1:{debug_port}")
+                diagnostics.pages = lambda: browser.contexts[0].pages
                 page = next(pg for pg in browser.contexts[0].pages if pg.url.startswith("http://127.0.0.1:"))
                 page.wait_for_selector(".sidebar", timeout=30000)
                 size = page.evaluate("[window.outerWidth, window.outerHeight]")
@@ -662,6 +749,7 @@ def drive(args, command: list[str]) -> None:
         stranger.shutdown()
         time.sleep(0.5)
         if failures:
+            diagnostics.keep_logs([log_path, profile / ".musictoolkit" / "logs" / "desktop.log", profile / ".musictoolkit" / "logs" / "backend.log"])
             print("\n--- app output ---")
             print(log_path.read_text(errors="replace")[-3000:])
             for name in ("desktop.log", "backend.log"):
@@ -683,8 +771,10 @@ def main() -> None:
     parser.add_argument("--expect-mtp-helper", action="store_true", help="the app is an installed build: the helper for phones and players must be there and start")
     parser.add_argument("--expect-disc-helper", action="store_true", help="the app is an installed build: the helper for CDs and DVDs must be there and start")
     parser.add_argument("--skip-external", action="store_true", help="skip the checks that make the app open a link in the system browser")
+    parser.add_argument("--diagnostics", type=Path, help="a folder to keep, for each failed check, a picture of every window and what it showed, and the app's logs (CI uploads it)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- followed by the command that starts the app")
     args = parser.parse_args()
+    diagnostics.folder = args.diagnostics
     command = args.command[1:] if args.command and args.command[0] == "--" else args.command
     if not command:
         parser.error("give the command that starts the app after --")

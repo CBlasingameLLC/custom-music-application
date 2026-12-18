@@ -296,6 +296,7 @@ def scan_library(
 
     audio_files = find_audio_files(root)
     total = len(audio_files)
+    hidden = {row["file_path"] for row in conn.execute("SELECT file_path FROM hidden_songs")}  # (songs a person took out by hand: their files stay out, see ingest/byhand.py)
 
     for done, path in enumerate(audio_files):
         if on_progress is not None:
@@ -303,6 +304,8 @@ def scan_library(
         if done and done % COMMIT_EVERY == 0:
             conn.commit()
         seen_paths.add(str(path))
+        if str(path) in hidden:
+            continue
         try:
             stat = path.stat()
         except OSError:
@@ -426,6 +429,7 @@ def add_files(conn: sqlite3.Connection, paths: list[str]) -> list[tuple[str, int
         if existing is not None and not existing["is_missing"] and existing["file_size"] == stat.st_size and existing["file_mtime"] == stat.st_mtime:
             results.append((given, existing["id"], "known"))
             continue
+        conn.execute("DELETE FROM hidden_songs WHERE file_path = ?", (str(candidate),))  # (a song taken out by hand and opened by name again is wanted again)
         outcome = _store(conn, candidate, stat, _read_basic_tags(candidate), now, existing)
         track_id = existing["id"] if existing is not None else conn.execute("SELECT id FROM tracks WHERE file_path = ?", (str(candidate),)).fetchone()["id"]
         results.append((given, track_id, outcome))
