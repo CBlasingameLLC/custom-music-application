@@ -16,6 +16,7 @@ from tests.conftest import make_track
 from tests.e2e.conftest import add_library, wait_until
 from tests.e2e.test_accessibility import settled, violations
 from tests.e2e.test_fill_names import blanks
+from tests.e2e.test_fix_albums import with_numbers, with_numbers_and_guests
 from tests.test_web_enrich import RECORDINGS
 from tests.test_web_years import Brain
 from tests.test_web_realalbum import Brain as SongBrain
@@ -249,6 +250,33 @@ def test_the_ticked_steps_are_run_after_a_question_and_the_page_says_what_each_d
     expect(page.locator(".section-title")).to_contain_text("The last run")
     expect(steps(page)).to_have_count(0)  # (the look was used up: what is left is another look)
     expect(page.get_by_role("button", name="Look at the library")).to_be_visible()
+
+
+def test_the_albums_step_says_how_many_songs_have_a_title_that_starts_with_their_number_and_leaves_them_to_fix_albums(page, live) -> None:
+    with_numbers(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(step(page, "Albums and artists").locator(".fixall-line")).to_have_text("Every album is whole. 3 songs have a title that starts with their own number, left to Fix albums.")
+    expect(page.get_by_label("Run Albums and artists")).not_to_be_checked()  # (no album is joined: the step has nothing to write)
+    expect(step(page, "Albums and artists").locator(".fixall-help, .subtle").first).to_contain_text("the titles that start with the number of the song")
+
+
+def test_the_albums_step_writes_the_join_of_an_album_and_not_its_numbered_titles(page, live) -> None:
+    files = with_numbers_and_guests(page, live)
+    open_page(page)
+    look(page)
+    expect(step(page, "Albums and artists").locator(".fixall-line")).to_contain_text("2 songs have a title that starts with their own number, left to Fix albums.")
+    choose(page, "Albums and artists")
+
+    run(page)
+    ran(page)
+
+    heard = tags_of(files["02 - Heard 'Em Say"])
+    assert (heard["albumartist"], heard["title"]) == ("Kanye West", "02 - Heard 'Em Say")  # (the song is joined to its album: its title is not written)
+    assert tags_of(files["01 - Wake Up Mr. West"])["title"] == "01 - Wake Up Mr. West"
+    assert done_lines(page) == {"Albums and artists": "1 album in pieces: 2 songs written to."}
 
 
 def test_a_question_that_is_not_answered_yes_writes_nothing(page, live) -> None:
