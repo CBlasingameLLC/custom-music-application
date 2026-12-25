@@ -70,9 +70,11 @@ def test_what_the_names_say_for_sure_is_written_and_the_guesses_are_not() -> Non
     assert "guesses" in namefill.KINDS
 
 
-def test_every_kind_of_fix_albums_is_written_but_the_albums_that_the_history_suggests() -> None:
+def test_every_kind_of_fix_albums_is_written_but_the_albums_that_the_history_suggests_and_the_titles_that_start_with_a_number() -> None:
     assert fixall.ALBUM_KINDS == ("artists", "join", "compilation", "years")
-    assert "names" in albumfix.KINDS
+    assert fixall.LEFT_TO_FIX_ALBUMS == ("names", "titles")  # (a title that is there is replaced: a person sees each song with its title before and after, which only Fix albums shows)
+    assert set(fixall.ALBUM_KINDS) | set(fixall.LEFT_TO_FIX_ALBUMS) == set(albumfix.KINDS) and not set(fixall.ALBUM_KINDS) & set(fixall.LEFT_TO_FIX_ALBUMS)
+    assert "names" in albumfix.KINDS and "titles" in albumfix.KINDS
 
 
 def test_a_match_of_musicbrainz_is_written_at_ninety_percent_as_fix_missing_tags_calls_good() -> None:
@@ -137,6 +139,27 @@ def test_a_song_that_two_album_fixes_write_to_is_one_song() -> None:
     row = by_key(make_plan(albums=[album_fix("artists", 1, 2), album_fix("join", 2, 3)]))["albums"]
 
     assert (row["count"], row["songs"]) == (2, 3)
+
+
+def test_the_albums_step_does_not_write_the_titles_that_start_with_a_number_but_says_how_many_songs_have_one() -> None:
+    fixes = [album_fix("join", 2, 3), album_fix("titles", 3, 4, 5), album_fix("titles", 6), album_fix("years", 7)]
+
+    row = by_key(make_plan(albums=fixes))["albums"]
+
+    assert row["kinds"] == {"artists": 0, "join": 1, "compilation": 0, "years": 1}  # (no "titles" among what it writes)
+    assert (row["count"], row["songs"], row["titles"], row["work"]) == (2, 3, 4, True)  # (the songs of the join and the year; four songs have a title that it leaves)
+
+
+def test_a_library_that_only_has_titles_that_start_with_a_number_leaves_the_albums_step_nothing_to_do() -> None:
+    row = by_key(make_plan(albums=[album_fix("titles", 1, 2), album_fix("titles", 3)]))["albums"]
+
+    assert (row["count"], row["songs"], row["titles"], row["work"], row["kinds"]) == (0, 0, 3, False, {"artists": 0, "join": 0, "compilation": 0, "years": 0})
+
+
+def test_the_albums_step_says_no_title_is_left_when_none_is() -> None:
+    row = by_key(make_plan(albums=[album_fix("join", 1, 2)]))["albums"]
+
+    assert row["titles"] == 0 and by_key(make_plan())["albums"]["titles"] == 0
 
 
 def test_the_years_step_asks_about_each_album_once_however_its_songs_spell_it() -> None:

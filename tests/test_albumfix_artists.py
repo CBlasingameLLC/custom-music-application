@@ -230,8 +230,8 @@ def test_an_album_that_is_in_pieces_in_more_than_one_way_has_a_fix_for_each_and_
 def test_the_kinds_are_told_in_the_order_they_are_listed_and_counted() -> None:
     songs = [song("Metallica", track=1), song("Metallica", track=2), song("Metallica\U0001f918", track=3)]
 
-    assert analyze(songs).summary()["kinds"] == {"artists": 1, "join": 0, "compilation": 0, "years": 0, "names": 0}
-    assert albumfix.KINDS == ("artists", "join", "compilation", "years", "names")
+    assert analyze(songs).summary()["kinds"] == {"artists": 1, "join": 0, "compilation": 0, "years": 0, "titles": 0, "names": 0}
+    assert albumfix.KINDS == ("artists", "join", "compilation", "years", "titles", "names")
 
 
 def test_what_is_written_is_what_the_library_files_the_songs_under_and_nothing_is_left_to_fix() -> None:

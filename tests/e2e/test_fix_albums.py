@@ -1167,3 +1167,235 @@ def test_the_page_does_not_run_over_the_edge_of_a_phone_with_the_songs_to_ask_ab
     box, name = head.locator("input[type=checkbox]").bounding_box(), head.locator(".fix-title").bounding_box()
     assert box is not None and name is not None and box["x"] < name["x"]
     assert name["y"] < box["y"] + box["height"] and box["y"] < name["y"] + name["height"]  # (the two chips of the card wrap under the name: the tick box is not pushed away from it)
+
+
+# ============================================================================================================================== titles that start with the number of the song
+
+
+NUMBERED = [("01 - Wake Up Mr. West", 1), ("02 - Heard 'Em Say", 2), ("3. Touch the Sky", 3), ("99 Problems", 4), ("7 Rings", 5), ("5 - Hey Mama", 6)]
+WRITTEN = {"01 - Wake Up Mr. West": "Wake Up Mr. West", "02 - Heard 'Em Say": "Heard 'Em Say", "3. Touch the Sky": "Touch the Sky"}
+
+
+def of_kind(page, chip: str):
+    """The card that has this kind's name on it (an album can have two cards: its pieces, and its titles)."""
+    return page.locator(".fix-card", has=page.locator(".chip", has_text=chip))
+
+
+def with_numbers(page, live) -> dict[str, Path]:
+    """The test library, and Late Registration as a program that names files by number leaves it: three songs whose title starts with their own number ("01 - ", "02 - " and "3. ") and three
+    that start with a number that is not theirs ("99 Problems", "7 Rings" and "5 - Hey Mama", which is the sixth song)."""
+    files = {}
+    for title, number in NUMBERED:
+        files[title] = make_track(live.library / "Kanye West" / "Late Registration", f"{number:02d}.mp3", title=title, artist="Kanye West", albumartist="Kanye West", album="Late Registration", tracknumber=number)
+    add_library(page, live)
+    return files
+
+
+def with_numbers_and_guests(page, live) -> dict[str, Path]:
+    """The test library, and Late Registration with a guest after the artist on two songs (Fix albums joins it) and a number in the title of two songs: the second song is in both fixes."""
+    files = {}
+    for number, (title, artist) in enumerate(
+        [("01 - Wake Up Mr. West", "Kanye West"), ("02 - Heard 'Em Say", "Kanye West, Adam Levine"), ("Touch the Sky", "Kanye West, Lupe Fiasco"), ("Gold Digger", "Kanye West")], start=1
+    ):
+        files[title] = make_track(live.library / "Kanye West" / "Late Registration", f"{number:02d}.mp3", title=title, artist=artist, album="Late Registration", tracknumber=number)
+    add_library(page, live)
+    return files
+
+
+def test_titles_that_start_with_their_number_are_a_kind_of_their_own_that_starts_ticked_and_shows_each_song_before_and_after(page, live) -> None:
+    files = with_numbers(page, live)
+    open_page(page)
+
+    look(page)
+
+    expect(page.locator(".fix-look")).to_have_text("3 songs would be written to, in 1 album’s titles.")  # (no album is joined: nothing is said of how many albums that makes)
+    expect(cards(page)).to_have_count(1)
+    one = card(page, "Late Registration")
+    expect(one.locator(".fix-title")).to_have_text("Late Registration · Kanye West")
+    expect(one.locator(".chip")).to_have_text("Titles that start with their number")
+    expect(one.locator(".fix-says")).to_have_text("The title is written without the number it starts with (the number of the song on its album) in 3 songs.")
+    expect(one.locator(".fix-from")).to_have_count(0)
+    expect(one.get_by_text("3 of 6 songs written to")).to_be_visible()
+    expect(one.locator(".fix-row")).to_have_count(3)  # (the songs that stay are not listed)
+    expect(one.locator(".fix-row strong")).to_have_text(["01 - Wake Up Mr. West", "02 - Heard 'Em Say", "3. Touch the Sky"])
+    first = one.locator(".fix-row").first
+    expect(first.locator(".fix-change")).to_have_count(1)
+    expect(first.locator(".fix-change em")).to_have_text("Title")
+    expect(first.locator(".fix-change s")).to_have_text("01 - Wake Up Mr. West")
+    expect(first.locator(".fix-change b")).to_have_text("Wake Up Mr. West")
+    expect(one.locator(".fix-row").nth(2).locator(".fix-change s")).to_have_text("3. Touch the Sky")
+    expect(one.locator(".fix-row").nth(2).locator(".fix-change b")).to_have_text("Touch the Sky")
+    for stays in ("99 Problems", "7 Rings", "5 - Hey Mama"):
+        expect(one.get_by_text(stays)).to_have_count(0)
+    expect(one.locator("input[type=checkbox]")).to_be_checked()
+    expect(page.locator(".fix-chosen")).to_have_text("1 album’s titles ticked")
+    expect(page.get_by_role("button", name="Write to 3 songs")).to_be_enabled()
+    expect(page.locator(".chip-row[aria-label='Which albums'] button")).to_have_text(["All 1", "Titles that start with their number 1"])
+    assert all(tags_of(path)["title"] == title for title, path in files.items())  # (a look writes nothing)
+
+
+def test_the_page_says_before_any_look_that_it_writes_titles_without_the_number_of_the_song(page, live) -> None:
+    add_library(page, live)
+
+    open_page(page)
+
+    expect(page.locator(".page-header p.subtle")).to_contain_text("Titles that start with the number of the song, such as “01 - Intro”, are written without it.")
+
+
+def test_the_kind_of_the_titles_says_what_it_does_and_what_it_leaves(page, live) -> None:
+    with_numbers(page, live)
+    open_page(page)
+    look(page)
+
+    page.locator(".chip-row[aria-label='Which albums'] button").nth(1).click()
+
+    expect(cards(page)).to_have_count(1)
+    expect(page.locator(".dup-help")).to_contain_text("The number is taken out of the title, so it is “Intro”.")
+    expect(page.locator(".dup-help")).to_contain_text("“99 Problems” and “7 Rings” are left as they are.")
+    expect(page.locator(".dup-help")).to_contain_text("every song is listed with its title before and after")
+
+
+def test_the_titles_are_written_without_their_number_and_nothing_else_of_any_song_changes_and_one_undo_puts_them_back(page, live) -> None:
+    files = with_numbers(page, live)
+    before = {title: tags_of(path) for title, path in files.items()}
+    open_page(page)
+    look(page)
+
+    page.get_by_role("button", name="Write to 3 songs").click()
+    expect(page.locator(".modal")).to_contain_text("the title")
+    expect(page.locator(".modal")).to_contain_text("shown for 1 album’s titles are written into the files themselves")
+    page.locator(".modal").get_by_role("button", name="Write to 3 songs").click()
+
+    expect(page.get_by_text("Updated tags on 3 songs")).to_be_visible()
+    expected = {title: {**tags, "title": WRITTEN[title]} if title in WRITTEN else tags for title, tags in before.items()}
+    assert {title: tags_of(path) for title, path in files.items()} == expected  # (three titles, and not one other tag of any song)
+    expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")
+    with live.ctx.db() as conn:
+        assert {row["title"] for row in conn.execute("SELECT title FROM tracks WHERE artist = 'Kanye West'")} == {"Wake Up Mr. West", "Heard 'Em Say", "Touch the Sky", "99 Problems", "7 Rings", "5 - Hey Mama"}
+    recent = page.locator(".batch-row")
+    expect(recent).to_have_count(1)
+    expect(recent).to_contain_text("3 songs · title")
+    page.get_by_role("button", name="Undo", exact=True).first.click()
+
+    expect(page.get_by_text("Undone: 3 songs restored")).to_be_visible()
+    assert {title: tags_of(path) for title, path in files.items()} == before
+    expect(cards(page)).to_have_count(1)  # (the page looked again: the numbers are in the titles again)
+    expect(page.locator(".fix-look")).to_have_text("3 songs would be written to, in 1 album’s titles.")
+
+
+def test_the_titles_can_be_undone_later_from_the_recent_changes_of_the_page(page, live) -> None:
+    files = with_numbers(page, live)
+    before = {title: tags_of(path) for title, path in files.items()}
+    open_page(page)
+    look(page)
+    write(page, 3)
+    expect(page.get_by_text("Updated tags on 3 songs")).to_be_visible()
+    page.evaluate("location.hash = '#/tools'")
+    page.evaluate("location.hash = '#/tools/albums'")
+
+    recent = page.locator(".batch-row")
+    expect(recent).to_have_count(1)
+    expect(recent).to_contain_text("3 songs · title")
+    recent.get_by_role("button", name="Undo").click()
+
+    expect(page.get_by_text("Undone: 3 songs restored")).to_be_visible()
+    assert {title: tags_of(path) for title, path in files.items()} == before
+
+
+def test_the_card_of_the_titles_can_be_unticked_and_then_nothing_is_written(page, live) -> None:
+    files = with_numbers(page, live)
+    open_page(page)
+    look(page)
+
+    card(page, "Late Registration").locator("input[type=checkbox]").uncheck()
+
+    expect(page.locator(".fix-chosen")).to_have_text("No album is ticked")
+    expect(page.get_by_role("button", name="Write to 0 songs")).to_be_disabled()
+    assert all(tags_of(path)["title"] == title for title, path in files.items())
+
+
+def test_the_tools_page_says_the_albums_to_fix_after_a_look_that_found_titles_and_the_card_says_what_the_page_does_with_them(page, live) -> None:
+    with_numbers(page, live)
+    open_page(page)
+    look(page)
+
+    page.evaluate("location.hash = '#/tools'")
+
+    tool = page.locator(".tool-card", has_text="Fix albums")
+    expect(tool.locator(".tool-status")).to_have_text("1 album to fix")
+    expect(tool).to_contain_text("Titles that start with the number of the song, such as 01 - Intro on track 1, are written without it.")
+
+
+def test_the_task_list_says_how_many_songs_the_titles_would_be_written_to(page, live) -> None:
+    with_numbers(page, live)
+    open_page(page)
+    look(page)
+
+    page.get_by_role("button", name="Background tasks").click()
+
+    expect(page.locator(".tasks-popover .task", has_text="Looking for albums in pieces")).to_contain_text("1 album to fix · 3 songs to write to")
+
+
+def test_a_song_that_a_join_and_the_titles_both_write_to_is_counted_once_and_written_once_with_both(page, live) -> None:
+    files = with_numbers_and_guests(page, live)
+    before = {title: tags_of(path) for title, path in files.items()}
+    open_page(page)
+    look(page)
+
+    expect(cards(page)).to_have_count(2)
+    expect(page.locator(".fix-look")).to_contain_text("3 songs would be written to, in 1 album and 1 album’s titles.")
+    expect(page.locator(".fix-chosen")).to_have_text("1 album and 1 album’s titles ticked")
+    expect(page.get_by_role("button", name="Write to 3 songs")).to_be_enabled()  # (the second song is in both cards: two and two songs are three)
+    of_kind(page, "Titles that start with their number").locator("input[type=checkbox]").uncheck()
+    expect(page.locator(".fix-chosen")).to_have_text("1 album ticked")
+    expect(page.get_by_role("button", name="Write to 2 songs")).to_be_enabled()
+    of_kind(page, "Titles that start with their number").locator("input[type=checkbox]").check()
+    of_kind(page, "Albums in pieces").locator("input[type=checkbox]").uncheck()
+    expect(page.locator(".fix-chosen")).to_have_text("1 album’s titles ticked")
+    expect(page.get_by_role("button", name="Write to 2 songs")).to_be_enabled()
+    of_kind(page, "Albums in pieces").locator("input[type=checkbox]").check()
+
+    page.get_by_role("button", name="Write to 3 songs").click()
+    expect(page.locator(".modal")).to_contain_text("shown for 1 album and 1 album’s titles are written into the files themselves")
+    page.locator(".modal").get_by_role("button", name="Write to 3 songs").click()
+
+    expect(page.get_by_text("Updated tags on 3 songs")).to_be_visible()
+    heard = tags_of(files["02 - Heard 'Em Say"])
+    assert (heard["title"], heard["albumartist"]) == ("Heard 'Em Say", "Kanye West")
+    assert tags_of(files["01 - Wake Up Mr. West"])["title"] == "Wake Up Mr. West" and "albumartist" not in tags_of(files["Gold Digger"])
+    expect(page.locator(".fix-look")).to_have_text("Every album in your library is already one album.")
+    expect(page.locator(".batch-row")).to_contain_text("3 songs · album artist, title")
+    page.locator(".batch-row").first.get_by_role("button", name="Undo").click()
+    expect(page.get_by_text("Undone: 3 songs restored")).to_be_visible()
+    assert {title: tags_of(path) for title, path in files.items()} == before
+
+
+def test_a_long_title_is_shown_in_full_before_and_after_and_does_not_run_over_the_edge_of_a_phone(phone, live) -> None:
+    long = "Everything I Do (I Do It for You) (Theme from the Motion Picture Robin Hood: Prince of Thieves) [Remastered 2007 Version]"
+    make_track(live.library / "Bryan Adams" / "Waking Up the Neighbours", "01.mp3", title=f"01 - {long}", artist="Bryan Adams", albumartist="Bryan Adams", album="Waking Up the Neighbours", tracknumber=1)
+    add_library(phone, live)
+    open_page(phone)
+    look(phone)
+    wait_until(phone, "document.querySelectorAll('.fix-card').length === 1")
+
+    assert phone.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    row = card(phone, "Waking Up the Neighbours").locator(".fix-row")
+    expect(row.locator(".fix-change s")).to_have_text(f"01 - {long}")
+    expect(row.locator(".fix-change b")).to_have_text(long)  # (the page does not cut it)
+    for box in phone.locator(".fix-card").all():
+        edge = box.bounding_box()
+        assert edge is not None and edge["x"] >= 0 and edge["x"] + edge["width"] <= 391
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_titles_pass_axe_in_both_themes(page, live, theme: str) -> None:
+    page.emulate_media(reduced_motion="reduce")
+    with_numbers(page, live)
+    page.evaluate("(theme) => import('/static/js/state.js').then((s) => s.setTheme(theme))", theme)
+    open_page(page)
+    look(page)
+    page.locator(".chip-row[aria-label='Which albums'] button").nth(1).click()
+    expect(cards(page)).to_have_count(1)
+    settled(page)
+
+    assert violations(page) == []
